@@ -1,0 +1,283 @@
+{
+  "name": "codex-chat-organizer",
+  "displayName": "Codex Chats",
+  "description": "Organize official Codex conversations by VS Code workspace, with project groups, search, pins and local names.",
+  "version": "0.2.0",
+  "publisher": "bottobot",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#16203a",
+    "theme": "dark"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/r-spring/codex-chat-organizer.git"
+  },
+  "homepage": "https://github.com/r-spring/codex-chat-organizer#readme",
+  "bugs": {
+    "url": "https://github.com/r-spring/codex-chat-organizer/issues"
+  },
+  "keywords": [
+    "codex",
+    "openai",
+    "chat",
+    "history",
+    "organizer",
+    "wsl"
+  ],
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [],
+  "main": "./src/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Chat history is personal local data; open this view in a trusted workspace."
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "codexChats.show",
+        "title": "Open Chat Organizer",
+        "category": "Codex Chats"
+      },
+      {
+        "command": "codexChats.refresh",
+        "title": "Refresh Chats",
+        "category": "Codex Chats",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "codexChats.showAll",
+        "title": "Show All Projects",
+        "category": "Codex Chats",
+        "icon": "$(globe)"
+      },
+      {
+        "command": "codexChats.showWorkspace",
+        "title": "Show Current Workspace",
+        "category": "Codex Chats",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "codexChats.filter",
+        "title": "Filter Chats",
+        "category": "Codex Chats",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "codexChats.clearFilter",
+        "title": "Clear Chat Filter",
+        "category": "Codex Chats",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "codexChats.search",
+        "title": "Find Chat",
+        "category": "Codex Chats",
+        "icon": "$(search)"
+      },
+      {
+        "command": "codexChats.open",
+        "title": "Open in Codex",
+        "category": "Codex Chats"
+      },
+      {
+        "command": "codexChats.openProject",
+        "title": "Open Project in New Window",
+        "category": "Codex Chats",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "codexChats.pin",
+        "title": "Pin in Organizer",
+        "category": "Codex Chats",
+        "icon": "$(pin)"
+      },
+      {
+        "command": "codexChats.unpin",
+        "title": "Unpin in Organizer",
+        "category": "Codex Chats",
+        "icon": "$(pinned)"
+      },
+      {
+        "command": "codexChats.rename",
+        "title": "Rename in Organizer",
+        "category": "Codex Chats",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "codexChats.showOutput",
+        "title": "Show Diagnostics",
+        "category": "Codex Chats"
+      },
+      {
+        "command": "codexChats.settings",
+        "title": "Settings",
+        "category": "Codex Chats",
+        "icon": "$(gear)"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "codexChats",
+          "title": "Codex Chats",
+          "icon": "media/chats.svg"
+        }
+      ]
+    },
+    "views": {
+      "codexChats": [
+        {
+          "id": "codexChats.projects",
+          "name": "Projects",
+          "contextualTitle": "Codex Chats"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "codexChats.projects",
+        "contents": "No chats match this view.\n[Show all projects](command:codexChats.showAll)\n[Clear filter](command:codexChats.clearFilter)\n[Configure Codex home](command:codexChats.settings)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "codexChats.showAll",
+          "when": "view == codexChats.projects && !codexChats.allProjects",
+          "group": "navigation@1"
+        },
+        {
+          "command": "codexChats.showWorkspace",
+          "when": "view == codexChats.projects && codexChats.allProjects",
+          "group": "navigation@1"
+        },
+        {
+          "command": "codexChats.filter",
+          "when": "view == codexChats.projects",
+          "group": "navigation@2"
+        },
+        {
+          "command": "codexChats.refresh",
+          "when": "view == codexChats.projects",
+          "group": "navigation@3"
+        },
+        {
+          "command": "codexChats.clearFilter",
+          "when": "view == codexChats.projects && codexChats.searching",
+          "group": "1_filter"
+        },
+        {
+          "command": "codexChats.search",
+          "when": "view == codexChats.projects",
+          "group": "2_search"
+        },
+        {
+          "command": "codexChats.settings",
+          "when": "view == codexChats.projects",
+          "group": "3_settings"
+        },
+        {
+          "command": "codexChats.showOutput",
+          "when": "view == codexChats.projects",
+          "group": "3_settings"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "codexChats.pin",
+          "when": "view == codexChats.projects && viewItem == chat",
+          "group": "inline@1"
+        },
+        {
+          "command": "codexChats.unpin",
+          "when": "view == codexChats.projects && viewItem == pinnedChat",
+          "group": "inline@1"
+        },
+        {
+          "command": "codexChats.rename",
+          "when": "view == codexChats.projects && viewItem == chat || view == codexChats.projects && viewItem == pinnedChat",
+          "group": "2_organize"
+        },
+        {
+          "command": "codexChats.open",
+          "when": "view == codexChats.projects && viewItem == chat || view == codexChats.projects && viewItem == pinnedChat",
+          "group": "1_open"
+        },
+        {
+          "command": "codexChats.openProject",
+          "when": "view == codexChats.projects && viewItem == project",
+          "group": "inline@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "codexChats.open",
+          "when": "false"
+        },
+        {
+          "command": "codexChats.openProject",
+          "when": "false"
+        },
+        {
+          "command": "codexChats.pin",
+          "when": "false"
+        },
+        {
+          "command": "codexChats.unpin",
+          "when": "false"
+        },
+        {
+          "command": "codexChats.rename",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Codex Chats",
+      "properties": {
+        "codexChats.codexHome": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Absolute Codex home folder. Empty automatically follows the official extension and its WSL setting. Set this only when that extension uses a custom home."
+        },
+        "codexChats.includeOtherSources": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also show chats created outside the IDE, including CLI and automation. Child agent conversations remain hidden."
+        },
+        "codexChats.showArchived": {
+          "type": "boolean",
+          "default": false,
+          "description": "Include archived Codex conversations. This does not change their archived state."
+        },
+        "codexChats.refreshSeconds": {
+          "type": "number",
+          "default": 15,
+          "minimum": 0,
+          "description": "Refresh interval while the sidebar is visible. Zero disables polling; positive values use a minimum of five seconds."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^4.0.0"
+  }
+}

@@ -1,0 +1,48 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Check that the tag matches package.json
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json version $version" >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - run: npm ci
+      - run: npm test
+      - name: Package the extension
+        run: npx vsce package --no-dependencies --out "codex-chat-organizer-$VERSION.vsix"
+      - name: Write the release notes
+        run: |
+          awk -v v="$VERSION" 'index($0, "## " v) == 1 { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "CHANGELOG.md has no section for $VERSION" >&2
+            exit 1
+          fi
+          {
+            echo
+            echo "## Install"
+            echo
+            echo "Download \`codex-chat-organizer-$VERSION.vsix\` below, then in VS Code choose **Extensions**, **…**, **Install from VSIX…**, or run:"
+            echo
+            echo '```'
+            echo "code --install-extension codex-chat-organizer-$VERSION.vsix"
+            echo '```'
+          } >> notes.md
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "codex-chat-organizer-$VERSION.vsix" --title "Codex Chats $VERSION" --notes-file notes.md --verify-tag

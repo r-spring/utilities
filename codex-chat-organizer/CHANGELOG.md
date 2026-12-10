@@ -1,0 +1,14 @@
+# Changelog
+
+## 0.2.0 - 2026-12-10
+
+- Checked against OpenAI Codex extension 26.1204: the conversation editor, the `/local/<id>` route and the thread database columns the organizer uses are all still in place.
+- Opening a chat is quicker. The check that Codex still has its conversation editor now reads the Codex extension's manifest; it used to read the whole 3.5 MB bundle on every click.
+- The extension has an icon.
+- Releases are built and published by GitHub Actions from a version tag.
+- The integration test launcher takes `--code` and `--workspace` in place of fixed paths.
+
+## 0.1.0 - 2026-10-13
+
+- First version: a sidebar that groups Codex conversations by project, with pins, local names, a filter, a find picker and **Open Project in New Window**.
+- Reads Codex's thread database read-only, on Windows, Linux and WSL, with a fallback to session headers.

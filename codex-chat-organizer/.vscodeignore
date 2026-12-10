@@ -1,0 +1,13 @@
+node_modules/**
+test/**
+scripts/**
+docs/**
+.github/**
+.test-artifacts/**
+.git/**
+dist/**
+*.vsix
+.gitignore
+package-lock.json
+media/icon.svg
+media/preview.png
