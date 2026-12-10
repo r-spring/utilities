@@ -1,0 +1,29 @@
+# Checks the extension's JavaScript parses and runs the recorder's unit tests (they need no audio device).
+# The Release workflow calls this one first, so no release is built from a commit that fails here.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Check the extension parses
+        run: node --check extension.js
+      - name: Run the recorder's tests
+        run: python -m unittest -v
