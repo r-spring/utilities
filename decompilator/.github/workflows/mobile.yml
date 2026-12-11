@@ -2,8 +2,8 @@ name: Mobile
 
 # Mobile and game frameworks with real compilers and tools: Hermes bytecode from every
 # Hermes release the disassembler supports (compiled here from React Native's own npm
-# packages), checked against Hermes' instruction lists; .NET for Android assembly stores
-# from an app built here.
+# packages), checked against Hermes' instruction lists; Unity IL2CPP games through Cpp2IL
+# and ILSpy; .NET for Android assembly stores from an app built here.
 
 on:
   push:
@@ -72,3 +72,41 @@ jobs:
 
       - name: Disassemble every version
         run: npx vitest run --config vitest.integration.config.mjs test/integration/hermes.itest.ts
+
+  # Unity IL2CPP: the pinned Cpp2IL (downloaded and checked by the toolchain manager, as
+  # on a machine with nothing set up) on two small games from Cpp2IL's own test files,
+  # then ILSpy on the rebuilt assemblies.
+  unity:
+    name: unity (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      DECOMPILATOR_IT_UNITY: ${{ github.workspace }}/build/unity
+      DECOMPILATOR_IT_TOOLCHAIN: ${{ github.workspace }}/build/toolchain
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Fetch the test games
+        shell: bash
+        run: bash test/fixtures/mobile/unity.sh build/unity
+
+      - name: Cache the downloaded tools
+        uses: actions/cache@v6
+        with:
+          path: build/toolchain
+          key: mobile-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/core/toolchain/manifest.ts') }}
+
+      - name: Cpp2IL and ILSpy on the games
+        run: npx vitest run --config vitest.integration.config.mjs test/integration/unity.itest.ts

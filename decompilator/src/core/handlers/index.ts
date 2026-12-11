@@ -10,6 +10,7 @@ import { WasmWabtHandler } from './wasm.js';
 import { MobileAppHandler } from './mobileApp.js';
 import { BinaryPlistHandler, XamarinAssemblyHandler } from './mobileFiles.js';
 import { HermesHandler } from './hermes.js';
+import { Il2CppHandler } from './il2cpp.js';
 
 export interface DefaultHandlerOptions {
   /** How webcrack is loaded; tests pass a stub. */
@@ -27,6 +28,7 @@ export function createDefaultHandlers(opts: DefaultHandlerOptions = {}): Handler
     new XamarinAssemblyHandler(),
     new BinaryPlistHandler(),
     new HermesHandler(),
+    new Il2CppHandler(),
     opts.webcrackLoader ? new WebcrackHandler(opts.webcrackLoader) : new WebcrackHandler(),
     // External tools: found on the machine or downloaded on first use (pinned and checked).
     new JadxHandler(),

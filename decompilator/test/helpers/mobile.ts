@@ -5,6 +5,8 @@
  * so the readers are tested against the format, not against themselves.
  */
 
+import { buildPe } from './binaries.js';
+
 /** An LZ4 block made of one literal run (valid: the last sequence holds literals only). */
 export function lz4Literals(data: Uint8Array): Uint8Array {
   const out: number[] = [];
@@ -472,4 +474,139 @@ export function hbcInst(table: string, name: string, ...operands: number[]): Uin
     }
   });
   return new Uint8Array(out.subarray(0, p));
+}
+
+// ---------------------------------------------------------------------------
+// .NET metadata (ECMA-335): a small assembly with types, methods and attributes
+// ---------------------------------------------------------------------------
+
+export interface CliTypeSpec {
+  ns: string;
+  name: string;
+  methods?: string[];
+  /** 1-based TypeDef row of the enclosing type. */
+  nestedIn?: number;
+}
+
+export interface CliAttributeSpec {
+  /** 1-based MethodDef row the attribute is on. */
+  method: number;
+  /** The constructor: a MethodDef row, or a MemberRef row. */
+  ctor: { def: number } | { ref: number };
+  ctorArgs?: string[];
+  fields: Record<string, string | null>;
+}
+
+export interface CliAssemblySpec {
+  /** TypeDef rows from 2 on (row 1 is <Module>). */
+  types: CliTypeSpec[];
+  typeRefs?: { ns: string; name: string }[];
+  /** Constructors of attribute types from other assemblies: a TypeRef row and its parameter types. */
+  memberRefs?: { typeRef: number; params: number[] }[];
+  attributes: CliAttributeSpec[];
+}
+
+/**
+ * A PE32 .NET assembly with a metadata root, #~, #Strings, #GUID and #Blob, and the
+ * Module, TypeRef, TypeDef, MethodDef, MemberRef, CustomAttribute and NestedClass tables.
+ * Every MethodDef has the signature `instance void ()`; methods are numbered in type order.
+ */
+export function cliAssembly(spec: CliAssemblySpec): Uint8Array {
+  const strings: number[] = [0];
+  const stringAt = new Map<string, number>();
+  const str = (s: string): number => {
+    if (s === '') return 0;
+    const known = stringAt.get(s);
+    if (known !== undefined) return known;
+    const at = strings.length;
+    strings.push(...Buffer.from(`${s}\0`, 'utf8'));
+    stringAt.set(s, at);
+    return at;
+  };
+  const blob: number[] = [0];
+  const addBlob = (bytes: number[]): number => {
+    const at = blob.length;
+    blob.push(...(bytes.length < 0x80 ? [bytes.length] : [0x80 | (bytes.length >> 8), bytes.length & 0xff]), ...bytes);
+    return at;
+  };
+  const serString = (s: string | null): number[] => {
+    if (s === null) return [0xff];
+    const b = [...Buffer.from(s, 'utf8')];
+    return [b.length, ...b];
+  };
+  const u16 = (v: number): number[] => [v & 0xff, (v >> 8) & 0xff];
+  const u32le = (v: number): number[] => [...u16(v & 0xffff), ...u16(v >>> 16)];
+
+  const methodSig = addBlob([0x20, 0x00, 0x01]); // instance void ()
+  const types: CliTypeSpec[] = [{ ns: '', name: '<Module>' }, ...spec.types];
+  const typeRows: number[][] = [];
+  const methodRows: number[][] = [];
+  const nested: number[][] = [];
+  types.forEach((t, i) => {
+    typeRows.push([...u32le(0), ...u16(str(t.name)), ...u16(str(t.ns)), ...u16(0), ...u16(1), ...u16(methodRows.length + 1)]);
+    for (const m of t.methods ?? []) methodRows.push([...u32le(0), ...u16(0), ...u16(0), ...u16(str(m)), ...u16(methodSig), ...u16(1)]);
+    if (t.nestedIn) nested.push([...u16(i + 1), ...u16(t.nestedIn)]);
+  });
+  const typeRefRows = (spec.typeRefs ?? []).map((r) => [...u16(0), ...u16(str(r.name)), ...u16(str(r.ns))]);
+  const memberRefRows = (spec.memberRefs ?? []).map((r) => [...u16((r.typeRef << 3) | 1), ...u16(str('.ctor')), ...u16(addBlob([0x20, r.params.length, 0x01, ...r.params]))]);
+  const attrRows = spec.attributes.map((a) => {
+    const value = [0x01, 0x00];
+    for (const s of a.ctorArgs ?? []) value.push(...serString(s));
+    const fields = Object.entries(a.fields);
+    value.push(...u16(fields.length));
+    for (const [k, v] of fields) value.push(0x53, 0x0e, ...serString(k), ...serString(v));
+    const type = 'def' in a.ctor ? (a.ctor.def << 3) | 2 : (a.ctor.ref << 3) | 3;
+    return [...u16(a.method << 5), ...u16(type), ...u16(addBlob(value))];
+  });
+  const moduleRow = [...u16(0), ...u16(str('Test.dll')), ...u16(1), ...u16(0), ...u16(0)];
+
+  const present: [number, number[][]][] = [
+    [0x00, [moduleRow]],
+    [0x01, typeRefRows],
+    [0x02, typeRows],
+    [0x06, methodRows],
+    [0x0a, memberRefRows],
+    [0x0c, attrRows],
+    [0x29, nested],
+  ];
+  const used = present.filter(([, rows]) => rows.length > 0);
+  let lo = 0;
+  let hi = 0;
+  for (const [t] of used) {
+    if (t < 32) lo |= 1 << t;
+    else hi |= 1 << (t - 32);
+  }
+  const tilde = [...u32le(0), 2, 0, 0, 1, ...u32le(lo >>> 0), ...u32le(hi >>> 0), ...u32le(0), ...u32le(0)];
+  for (const [, rows] of used) tilde.push(...u32le(rows.length));
+  for (const [, rows] of used) for (const r of rows) tilde.push(...r);
+
+  const pad4 = (a: number[]): number[] => [...a, ...new Array<number>((4 - (a.length % 4)) % 4).fill(0)];
+  const heaps: [string, number[]][] = [
+    ['#~', pad4(tilde)],
+    ['#Strings', pad4(strings)],
+    ['#GUID', new Array<number>(16).fill(0)],
+    ['#Blob', pad4(blob)],
+  ];
+  const version = pad4([...Buffer.from('v4.0.30319\0', 'latin1')]);
+  const headerSize = 16 + version.length + 4 + heaps.reduce((n, [name]) => n + 8 + pad4([...Buffer.from(`${name}\0`, 'latin1')]).length, 0);
+  const root: number[] = [...Buffer.from('BSJB', 'latin1'), ...u16(1), ...u16(1), ...u32le(0), ...u32le(version.length), ...version, ...u16(0), ...u16(heaps.length)];
+  let off = headerSize;
+  for (const [name, data] of heaps) {
+    root.push(...u32le(off), ...u32le(data.length), ...pad4([...Buffer.from(`${name}\0`, 'latin1')]));
+    off += data.length;
+  }
+  for (const [, data] of heaps) root.push(...data);
+
+  const cli = Buffer.alloc(0x48);
+  cli.writeUInt32LE(0x48, 0);
+  cli.writeUInt16LE(2, 4);
+  cli.writeUInt16LE(5, 6);
+  cli.writeUInt32LE(0x1000 + 0x48, 8);
+  cli.writeUInt32LE(root.length, 12);
+  cli.writeUInt32LE(1, 16);
+  const pe = Buffer.from(buildPe({ bits: 32, dll: true, sections: [{ name: '.text', data: new Uint8Array(Buffer.concat([cli, Buffer.from(root)])) }] }));
+  // Data directory 14 (CLI header) of a PE32 image whose PE header is at 0x80.
+  pe.writeUInt32LE(0x1000, 0x80 + 24 + 96 + 14 * 8);
+  pe.writeUInt32LE(0x48, 0x80 + 24 + 96 + 14 * 8 + 4);
+  return new Uint8Array(pe);
 }
