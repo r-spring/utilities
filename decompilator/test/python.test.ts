@@ -379,8 +379,8 @@ describe('Python detection', () => {
 });
 
 describe('Python handlers through the dispatcher', () => {
-  const missingWebcrack = () => Promise.reject(new Error('no webcrack'));
-  const defaults = (root: string) => harness(root, createDefaultHandlers({ webcrackLoader: missingWebcrack }));
+  // No JavaScript worker: the JavaScript handlers stay out of these runs.
+  const defaults = (root: string) => harness(root, createDefaultHandlers({ jsWorkerPath: path.join(root, 'no-jsworker.js') }));
 
   it('PyInstaller without pycdc: the built-in unpacker runs and opens the main script', async () => {
     const root = await tempDir();
@@ -530,7 +530,7 @@ describe('py2exe', () => {
     expect(r.matches[0]?.id).toBe('py2exe');
     const root = await tempDir();
     const file = await writeFile(root, 'hello.exe', py2exeProgram());
-    const out = await harness(root, createDefaultHandlers({ webcrackLoader: () => Promise.reject(new Error('no webcrack')) })).dispatcher.decompile(file);
+    const out = await harness(root, createDefaultHandlers({ jsWorkerPath: path.join(root, 'no-jsworker.js') })).dispatcher.decompile(file);
     const entry = ok(out);
     expect(out.attempts.map((a) => [a.handlerId, a.outcome])).toEqual([
       ['python-py2exe', 'unavailable'],

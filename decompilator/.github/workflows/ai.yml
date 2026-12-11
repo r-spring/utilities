@@ -46,11 +46,6 @@ jobs:
       - name: Install
         run: npm ci
 
-      # webcrack is optional and never shipped; the server must not need it.
-      - name: Remove the optional webcrack dependency
-        shell: bash
-        run: rm -rf node_modules/webcrack
-
       - name: Build the JAR fixture
         shell: bash
         run: bash test/fixtures/build.sh build/fixtures java

@@ -26,6 +26,7 @@ import { pythonVersionFromMagic } from './pyc.js';
 import { probePython } from './python.js';
 import { JS_EXTENSIONS, classifyJavaScript } from './javascript.js';
 import { readDotnetHost } from './dotnetBundle.js';
+import { detectJsExtra } from './jsExtra.js';
 import { probeBytecode } from './bytecode.js';
 import { probeMobileApp, probeMobileFile } from './mobile.js';
 import { probeDotnetObfuscation } from './dotnetObfuscator.js';
@@ -127,6 +128,7 @@ export async function detectSource(src: ByteSource, name: string, displayPath: s
     await probeBytecode(ctx);
     await probeZip(ctx);
     probeJavaScript(ctx);
+    probeJavaScriptExtra(ctx);
     probePyInstallerTail(ctx);
     await probePython(ctx);
     // Debug information, symbols, RTTI and language runtime of native programs (detect/native.ts).
@@ -655,6 +657,12 @@ function probeJavaScript({ head, tail, src, ext, out }: Ctx): void {
   const headText = latin1(head);
   const kind = classifyJavaScript(headText, tail === head ? headText : latin1(tail), src.size);
   out.add(kind.id, kind.label, 0.85, kind.evidence, kind.details);
+}
+
+/** Source maps and Metro (React Native) bundles, whatever their extension. */
+function probeJavaScriptExtra({ head, tail, ext, out }: Ctx): void {
+  const headText = latin1(head);
+  for (const m of detectJsExtra(headText, tail === head ? headText : latin1(tail), ext)) out.add(m.id, m.label, m.confidence, m.evidence, m.details);
 }
 
 // ---------------------------------------------------------------------------

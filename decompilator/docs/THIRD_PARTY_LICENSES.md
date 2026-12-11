@@ -8,10 +8,11 @@ downloaded on first use, after asking, into the extension's global storage
 size and SHA-256 in [src/core/toolchain/manifest.ts](../src/core/toolchain/manifest.ts).
 A download that does not match its pin is deleted and never run.
 
-## In-process libraries
+## Bundled libraries
 
 The extension itself (`dist/extension.js`) bundles no third-party library: ZIP,
-CRX, asar, tar, xz and Android binary XML are read by the extension's own code.
+CRX, asar, tar, xz, Android binary XML and source maps are read by the
+extension's own code.
 
 Lua and LuaJIT bytecode, EVM bytecode, Flash SWF (with its LZMA compression),
 compiled AutoIt scripts and .NET metadata are read by the extension's own code
@@ -21,6 +22,31 @@ too. The AutoIt reader is a TypeScript port of
 kept in `src/core/bytecode/autoitNames.ts` and in the bundled `dist/extension.js`.
 The LZMA decoder follows the LZMA SDK's reference decoder (public domain).
 
+### The JavaScript worker
+
+The JavaScript worker (`dist/jsworker.js`) bundles the libraries below and runs
+in its own process. The build writes the exact list, with each package's version
+and licence text, to `dist/jsworker.LICENSES.txt`, which ships in the `.vsix`
+next to the worker. Versions are pinned in `package-lock.json`, each with the
+npm registry's SHA-512 `integrity`.
+
+| Library | Version | License | Repo | Used for |
+|---|---|---|---|---|
+| webcrack | 2.16.0 | MIT | https://github.com/j4k0xb/webcrack | unpacking webpack and Browserify bundles, deobfuscating, unminifying |
+| Babel: `@babel/parser`, `types`, `traverse`, `generator`, `template`, `code-frame` and helpers | 7.27 to 7.29 | MIT | https://github.com/babel/babel | reading and printing JavaScript (webcrack, the Metro and esbuild splitters) |
+| `@codemod/matchers`, `@codemod/utils`, `@codemod/parser` | 1.7.1, 1.1.0, 1.4.1 | Apache-2.0 | https://github.com/codemod-js/codemod | syntax-tree patterns (webcrack) |
+| debug, ms, jsesc, js-tokens, `@jridgewell/*` | 4.4.3, 2.1.3, 3.1.0, 4.0.0, 0.3.x | MIT | npm | webcrack's and Babel's own dependencies |
+| picocolors | 1.1.1 | ISC | https://github.com/alexeyraspopov/picocolors | Babel's code frames |
+| quickjs-emscripten-core, `@jitl/quickjs-ffi-types`, `@jitl/quickjs-singlefile-cjs-release-sync` (QuickJS by Fabrice Bellard and Charlie Gordon, compiled to WebAssembly with Emscripten) | 0.32.0 | MIT | https://github.com/justjake/quickjs-emscripten | the sandbox for an obfuscator's string decoder |
+| js-beautify (the JavaScript beautifier only) | 2.0.3 | MIT | https://github.com/beautifier/js-beautify | formatting, the floor |
+
+webcrack lists `isolated-vm` (ISC, a native module) as a dependency. It is not
+bundled and never loaded: the worker gives webcrack the QuickJS sandbox instead.
+`@babel/core`, which `@codemod/utils` re-exports but nothing uses, is replaced by
+an empty stub in the bundle.
+
+### The MCP server
+
 The MCP server (`dist/mcp.js`) bundles the MCP TypeScript SDK and the libraries
 it needs, listed below; CI (`.github/workflows/ai.yml`) lists what was bundled
 and fails on a licence outside MIT, ISC, BSD or Apache-2.0, or on a library
@@ -28,7 +54,6 @@ missing from this table.
 
 | Library | License | Repo | Note |
 |---|---|---|---|
-| webcrack | MIT | https://github.com/j4k0xb/webcrack | optional dependency, used only when running from a source checkout; not in the packaged extension |
 | @modelcontextprotocol/sdk | MIT | https://github.com/modelcontextprotocol/typescript-sdk | the MCP server, in `dist/mcp.js` only |
 | zod | MIT | https://github.com/colinhacks/zod | MCP SDK dependency (message schemas), in `dist/mcp.js` only |
 | zod-to-json-schema | ISC | https://github.com/StefanTerdell/zod-to-json-schema | MCP SDK dependency, in `dist/mcp.js` only |
@@ -41,6 +66,18 @@ missing from this table.
 The Hermes opcode tables in `src/core/mobile/hermes/opcodes.ts` are generated
 from Hermes' `BytecodeList.def` (MIT, Meta Platforms, https://github.com/facebook/hermes)
 at the commit of each release, by `.github/scripts/hermes-opcodes.mjs`.
+
+## Tools used only in CI
+
+These build the JavaScript test fixtures (`test/fixtures/js`, pinned in its own
+`package-lock.json`). They never ship in the `.vsix`.
+
+| Tool | Version | License | Source |
+|---|---|---|---|
+| webpack | 5.113.0 | MIT | https://github.com/webpack/webpack |
+| esbuild | 0.28.2 | MIT | https://github.com/evanw/esbuild |
+| Rollup | 4.70.2 | MIT | https://github.com/rollup/rollup |
+| javascript-obfuscator | 5.12.0 | BSD-2-Clause | https://github.com/javascript-obfuscator/javascript-obfuscator |
 
 ## Tools downloaded on first use
 
@@ -94,6 +131,9 @@ Never shipped and never committed; each is fetched by a workflow:
   extension.
 - **GPL-2.0 with Classpath Exception (Temurin)**: downloaded unchanged from
   Adoptium's releases and run as a separate program.
+- **Libraries bundled into the JavaScript worker (MIT, Apache-2.0, ISC)**: each
+  package's licence text ships in `dist/jsworker.LICENSES.txt`, written by the
+  build from the packages that actually went into the bundle.
 - **LGPL-2.1 (7-Zip)**: downloaded unchanged from the 7-Zip releases on GitHub
   and run as a separate program; its licence file (`License.txt`) comes with it.
   7-Zip's RAR code carries the unRAR restriction: it may be used to unpack RAR

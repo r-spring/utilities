@@ -2,7 +2,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createDefaultHandlers } from '../src/core/handlers/index.js';
-import { WebcrackHandler, type WebcrackFn } from '../src/core/handlers/webcrack.js';
+import { JavaScriptHandler } from '../src/core/handlers/javascript.js';
 import { JadxHandler, manifestMainClass } from '../src/core/handlers/java.js';
 import { ToolchainManager } from '../src/core/toolchain/manager.js';
 import type { DecompileOutcome } from '../src/core/dispatcher.js';
@@ -14,10 +14,8 @@ import { buildZip, zipOf } from './helpers/zip.js';
 import { SAMPLE_MANIFEST_XML, sampleManifest } from './helpers/axml.js';
 import { buildAsar, crx3, withSignature } from './helpers/binaries.js';
 
-const missingWebcrack = (): Promise<WebcrackFn> => Promise.reject(new Error("Cannot find module 'webcrack'"));
-
-function defaults(root: string, webcrack: () => Promise<WebcrackFn> = missingWebcrack) {
-  return harness(root, createDefaultHandlers({ webcrackLoader: webcrack }));
+function defaults(root: string) {
+  return harness(root, createDefaultHandlers());
 }
 
 function ok(r: DecompileOutcome): CacheEntry {
@@ -70,33 +68,12 @@ describe('built-in handlers through the dispatcher', () => {
     expect(entry.record.primary).toBe('dist/main.js');
   });
 
-  it('JavaScript without webcrack: unavailable, with the reason', async () => {
+  it('JavaScript without the worker (a source checkout before "npm run build"): unavailable, with the reason', async () => {
     const root = await tempDir();
     const file = await writeFile(root, 'app.js', 'console.log(1);\n');
     const r = await defaults(root).dispatcher.decompile(file);
     expect(r.status).toBe('failed');
-    expect(r.status === 'failed' && r.message).toMatch(/webcrack is not installed/);
-  });
-
-  it('JavaScript with webcrack: modules are written through the safe path checks', async () => {
-    const root = await tempDir();
-    const file = await writeFile(root, 'bundle.js', 'var __webpack_modules__ = {};\n');
-    const fakeWebcrack: WebcrackFn = (code) =>
-      Promise.resolve({
-        code: `// clean\n${code}`,
-        bundle: {
-          modules: new Map<unknown, { path?: string; code?: string }>([
-            [1, { path: 'src/index.js', code: 'index' }],
-            [2, { path: '../../escape.js', code: 'bad' }],
-          ]),
-        },
-      });
-    const { dispatcher } = defaults(root, () => Promise.resolve(fakeWebcrack));
-    const entry = ok(await dispatcher.decompile(file));
-    expect(entry.handlerId).toBe('js-webcrack');
-    expect(entry.record.primary).toBe('deobfuscated.js');
-    expect(await listFiles(entry.outputDir)).toEqual(['deobfuscated.js', 'modules/src/index.js']);
-    expect(entry.record.warnings.join(' ')).toMatch(/escape\.js/);
+    expect(r.status === 'failed' && r.message).toMatch(/JavaScript worker is missing/);
   });
 });
 
@@ -131,11 +108,11 @@ describe('external tool availability is honest', () => {
     const d = await jadx.available(harness(root, [], { settings: { javaPath: old }, manager }).env);
     expect(!d.available && d.reason).toMatch(/points at Java 11\.0\.20, but this needs Java 17 or newer/);
   });
-  it('webcrack reports itself unavailable when the module cannot load', async () => {
-    const h = new WebcrackHandler(missingWebcrack);
-    const a = await h.available();
+  it('the JavaScript handler is unavailable without its worker, and says how to build it', async () => {
+    const root = await tempDir();
+    const a = await new JavaScriptHandler().available(harness(root, []).env);
     expect(a.available).toBe(false);
-    expect(!a.available && a.reason).toMatch(/optional dependency/);
+    expect(!a.available && a.reason).toMatch(/npm run build/);
   });
 });
 

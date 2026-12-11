@@ -1,0 +1,73 @@
+var __BUNDLE_START_TIME__=this.nativePerformanceNow?nativePerformanceNow():Date.now(),__DEV__=true,process=this.process||{},__METRO_GLOBAL_PREFIX__='';process.env=process.env||{};process.env.NODE_ENV=process.env.NODE_ENV||"development";
+(function (global) {
+  'use strict';
+
+  // A hand-made Metro (React Native) development bundle, in the shape Metro writes:
+  // this prelude, one __d(factory, id, dependencies, path) per module, then __r(entry).
+  global.__r = metroRequire;
+  global[__METRO_GLOBAL_PREFIX__ + '__d'] = define;
+  var modules = Object.create(null);
+
+  function define(factory, moduleId, dependencyMap) {
+    if (modules[moduleId] != null) return;
+    modules[moduleId] = { dependencyMap: dependencyMap, factory: factory, isInitialized: false, publicModule: { exports: {} } };
+  }
+
+  function metroRequire(moduleId) {
+    var module = modules[moduleId];
+    if (!module.isInitialized) {
+      module.isInitialized = true;
+      module.factory(global, metroRequire, metroImportDefault, metroImportAll, module.publicModule, module.publicModule.exports, module.dependencyMap);
+    }
+    return module.publicModule.exports;
+  }
+
+  function metroImportDefault(moduleId) {
+    var exports = metroRequire(moduleId);
+    return exports && exports.__esModule ? exports.default : exports;
+  }
+
+  function metroImportAll(moduleId) {
+    return metroRequire(moduleId);
+  }
+
+  metroRequire.importDefault = metroImportDefault;
+  metroRequire.importAll = metroImportAll;
+})(typeof globalThis !== 'undefined' ? globalThis : typeof global !== 'undefined' ? global : typeof window !== 'undefined' ? window : this);
+__d(function (global, _$$_REQUIRE, _$$_IMPORT_DEFAULT, _$$_IMPORT_ALL, module, exports, _dependencyMap) {
+  var _App = _$$_IMPORT_DEFAULT(_dependencyMap[0]);
+  var _AppRegistry = _$$_REQUIRE(_dependencyMap[1]);
+  _AppRegistry.registerComponent('FixtureApp', function () {
+    return _App;
+  });
+},0,[1,3],"index.js");
+__d(function (global, _$$_REQUIRE, _$$_IMPORT_DEFAULT, _$$_IMPORT_ALL, module, exports, _dependencyMap) {
+  Object.defineProperty(exports, "__esModule", {
+    value: true
+  });
+  exports.default = App;
+  var _math = _$$_REQUIRE(_dependencyMap[0]);
+  function App() {
+    return 'Basket total: ' + _math.computeTotal([{
+      price: 2,
+      quantity: 3
+    }]);
+  }
+},1,[2],"src/App.js");
+__d(function (global, _$$_REQUIRE, _$$_IMPORT_DEFAULT, _$$_IMPORT_ALL, module, exports, _dependencyMap) {
+  exports.computeTotal = function computeTotal(items) {
+    var total = 0;
+    for (var i = 0; i < items.length; i++) {
+      total += items[i].price * items[i].quantity;
+    }
+    return total;
+  };
+},2,[],"src/util/math.js");
+__d(function (global, _$$_REQUIRE, _$$_IMPORT_DEFAULT, _$$_IMPORT_ALL, module, exports, _dependencyMap) {
+  var components = {};
+  exports.registerComponent = function (name, provider) {
+    components[name] = provider;
+    return name;
+  };
+},3,[],"node_modules/react-native/Libraries/ReactNative/AppRegistry.js");
+__r(0);
