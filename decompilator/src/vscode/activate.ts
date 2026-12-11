@@ -16,6 +16,7 @@ import { REPORT_SCHEME, ReportProvider } from './reports.js';
 import { LayerTreeNode, PathNode, ResultNode, ResultsTreeProvider, VIEW_ID } from './resultsView.js';
 import { createConfirm, createDownloadConfirm, forgetAllowedTools } from './confirm.js';
 import { clearTools, manageTools } from './tools.js';
+import { registerAi } from './ai.js';
 
 export function activate(context: vscode.ExtensionContext): void {
   const logger = vscode.window.createOutputChannel('Decompilator', { log: true });
@@ -380,6 +381,9 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     tree.refresh();
   });
+
+  // Tools for AI agents: language model tools, the MCP server offered to VS Code, its setup command.
+  registerAi(context, { dispatcher, registry, cache, toolbox, logger, toolchainDir, version });
 
   // ----- housekeeping ----------------------------------------------------------
 

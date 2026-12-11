@@ -12,7 +12,8 @@ Usage: node <extension folder>/dist/mcp.js --allow <folder> [--allow <folder>...
   --allow <folder>        Files under this folder may be read (repeat for more). Required.
   --toolchain <folder>    Where the downloaded tools are (default: the VS Code extension's).
   --cache <folder>        Where results are saved (default: the VS Code extension's).
-  --java, --jadx, --vineflower, --cfr, --ilspycmd, --dotnet, --wabt, --ghidra <path>
+  --java, --jadx, --vineflower, --cfr, --ilspycmd, --dotnet, --wabt, --ghidra,
+  --seven-zip, --upx, --innoextract, --lessmsi, --pycdc <path>
                           Use this copy of a tool (like the decompilator.*.path settings).
   --timeout-minutes <n>   Longest run of one external program (default 30).
   --cache-max-mb <n>      Size limit of saved results (default 2048).
@@ -36,7 +37,8 @@ export interface CliOptions {
 
 export class UsageError extends Error {}
 
-const TOOL_FLAGS: Record<string, keyof ToolSettings> = {
+/** --<flag> <path> for each tool path setting (decompilator.<tool>.path). */
+export const TOOL_FLAGS: Record<string, keyof ToolSettings> = {
   java: 'javaPath',
   jadx: 'jadxPath',
   vineflower: 'vineflowerPath',
@@ -45,6 +47,11 @@ const TOOL_FLAGS: Record<string, keyof ToolSettings> = {
   dotnet: 'dotnetPath',
   wabt: 'wabtPath',
   ghidra: 'ghidraPath',
+  'seven-zip': 'sevenZipPath',
+  upx: 'upxPath',
+  innoextract: 'innoextractPath',
+  lessmsi: 'lessmsiPath',
+  pycdc: 'pycdcPath',
 };
 
 export function parseArgs(argv: readonly string[]): CliOptions {
@@ -187,4 +194,53 @@ export function locations(cli: CliOptions, o: StorageOptions): Locations {
 
 export function defaultStorageOptions(scriptDir: string): StorageOptions {
   return { scriptDir, env: process.env, platform: process.platform, home: os.homedir() };
+}
+
+export interface ServerArgsOptions {
+  /** dist/mcp.js of the installed extension. */
+  script: string;
+  allow: readonly string[];
+  toolchain?: string | undefined;
+  cache?: string | undefined;
+  tools?: ToolSettings | undefined;
+  timeoutMinutes?: number | undefined;
+  cacheMaxMb?: number | undefined;
+}
+
+/** The command line that starts the server with these options: the reverse of parseArgs. */
+export function serverArgs(o: ServerArgsOptions): string[] {
+  const args = [o.script];
+  for (const dir of o.allow) args.push('--allow', dir);
+  if (o.toolchain) args.push('--toolchain', o.toolchain);
+  if (o.cache) args.push('--cache', o.cache);
+  for (const [flag, key] of Object.entries(TOOL_FLAGS)) {
+    const v = o.tools?.[key]?.trim();
+    if (v) args.push(`--${flag}`, v);
+  }
+  if (o.timeoutMinutes !== undefined && o.timeoutMinutes !== 30) args.push('--timeout-minutes', String(o.timeoutMinutes));
+  if (o.cacheMaxMb !== undefined && o.cacheMaxMb !== 2048) args.push('--cache-max-mb', String(o.cacheMaxMb));
+  return args;
+}
+
+export type SetupTarget = 'claude' | 'codex' | 'json';
+
+/**
+ * A word for a command line: bare when safe, else in double quotes, which sh, PowerShell
+ * and cmd all read the same way for a path (backslashes stay as they are). A word with
+ * `$`, a backtick or a double quote goes in single quotes (sh and PowerShell).
+ */
+export function shellWord(s: string): string {
+  if (/^[A-Za-z0-9_./:=@%+-]+$/.test(s)) return s;
+  if (/[$`"]/.test(s)) return `'${s.replace(/'/g, "'\\''")}'`;
+  return `"${s}"`;
+}
+
+/**
+ * What to paste to add the server to an agent: a `claude mcp add` or `codex mcp add`
+ * line, or the JSON entry most MCP clients read ("mcpServers").
+ */
+export function setupCommand(target: SetupTarget, args: readonly string[], command = 'node'): string {
+  if (target === 'json') return JSON.stringify({ mcpServers: { decompilator: { command, args: [...args] } } }, null, 2);
+  const words = [command, ...args].map(shellWord).join(' ');
+  return target === 'claude' ? `claude mcp add decompilator -- ${words}` : `codex mcp add decompilator -- ${words}`;
 }
