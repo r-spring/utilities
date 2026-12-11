@@ -37,7 +37,9 @@ describe('sanitizeEntryPath', () => {
     expect(sanitizeEntryPath('CON')).toMatchObject({ ok: true, path: '_CON' });
     expect(sanitizeEntryPath('dir/aux.txt')).toMatchObject({ ok: true, path: 'dir/_aux.txt' });
     expect(sanitizeEntryPath('lpt1')).toMatchObject({ ok: true, path: '_lpt1' });
-    expect(sanitizeEntryPath('a:b?c*d.txt')).toMatchObject({ ok: true, path: 'a_b_c_d.txt' });
+    expect(sanitizeEntryPath('ab:c?d*e.txt')).toMatchObject({ ok: true, path: 'ab_c_d_e.txt' });
+    // One letter and a colon is a drive-relative path on Windows; the drive is dropped.
+    expect(sanitizeEntryPath('a:b.txt')).toMatchObject({ ok: true, path: 'b.txt' });
     expect(sanitizeEntryPath('name. ')).toMatchObject({ ok: true, path: 'name__' });
     expect(sanitizeEntryPath('tab\there')).toMatchObject({ ok: true, path: 'tab_here' });
     expect(sanitizeEntryPath('console.txt')).toMatchObject({ ok: true, path: 'console.txt', changed: false });

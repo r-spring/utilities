@@ -191,16 +191,19 @@ const RULES: Rule[] = [
 
 export function classifyZip(names: readonly string[], extension: string): ZipKind {
   const index = new NameIndex(names);
-  const hits: ZipKind[] = [];
+  const hits: { kind: ZipKind; base: number; extMatch: boolean }[] = [];
   for (const rule of RULES) {
     const r = rule.test(index);
     if (!r) continue;
-    const extBonus = rule.ext.includes(extension) ? 0.02 : 0;
-    hits.push({ id: rule.id, label: r.label, evidence: r.evidence, details: r.details ?? {}, strength: rule.strength + extBonus });
+    const extMatch = rule.ext.includes(extension);
+    // A matching extension adds a little confidence but never outranks stronger evidence.
+    const strength = Math.min(0.99, Math.round((rule.strength + (extMatch ? 0.02 : 0)) * 100) / 100);
+    hits.push({ kind: { id: rule.id, label: r.label, evidence: r.evidence, details: r.details ?? {}, strength }, base: rule.strength, extMatch });
   }
-  hits.sort((a, b) => b.strength - a.strength);
+  // Content first; the extension only decides between equally strong evidence.
+  hits.sort((a, b) => b.base - a.base || Number(b.extMatch) - Number(a.extMatch));
   const best = hits[0];
-  if (best) return { ...best, strength: Math.min(best.strength, 0.99) };
+  if (best) return best.kind;
   return {
     id: 'zip',
     label: 'ZIP archive',
