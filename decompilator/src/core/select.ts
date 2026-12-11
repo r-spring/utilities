@@ -135,6 +135,7 @@ export function interestRank(formatId: string | undefined): number {
       'javascript-bundle',
       'javascript-obfuscated',
       'javascript-minified',
+      'javascript-metro',
       'wasm',
       'upx-packed',
     ].includes(formatId)

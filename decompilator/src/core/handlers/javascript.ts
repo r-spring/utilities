@@ -156,9 +156,11 @@ async function runWorker(ctx: HandlerContext, worker: string, mode: JsWorkerMode
 }
 
 function workerFailure(w: WorkerRun, timeoutMs: number): string {
-  if (w.result && !w.result.ok) return w.result.error?.split('\n')[0] ?? 'it failed without a message';
-  if (/heap out of memory|allocation failed/i.test(w.run.stderr)) return 'it ran out of memory (the file is too large or too deeply nested to analyse)';
-  return describeRunFailure(w.run, 'The JavaScript worker', timeoutMs).replace(/\n/g, ' ');
+  let why: string;
+  if (w.result && !w.result.ok) why = w.result.error?.split('\n')[0] ?? 'it failed without a message';
+  else if (/heap out of memory|allocation failed/i.test(w.run.stderr)) why = 'it ran out of memory (the file is too large or too deeply nested to analyse)';
+  else why = describeRunFailure(w.run, 'The JavaScript worker', timeoutMs).replace(/\s*\n\s*/g, ' ');
+  return why.replace(/[.\s]+$/, '');
 }
 
 /** Full processing, then the formatting floor when that fails. Undefined only when even formatting failed. */
@@ -168,13 +170,16 @@ async function processWithFallback(ctx: HandlerContext, worker: string, account:
   const full = await runWorker(ctx, worker, 'full', timeout);
   if (full.run.cancelled) return undefined;
   if (full.result?.ok) return full.result;
-  account.warnings.push(`Deobfuscating and unbundling failed: ${workerFailure(full, timeout)}. The file was formatted instead.`);
+  const why = workerFailure(full, timeout);
   ctx.progress.report({ message: 'JavaScript: formatting…' });
   const fallbackTimeout = Math.min(timeout, FALLBACK_TIMEOUT_MS);
   const format = await runWorker(ctx, worker, 'format', fallbackTimeout);
   if (format.run.cancelled) return undefined;
-  if (format.result?.ok) return format.result;
-  account.warnings.push(`Formatting failed too: ${workerFailure(format, fallbackTimeout)}.`);
+  if (format.result?.ok) {
+    account.warnings.push(`Deobfuscating and unbundling failed: ${why}. The file was only formatted.`);
+    return format.result;
+  }
+  account.warnings.push(`Deobfuscating and unbundling failed: ${why}.`, `Formatting failed too: ${workerFailure(format, fallbackTimeout)}.`);
   return undefined;
 }
 
@@ -206,7 +211,11 @@ async function writeList(outDir: string, name: string, lines: readonly string[])
 async function rebuild(ctx: HandlerContext, maps: ParsedSourceMap[], describeOrigin: string, account: Account): Promise<RebuildResult | undefined> {
   if (maps.length === 0) return undefined;
   ctx.progress.report({ message: 'JavaScript: rebuilding the original files from the source map…' });
-  const r = await rebuildSources(maps, path.join(ctx.outDir, 'sources'));
+  // In a layered run, stay inside what is left of the run's limits.
+  const r = await rebuildSources(maps, path.join(ctx.outDir, 'sources'), {
+    maxFiles: ctx.budget ? Math.min(200_000, ctx.budget.files) : undefined,
+    maxBytes: ctx.budget ? Math.min(4 * 1024 * 1024 * 1024, ctx.budget.bytes) : undefined,
+  });
   const listed = r.written.length + r.missing.length;
   const vendor = r.written.filter((w) => w.ignored || /(^|\/)node_modules\//.test(w.rel)).length;
   if (r.written.length > 0) {
@@ -224,7 +233,7 @@ async function rebuild(ctx: HandlerContext, maps: ParsedSourceMap[], describeOri
     account.warnings.push(`${r.externalSections.length} part(s) of the index map are in other files, which were not read: ${r.externalSections.slice(0, 5).join(', ')}.`);
   }
   if (r.skipped.length > 0) account.warnings.push(`${r.skipped.length} source(s) had names that cannot be written safely: ${r.skipped.slice(0, 5).join('; ')}.`);
-  if (r.truncated) account.warnings.push('The source map is larger than the rebuild limits; not every file was written.');
+  if (r.truncated) account.warnings.push(`The source map is larger than the rebuild limits; ${r.written.length} file(s) were written, the rest were not.`);
   return r;
 }
 
