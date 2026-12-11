@@ -38,8 +38,8 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
-      - name: Check the extension parses
-        run: node --check extension.js
+      - name: Run the tests
+        run: node test.js
       - name: Install the locked packaging CLI
         working-directory: .github/publish
         run: npm ci --ignore-scripts --no-audit --no-fund

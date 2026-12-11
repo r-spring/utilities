@@ -11,11 +11,15 @@ const SIDES = {
 
 function makeButton() {
 	const settings = vscode.workspace.getConfiguration("reloadButton");
-	const side = SIDES[settings.get("side")] ?? SIDES.left;
+	// A side that is not one of the two (a typing mistake in settings.json) means left.
+	const wanted = settings.get("side");
+	const side = Object.hasOwn(SIDES, wanted) ? SIDES[wanted] : SIDES.left;
 	const button = vscode.window.createStatusBarItem("reloadButton.reload", side, 0);
 	button.name = "Reload Button";
 	button.text = settings.get("showLabel") === false ? "$(refresh)" : "$(refresh) Reload";
 	button.tooltip = "Reload this window";
+	// What a screen reader says, with or without the label.
+	button.accessibilityInformation = { label: "Reload window", role: "button" };
 	button.command = "workbench.action.reloadWindow";
 	button.show();
 	return button;

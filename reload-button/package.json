@@ -2,7 +2,7 @@
   "name": "reload-button",
   "displayName": "Reload Button",
   "description": "One button in the status bar that reloads the window. No more typing Developer: Reload Window.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "publisher": "r-spring",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -39,6 +39,9 @@
     "onStartupFinished"
   ],
   "main": "./extension.js",
+  "scripts": {
+    "test": "node test.js"
+  },
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": true
