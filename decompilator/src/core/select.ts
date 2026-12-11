@@ -106,10 +106,10 @@ export function judgeReport(
   candidates: readonly CandidateLike[],
   opts: { allowNative: boolean },
 ): { follow: true; candidates: CandidateLike[] } | { follow: false; reason: string } {
-  if (report.matches.length === 0 || candidates.length === 0) return { follow: false, reason: 'unknown' };
-  const top = report.matches[0] as FormatMatch;
+  const top = report.matches[0];
   // Plain, readable JavaScript without a source map is already the best it gets.
-  if (top.id === 'javascript' && top.details['sourceMap'] === undefined) return { follow: false, reason: 'readable' };
+  if (top?.id === 'javascript' && top.details['sourceMap'] === undefined) return { follow: false, reason: 'readable' };
+  if (!top || candidates.length === 0) return { follow: false, reason: 'unknown' };
   // An Electron program next to its app.asar: the asar is found and opened on its own.
   const usable = candidates.filter((c) => c.format.id !== 'electron-app' && (opts.allowNative || !c.handler.nativeCode));
   if (usable.length === 0) return { follow: false, reason: candidates.some((c) => c.handler.nativeCode) ? 'native' : 'unknown' };

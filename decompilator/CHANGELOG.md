@@ -31,6 +31,46 @@
 - Detection: source maps (also as `.json`), Metro bundles (`.bundle`,
   `.jsbundle`, any name), esbuild's path comments, minified webpack runtimes, and
   inline maps longer than the 64 KiB detection reads.
+- **Files inside files, in layers.** **Decompile** now also follows the obvious
+  main chain (the program inside a UPX packer, the `app.asar` of an Electron app
+  or electron-builder installer, the only file in an archive). The new command
+  **Decompile Deeply (Look Inside Everything)** unpacks or decompiles everything
+  inside, layer by layer, and opens the most interesting result first. Files
+  that are only data (images, fonts, media, text, `node_modules`, runtime
+  libraries) are counted, not opened; native code inside other files goes to
+  Ghidra only with `decompilator.deep.decompileNativeCode`.
+- **Each layer is saved by its own SHA-256**: the same file found twice is
+  decompiled once and linked, which also stops loops. Limits on depth, files,
+  size, total time and time per file (`decompilator.deep.*`) stop archive bombs
+  and huge trees, and the result names the limit that was hit. Cancelling stops
+  the run between layers and inside a tool.
+- **The Decompilator view shows a tree of layers** with a status icon on each
+  (done, from cache, linked, failed, not set up, declined, limit, timeout); any
+  layer opens, and Show Run Details lists what was opened and what was left
+  alone, with the reason.
+- **Installers and archives** with tools downloaded on first use, pinned by URL,
+  size and SHA-256: 7-Zip 26.06 (NSIS installers, 7z, RAR, CAB, gzip, bzip2, xz,
+  zstd, tar, ISO, deb, rpm, cpio, SquashFS; MSI outside Windows), innoextract 1.9
+  (Inno Setup up to 6.1, Windows and Linux), lessmsi 2.12.10 (MSI with real
+  names, Windows). Encrypted archives get a clear message instead of a password
+  prompt.
+- **UPX**: programs packed with UPX are unpacked with UPX 5.3.1 (`upx -d`),
+  detected again and decompiled as what they are. UPX publishes no macOS build;
+  there the message says `brew install upx`.
+- **Electron apps**: the program next to `resources/app.asar` (or
+  `resources/app/`) is recognised as an Electron app and opens its app code.
+- New settings `decompilator.sevenZip.path`, `upx.path`, `innoextract.path`,
+  `lessmsi.path`, and `decompilator.deep.maxDepth`, `maxFiles`, `maxSizeMB`,
+  `maxMinutes`, `maxMinutesPerFile`, `decompileNativeCode`.
+- The toolchain unpacks `.tar.xz` downloads with its own xz decoder.
+- **MCP server for AI agents.** `dist/mcp.js` in the extension folder gives
+  Claude Code, Codex or any MCP client seven tools: identify, decompile (nested
+  layers, or all of them with `deep`), list results, list a result's files, read
+  a file in pages, search (text or regex) and tool status. It reads only under
+  the `--allow` folders, never downloads or touches the network, shares the
+  extension's tools and saved results, caps every answer, and marks everything
+  taken from the analysed file as untrusted data. It bundles the MCP TypeScript
+  SDK (MIT) and its dependencies, in `dist/mcp.js` only.
 
 ## 0.3.0 (2026-12-11)
 
