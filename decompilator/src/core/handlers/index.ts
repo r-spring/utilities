@@ -9,6 +9,10 @@ import { DotnetIlspyHandler } from './dotnet.js';
 import { WasmWabtHandler } from './wasm.js';
 import { LuaListingHandler, LuaUnluacHandler, LuajitDecompilerHandler } from './lua.js';
 import { EvmHeimdallHandler, EvmListingHandler } from './evm.js';
+import { SevenZipHandler } from './sevenzip.js';
+import { InnoextractHandler, LessmsiHandler } from './installers.js';
+import { UpxHandler } from './upx.js';
+import { ElectronAppHandler } from './electron.js';
 
 export interface DefaultHandlerOptions {
   /** How webcrack is loaded; tests pass a stub. */
@@ -22,6 +26,7 @@ export function createDefaultHandlers(opts: DefaultHandlerOptions = {}): Handler
     new CrxExtractHandler(),
     new ZipExtractHandler(),
     new AsarExtractHandler(),
+    new ElectronAppHandler(),
     opts.webcrackLoader ? new WebcrackHandler(opts.webcrackLoader) : new WebcrackHandler(),
     // External tools: found on the machine or downloaded on first use (pinned and checked).
     new JadxHandler(),
@@ -34,6 +39,11 @@ export function createDefaultHandlers(opts: DefaultHandlerOptions = {}): Handler
     new LuaListingHandler(),
     new EvmHeimdallHandler(),
     new EvmListingHandler(),
+    // Archives, installers and packers: external programs, pinned downloads.
+    new SevenZipHandler(),
+    new InnoextractHandler(),
+    new LessmsiHandler(),
+    new UpxHandler(),
     // Ghidra: the user installs it; Java for it can be downloaded.
     new GhidraHandler(),
   ];

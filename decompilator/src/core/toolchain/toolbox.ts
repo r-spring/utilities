@@ -30,7 +30,78 @@ export interface ToolSettings {
   wabtPath?: string | undefined;
   ilspycmdPath?: string | undefined;
   dotnetPath?: string | undefined;
+  sevenZipPath?: string | undefined;
+  upxPath?: string | undefined;
+  innoextractPath?: string | undefined;
+  lessmsiPath?: string | undefined;
+  pycdcPath?: string | undefined;
 }
+
+/** A command-line program found by setting, PATH, a usual install folder, or a download. */
+export interface ProgramSpec {
+  /** Logical id, also the manifest id of its download. */
+  id: ProgramId;
+  name: string;
+  settingKey: keyof ToolSettings;
+  /** The setting's full name, for messages. */
+  settingName: string;
+  /** Program names to look for, best first, without ".exe". */
+  names: readonly string[];
+  /** Usual install locations that are not on PATH (Windows: under Program Files). */
+  usual?: ((env: NodeJS.ProcessEnv, os: NodeJS.Platform) => string[]) | undefined;
+  /** How to get it when no download exists for this platform. */
+  install: string;
+}
+
+export type ProgramId = '7zip' | 'upx' | 'innoextract' | 'lessmsi' | 'pycdc';
+
+export const PROGRAMS: Readonly<Record<ProgramId, ProgramSpec>> = {
+  '7zip': {
+    id: '7zip',
+    name: '7-Zip',
+    settingKey: 'sevenZipPath',
+    settingName: 'decompilator.sevenZip.path',
+    // 7za and 7zr lack the installer and RAR formats, so only the full programs count.
+    names: ['7zz', '7z'],
+    usual: (env, os) =>
+      os === 'win32'
+        ? [env['ProgramFiles'], env['ProgramW6432'], env['ProgramFiles(x86)']].filter((d): d is string => !!d).map((d) => path.join(d, '7-Zip', '7z.exe'))
+        : [],
+    install: 'Install 7-Zip (https://www.7-zip.org) or set "decompilator.sevenZip.path".',
+  },
+  upx: {
+    id: 'upx',
+    name: 'UPX',
+    settingKey: 'upxPath',
+    settingName: 'decompilator.upx.path',
+    names: ['upx'],
+    install: 'Install UPX (https://upx.github.io; on macOS: brew install upx) or set "decompilator.upx.path".',
+  },
+  innoextract: {
+    id: 'innoextract',
+    name: 'innoextract',
+    settingKey: 'innoextractPath',
+    settingName: 'decompilator.innoextract.path',
+    names: ['innoextract'],
+    install: 'Install innoextract (https://constexpr.org/innoextract/; on macOS: brew install innoextract) or set "decompilator.innoextract.path".',
+  },
+  lessmsi: {
+    id: 'lessmsi',
+    name: 'lessmsi',
+    settingKey: 'lessmsiPath',
+    settingName: 'decompilator.lessmsi.path',
+    names: ['lessmsi'],
+    install: 'Install lessmsi (https://github.com/activescott/lessmsi) or set "decompilator.lessmsi.path". Without it, 7-Zip unpacks MSI files with their internal names.',
+  },
+  pycdc: {
+    id: 'pycdc',
+    name: 'pycdc',
+    settingKey: 'pycdcPath',
+    settingName: 'decompilator.pycdc.path',
+    names: ['pycdc'],
+    install: 'Build pycdc from https://github.com/zrax/pycdc and set "decompilator.pycdc.path" to its folder.',
+  },
+};
 
 export interface ResolvedTool {
   /** Logical id: java, jadx, vineflower, cfr, wabt, ilspycmd, dotnet, ghidra. */
@@ -375,6 +446,35 @@ export class Toolbox {
   }
 
   // ---------------------------------------------------------------------------
+  // Command-line programs: 7-Zip, UPX, innoextract, lessmsi, pycdc
+  // ---------------------------------------------------------------------------
+
+  async lookupProgram(id: ProgramId): Promise<Lookup> {
+    const spec = PROGRAMS[id];
+    const tool = (file: string, source: string, managed: boolean, version?: string): Lookup => ({
+      found: true,
+      tool: { id, name: spec.name, path: file, home: path.dirname(file), version, source, managed },
+    });
+    const setting = this.settings()[spec.settingKey]?.trim();
+    if (setting) {
+      const candidates = (await isDirectory(setting))
+        ? spec.names.flatMap((n) => [path.join(setting, this.exe(n)), path.join(setting, 'bin', this.exe(n))])
+        : [setting];
+      for (const c of candidates) if (await isFile(c)) return tool(c, `setting ${spec.settingName}`, false);
+      return { found: false, reason: `"${spec.settingName}" is set to "${setting}", but ${spec.name} was not found there.` };
+    }
+    for (const n of spec.names) {
+      const onPath = await which(n, this.env, this.os);
+      if (onPath) return tool(onPath, 'PATH', false);
+    }
+    for (const c of spec.usual?.(this.env, this.os) ?? []) if (await isFile(c)) return tool(c, 'its usual install folder', false);
+    const m = await this.managed(id);
+    if (m) return tool(m.entry, 'downloaded', true, m.version);
+    const reason = `${spec.name} is not installed.`;
+    return this.manager?.downloadInfo(id) ? this.missing(id, `${reason} Decompilator can download it, or set "${spec.settingName}".`) : { found: false, reason: `${reason} ${spec.install}` };
+  }
+
+  // ---------------------------------------------------------------------------
   // Getting what is missing
   // ---------------------------------------------------------------------------
 
@@ -441,8 +541,8 @@ export class Toolbox {
       case 'wabt':
         return { id: 'wabt', name: 'WABT', path: m.entry, home: path.dirname(m.entry), version: m.version, source: 'downloaded', managed: true };
       default: {
-        const name = id in JARS ? JARS[id as keyof typeof JARS].name : id;
-        return { id, name, path: m.entry, version: m.version, source: 'downloaded', managed: true };
+        const name = id in JARS ? JARS[id as keyof typeof JARS].name : id in PROGRAMS ? PROGRAMS[id as ProgramId].name : (this.manager?.entry(id)?.name ?? id);
+        return { id, name, path: m.entry, home: path.dirname(m.entry), version: m.version, source: 'downloaded', managed: true };
       }
     }
   }

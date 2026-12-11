@@ -8,6 +8,7 @@ import { folderStats } from '../cache.js';
 import { MANIFEST } from './manifest.js';
 import { downloadVerified } from './download.js';
 import { withLock } from './lock.js';
+import { describeRunFailure, runProcess } from '../process/run.js';
 import type { Platform, ToolDownload, ToolManifest, ToolManifestEntry } from './types.js';
 
 /**
@@ -130,7 +131,10 @@ export class ToolchainManager {
     } catch {
       // keep the URL
     }
-    return { id, name: entry.name, version: entry.version, size: dl.size, host, url: dl.url, license: entry.license };
+    // A download unpacked by another pinned tool brings that tool along (7-Zip and its 7zr).
+    const helper = dl.extractWith ? this.manifest[dl.extractWith]?.downloads[this.platform] : undefined;
+    const size = dl.size + (helper?.size ?? 0);
+    return { id, name: entry.name, version: entry.version, size, host, url: dl.url, license: entry.license };
   }
 
   toolDir(id: string): string {
@@ -211,7 +215,7 @@ export class ToolchainManager {
         const staging = path.join(this.root, '.staging', `${id}-${process.pid}-${randomBytes(4).toString('hex')}`);
         await fs.mkdir(staging, { recursive: true });
         try {
-          const file = path.join(staging, dl.archive === 'none' ? 'download.bin' : `download.${dl.archive === 'zip' ? 'zip' : 'tar.gz'}`);
+          const file = path.join(staging, dl.archive === 'none' ? 'download.bin' : dl.archive === '7z' ? 'download.exe' : `download.${dl.archive}`);
           this.logger.info(`downloading ${entry.name} ${entry.version} from ${dl.url}`);
           let lastReport = 0;
           await downloadVerified(dl.url, file, dl, {
@@ -232,9 +236,15 @@ export class ToolchainManager {
           let written: string[] = [];
           if (dl.archive === 'none') {
             await fs.rename(file, path.join(content, ...dl.entry.split('/')));
+          } else if (dl.archive === '7z') {
+            written = await this.unpackWithHelper(entry.name, dl, file, content, opts);
+            await fs.rm(file, { force: true });
           } else {
             const options = { signal: opts.signal, mapName: archiveNameMapper(dl), keepExecutable: true };
-            const r = dl.archive === 'zip' ? await extractZip(file, content, options) : await extractTar(file, content, options);
+            const r =
+              dl.archive === 'zip'
+                ? await extractZip(file, content, options)
+                : await extractTar(file, content, { ...options, compression: dl.archive === 'tar.xz' ? 'xz' : 'gzip' });
             for (const w of r.warnings.slice(0, 20)) this.logger.debug(`${entry.name}: ${w}`);
             written = r.written;
             await fs.rm(file, { force: true });
@@ -282,6 +292,33 @@ export class ToolchainManager {
       },
       { signal: opts.signal, onWait: () => opts.onProgress?.(`waiting for another window that is downloading ${entry.name}…`) },
     );
+  }
+
+  /**
+   * Unpacks a download that the built-in readers cannot read (7-Zip's own installer) with
+   * another pinned tool, installed first. The helper only ever sees a file whose size and
+   * SHA-256 were just checked.
+   */
+  private async unpackWithHelper(name: string, dl: ToolDownload, file: string, content: string, opts: InstallOptions): Promise<string[]> {
+    if (!dl.extractWith) throw new UserError(`${name}: the pinned download names no tool to unpack it with.`);
+    const helper = await this.install(dl.extractWith, opts);
+    const r = await runProcess(helper.entry, {
+      args: ['x', '-y', '-bd', '-bso0', '-bsp0', `-o${content}`, file],
+      timeoutMs: 5 * 60 * 1000,
+      signal: opts.signal,
+      logger: this.logger,
+    });
+    if (!r.ok) throw new UserError(`${name} was downloaded but could not be unpacked. ${describeRunFailure(r, this.manifest[dl.extractWith]?.name ?? dl.extractWith, 5 * 60 * 1000)}`);
+    const written: string[] = [];
+    const walk = async (dir: string, rel: string): Promise<void> => {
+      for (const d of await fs.readdir(dir, { withFileTypes: true })) {
+        const r2 = rel ? `${rel}/${d.name}` : d.name;
+        if (d.isDirectory()) await walk(path.join(dir, d.name), r2);
+        else written.push(r2);
+      }
+    };
+    await walk(content, '');
+    return written;
   }
 
   /** Delete every downloaded version of a tool (waits for an install in progress to finish). */

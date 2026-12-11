@@ -1,11 +1,11 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import type { Availability, Handler, HandlerContext, HandlerOutcome } from '../types.js';
+import type { Availability, ChildRequest, Handler, HandlerContext, HandlerOutcome } from '../types.js';
 import { errorMessage } from '../types.js';
 import { extractZip, type ExtractResult } from '../archive/zipExtract.js';
 import { decodeAxml, isBinaryXml } from '../archive/axml.js';
 import { ZIP_FAMILY } from '../detect/zipFamily.js';
-import { exists, findFirst, languageFor } from './common.js';
+import { budgetLimits, exists, findFirst, languageFor } from './common.js';
 
 /** Unpacks any ZIP-based format in-process, streaming to disk with limits. */
 export class ZipExtractHandler implements Handler {
@@ -22,6 +22,7 @@ export class ZipExtractHandler implements Handler {
   async run(ctx: HandlerContext): Promise<HandlerOutcome> {
     ctx.progress.report({ message: 'unpacking…' });
     const result = await extractZip(ctx.input.path, ctx.outDir, {
+      limits: budgetLimits(ctx),
       signal: ctx.signal,
       onProgress: (done, total) => ctx.progress.report({ message: `unpacking ${done.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} entries` }),
     });
@@ -53,7 +54,16 @@ export async function finishArchive(ctx: HandlerContext, result: ExtractResult, 
   }
 
   primary ??= await pickArchivePrimary(ctx.outDir, formatId, result.written);
-  return { ok: true, primary, language: primary ? languageFor(primary) : undefined, warnings };
+  return { ok: true, primary, language: primary ? languageFor(primary) : undefined, warnings, children: archiveChildren(result.written) };
+}
+
+/**
+ * What a layered run looks at next: everything in the archive; an archive that holds a
+ * single file holds nothing else of interest, so that file is its main content.
+ */
+export function archiveChildren(written: readonly string[]): ChildRequest {
+  if (written.length === 1 && written[0]) return { files: [{ path: written[0], main: true, note: 'the only file in the archive' }] };
+  return { scan: true };
 }
 
 async function pickArchivePrimary(outDir: string, formatId: string, written: readonly string[]): Promise<string | undefined> {

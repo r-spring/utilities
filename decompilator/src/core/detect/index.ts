@@ -25,6 +25,7 @@ import { pythonVersionFromMagic } from './pyc.js';
 import { JS_EXTENSIONS, classifyJavaScript } from './javascript.js';
 import { readDotnetHost } from './dotnetBundle.js';
 import { probeBytecode } from './bytecode.js';
+import { findElectronApp } from './electron.js';
 
 export { ZIP_FAMILY } from './zipFamily.js';
 export { JS_FORMATS } from './javascript.js';
@@ -35,11 +36,31 @@ const TAIL_BYTES = 64 * 1024;
 /** Detect the format of a file on disk. */
 export async function detectFile(filePath: string): Promise<DetectionReport> {
   const src = await openFileSource(filePath);
+  let report: DetectionReport;
   try {
-    return await detectSource(src, path.basename(filePath), filePath);
+    report = await detectSource(src, path.basename(filePath), filePath);
   } finally {
     await src.close();
   }
+  return probeElectronApp(filePath, report);
+}
+
+/** A program next to its Electron app code (resources/app.asar) is that app. */
+async function probeElectronApp(filePath: string, report: DetectionReport): Promise<DetectionReport> {
+  const host = report.matches.find((m) => ['pe', 'elf', 'macho', 'macho-universal'].includes(m.id));
+  if (!host || report.matches.some((m) => m.id === 'dotnet-assembly' || m.id === 'dotnet-bundle')) return report;
+  if (host.id === 'pe' && /\.dll$/i.test(filePath)) return report;
+  const app = await findElectronApp(filePath);
+  if (!app) return report;
+  const match: FormatMatch = {
+    id: 'electron-app',
+    label: `Electron app (its code is in ${app.rel.replace(/^\.\.\//, '')})`,
+    confidence: 0.97,
+    evidence: `a program with ${app.rel} next to it`,
+    details: { app: app.rel, appKind: app.kind },
+  };
+  const matches = [match, ...report.matches.map((m) => (m.id === host.id && m.confidence > 0.9 ? { ...m, confidence: 0.9 } : m))].sort((a, b) => b.confidence - a.confidence);
+  return { ...report, matches, notes: [...report.notes, 'Electron programs are the Chromium runtime; the app itself is JavaScript in its app.asar, which Decompilator opens instead.'] };
 }
 
 /** Detect the format of bytes in memory (used by tests and nested payloads). */
@@ -195,11 +216,15 @@ async function probePe(ctx: Ctx): Promise<void> {
   }
 
   if (pe.packer === 'UPX') {
-    out.warn('Packed with UPX: decompiling it directly shows only the unpacker stub. Unpack it with "upx -d" first.');
+    out.add('upx-packed', `Program packed with UPX (Windows ${kind})`, 0.97, 'UPX section names', { host: 'pe' });
+    out.warn('Packed with UPX: Decompilator unpacks it with UPX ("upx -d") first, then decompiles the real program.');
   } else if (pe.packer === 'VMProtect' || pe.packer === 'Themida' || pe.packer === 'Enigma Protector') {
     out.warn(`Protected with ${pe.packer}: the original code is virtualised or encrypted and cannot be recovered by decompiling.`);
   } else if (pe.packer) {
     out.warn(`Packed with ${pe.packer}: a decompiler sees mostly the unpacker until the file is unpacked.`);
+  }
+  if (!pe.clr) {
+    await probeCompiledPython(ctx, pe.sections.filter((s) => s.name === '.rdata' || s.name === '.data').map((s) => ({ offset: s.rawOffset, size: s.rawSize })));
   }
   if (pe.sections.some((s) => s.name === '.wixburn')) {
     out.add('wix-burn', 'WiX Burn bundle (installer)', 0.97, 'PE has a .wixburn section', { overlayOffset: pe.overlayOffset });
@@ -259,6 +284,35 @@ async function scanResourcesForInstallers(ctx: Ctx, pe: PeInfo, overlay: Uint8Ar
   }
 }
 
+/**
+ * Python compiled to native code: Nuitka programs and Cython extension modules. Only
+ * the read-only data is searched (at most 2 MB), for the strings their runtimes carry.
+ */
+async function probeCompiledPython({ src, out }: Pick<Ctx, 'src' | 'out'>, regions: { offset: number; size: number }[]): Promise<void> {
+  let budget = 2 * 1024 * 1024;
+  let nuitka = false;
+  let cython = false;
+  let pyInit = false;
+  for (const r of regions) {
+    if (budget <= 0 || r.size <= 0 || r.offset <= 0 || r.offset >= src.size) continue;
+    const len = Math.min(r.size, budget, src.size - r.offset);
+    budget -= len;
+    const bytes = await src.read(r.offset, len);
+    if (!nuitka) nuitka = ['NUITKA_ONEFILE_PARENT', '__nuitka_binary_dir', 'Nuitka-compiled', 'nuitka_types_'].some((n) => indexOfBytes(bytes, n) >= 0);
+    if (!cython) cython = indexOfBytes(bytes, '__pyx_') >= 0 && indexOfBytes(bytes, 'cython') >= 0;
+    if (!pyInit) pyInit = indexOfBytes(bytes, 'PyInit_') >= 0 || indexOfBytes(bytes, 'Py_InitModule') >= 0;
+  }
+  if (nuitka) {
+    out.add('nuitka', 'Python program compiled with Nuitka', 0.96, 'Nuitka runtime strings in the read-only data');
+    out.demote(['pe', 'elf', 'macho'], 0.9);
+    out.warn('Compiled with Nuitka: the Python was translated to C and compiled, so no Python bytecode or source is inside. Only native code comes back (Ghidra shows it as C).');
+  } else if (cython) {
+    out.add('cython-module', `Python extension module compiled with Cython${pyInit ? '' : ' (probably)'}`, pyInit ? 0.95 : 0.85, 'Cython runtime strings (__pyx_) in the read-only data');
+    out.demote(['pe', 'elf', 'macho'], 0.9);
+    out.warn('Compiled with Cython: the Python was translated to C and compiled, so no Python source is inside. Only native code comes back (Ghidra shows it as C).');
+  }
+}
+
 // ---------------------------------------------------------------------------
 // ELF / Mach-O
 // ---------------------------------------------------------------------------
@@ -289,7 +343,12 @@ async function probeElf({ head, src, out }: Ctx): Promise<void> {
     `ELF header parsed, ${elf.sections.length} sections`,
     details,
   );
-  if (elf.packer === 'UPX') out.warn('Packed with UPX: unpack it with "upx -d" before decompiling.');
+  if (elf.packer === 'UPX') {
+    out.add('upx-packed', `Program packed with UPX (ELF ${elf.type})`, 0.97, '"UPX!" marker in the program header', { host: 'elf' });
+    out.demote(['elf'], 0.9);
+    out.warn('Packed with UPX: Decompilator unpacks it with UPX ("upx -d") first, then decompiles the real program.');
+  }
+  await probeCompiledPython({ src, out }, elf.sections.filter((s) => s.name === '.rodata' || s.name === '.data.rel.ro' || s.name === '.data').map((s) => ({ offset: s.offset, size: s.size })));
   if (elf.dataEnd < src.size || src.size < 2 * 1024 * 1024) {
     await probeDotnetHost({ src, out }, elf.dataEnd < src.size ? elf.dataEnd : src.size);
   }
@@ -317,6 +376,11 @@ async function probeMachO({ head, src, out }: Ctx): Promise<void> {
   );
   if (m.encrypted) {
     out.warn('The code is encrypted (App Store FairPlay). It must be decrypted on a device before it can be decompiled.');
+  }
+  if (m.packer === 'UPX') {
+    out.add('upx-packed', `Program packed with UPX (Mach-O ${m.fileType})`, 0.97, '"UPX!" marker in the header', { host: 'macho' });
+    out.demote(['macho'], 0.9);
+    out.warn('Packed with UPX: Decompilator unpacks it with UPX ("upx -d") first, then decompiles the real program.');
   }
   // A .NET host keeps its marker in its data segment, well inside the first 16 MB.
   await probeDotnetHost({ src, out }, 16 * 1024 * 1024);
