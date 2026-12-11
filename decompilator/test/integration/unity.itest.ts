@@ -14,6 +14,8 @@ import { allText, pipeline, readTexts } from './setup.js';
  */
 
 const DIR = process.env['DECOMPILATOR_IT_UNITY'] ?? path.join(process.cwd(), 'build', 'unity');
+/** Where to copy each game's method-addresses.tsv, for the Ghidra script check in CI. */
+const OUT = process.env['DECOMPILATOR_IT_UNITY_OUT'];
 
 const GAMES = [
   {
@@ -62,6 +64,10 @@ describe('Unity IL2CPP games with Cpp2IL', () => {
       expect(index).toContain('Native code: GameAssembly.dll');
 
       const tsv = await fs.readFile(path.join(out, 'method-addresses.tsv'), 'utf8');
+      if (OUT) {
+        await fs.mkdir(OUT, { recursive: true });
+        await fs.writeFile(path.join(OUT, `${g.name}.tsv`), tsv, 'utf8');
+      }
       const rows = tsv.trim().split('\n');
       expect(rows[0]).toBe('rva\toffset\tlength\tassembly\tname');
       expect(rows.length).toBeGreaterThan(1000);
