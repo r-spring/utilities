@@ -89,11 +89,6 @@ jobs:
         with:
           name: autoit-fixtures
           path: build/bytecode/autoit
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: dotnet-fixtures
-          path: build/bytecode/dotnet
           if-no-files-found: error
 
   # An obfuscated .NET program: Bank.cs compiled with the C# compiler that ships with

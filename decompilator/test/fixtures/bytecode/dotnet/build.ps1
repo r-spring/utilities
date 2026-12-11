@@ -13,6 +13,10 @@ $ErrorActionPreference = 'Stop'
 
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
+# An absolute path: a relative one would be read as a module name ("build\...") and would
+# break once the script moves into the work folder.
+$confuser = Get-ChildItem -Path (Resolve-Path $ConfuserEx).Path -Recurse -Filter 'Confuser.CLI.exe' | Select-Object -First 1
+if (-not $confuser) { throw "Confuser.CLI.exe is not under $ConfuserEx" }
 $work = Join-Path $Out 'work'
 New-Item -ItemType Directory -Force $work | Out-Null
 
@@ -32,7 +36,7 @@ Copy-Item (Join-Path $Out 'Bank.exe') $work
 
 Push-Location $work
 try {
-    & (Join-Path $ConfuserEx 'Confuser.CLI.exe') -n Bank.crproj
+    & $confuser.FullName -n Bank.crproj
     if ($LASTEXITCODE -ne 0) { throw "ConfuserEx failed ($LASTEXITCODE)" }
 } finally {
     Pop-Location
