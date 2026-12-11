@@ -192,7 +192,7 @@ export class Il2CppHandler implements Handler {
     const binSize = (await fs.stat(binary.path)).size;
     await fs.writeFile(
       path.join(ctx.outDir, 'index.md'),
-      report({ name: ctx.input.name, game, metadataVersion: meta.version, binSize, dlls, own, perAssembly, methods, haveScript, tool }),
+      report({ name: ctx.input.name, game, metadataVersion: meta.version, binSize, dlls, own, perAssembly, methods, haveScript, tool, warnings }),
       'utf8',
     );
     return { ok: true, primary: 'index.md', language: 'markdown', warnings, tool, children: children.length > 0 ? { files: children } : undefined };
@@ -212,6 +212,7 @@ function report(r: {
   methods: number;
   haveScript: boolean;
   tool: ToolInfo;
+  warnings: string[];
 }): string {
   const bin = r.game.binary;
   if (!bin) throw new UserError('No binary.');
@@ -246,7 +247,8 @@ function report(r: {
   }
   md.push('## Assemblies', '', '| Assembly | Methods with an address |', '|---|---|');
   const order = [...r.own, ...r.dlls.filter((d) => !r.own.includes(d))];
-  for (const d of order) md.push(`| [${d}](assemblies/${d}) | ${(r.perAssembly.get(d) ?? 0).toLocaleString('en-US')} |`);
+  for (const d of order) md.push(`| [${d}](assemblies/${d}) | ${r.perAssembly.get(d)?.toLocaleString('en-US') ?? 'could not be read'} |`);
   md.push('');
+  if (r.warnings.length > 0) md.push('## Problems', '', ...r.warnings.map((w) => `- ${w}`), '');
   return md.join('\n');
 }

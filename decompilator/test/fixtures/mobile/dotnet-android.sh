@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build a small .NET for Android app (release APK) for the integration test: its
 # assemblies end up compressed in an assembly store wrapped in a shared library, as
-# .NET for Android ships them. Needs the .NET SDK, Java 17+ and the Android SDK.
+# .NET for Android ships them. Needs the .NET SDK, Java 21+ and the Android SDK.
 #
 #   bash test/fixtures/mobile/dotnet-android.sh <out>
 #

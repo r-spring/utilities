@@ -16,9 +16,23 @@ import { allText, pipeline, readTexts } from './setup.js';
 const DIR = process.env['DECOMPILATOR_IT_UNITY'] ?? path.join(process.cwd(), 'build', 'unity');
 
 const GAMES = [
-  { name: 'Simple_2019_4_34', unity: '2019.4.34f1', metadata: /Metadata version: 24 / },
-  // Unity moved to metadata 31 within 2022.3; which side 2022.3.35 is on is read, not assumed.
-  { name: 'Simple_2022_3_35', unity: '2022.3.35f1', metadata: /Metadata version: (29|31) / },
+  {
+    name: 'Simple_2019_4_34',
+    unity: '2019.4.34f1',
+    metadata: /Metadata version: 24 /,
+    // The game's script: a row in the address table, then a class in ILSpy's C#.
+    method: /^0x[0-9A-F]+\t0x[0-9A-F]+\t\S*\tAssembly-CSharp\tNormalBehaviour\$\$/i,
+    own: { dll: 'Assembly-CSharp.dll', code: /class NormalBehaviour\b/ },
+  },
+  {
+    // Unity moved to metadata 31 within 2022.3; which side 2022.3.35 is on is read, not assumed.
+    // This game has no scripts of its own: its only game assembly is Unity's build-time __Generated.dll.
+    name: 'Simple_2022_3_35',
+    unity: '2022.3.35f1',
+    metadata: /Metadata version: (29|31) /,
+    method: /^0x[0-9A-F]+\t0x[0-9A-F]+\t\S*\tUnityEngine\.CoreModule\tUnityEngine\.MonoBehaviour\$\$/i,
+    own: { dll: '__Generated.dll', code: undefined },
+  },
 ];
 
 let dispatcher: Dispatcher;
@@ -51,16 +65,17 @@ describe('Unity IL2CPP games with Cpp2IL', () => {
       const rows = tsv.trim().split('\n');
       expect(rows[0]).toBe('rva\toffset\tlength\tassembly\tname');
       expect(rows.length).toBeGreaterThan(1000);
-      expect(rows.some((l) => /^0x[0-9A-F]+\t0x[0-9A-F]+\t\S*\tAssembly-CSharp\tNormalBehaviour\$\$/i.test(l))).toBe(true);
+      expect(rows.some((l) => g.method.test(l))).toBe(true);
       expect(await fs.readFile(path.join(out, 'ghidra', 'ApplyIl2CppNames.java'), 'utf8')).toContain('class ApplyIl2CppNames');
 
-      const csharp = r.layers.nodes.find((n) => n.path === 'assemblies/Assembly-CSharp.dll');
+      const csharp = r.layers.nodes.find((n) => n.path === `assemblies/${g.own.dll}`);
       expect(csharp?.status, JSON.stringify(csharp)).toBe('ok');
       expect(csharp?.handler?.id).toBe('dotnet-ilspy');
+      if (!g.own.code) return;
       const entry = csharp ? r.entries.get(csharp.id) : undefined;
-      if (!entry) throw new Error('no ILSpy result for Assembly-CSharp.dll');
+      if (!entry) throw new Error(`no ILSpy result for ${g.own.dll}`);
       const code = allText(await readTexts(entry.outputDir, /\.cs$/));
-      expect(code).toMatch(/class NormalBehaviour\b/);
+      expect(code).toMatch(g.own.code);
       expect(code).toMatch(/\[Address\(RVA = "0x[0-9A-F]+", Offset = "0x[0-9A-F]+"/i);
     });
   }

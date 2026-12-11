@@ -96,55 +96,55 @@ const CODED: Readonly<Record<string, { tables: readonly number[]; bits: number }
 };
 
 /**
- * Columns per table: 2 or 4 a fixed-size number, s a #Strings index, g a #GUID index,
+ * Columns per table: u2 or u4 a fixed-size number, s a #Strings index, g a #GUID index,
  * b a #Blob index, a table number a row index into it, a name a coded index.
  */
-type Col = 2 | 4 | 's' | 'g' | 'b' | number | keyof typeof CODED;
+type Col = 'u2' | 'u4' | 's' | 'g' | 'b' | number | keyof typeof CODED;
 
 const SCHEMA: readonly (readonly Col[])[] = [
-  /* 0x00 Module */ [2, 's', 'g', 'g', 'g'],
+  /* 0x00 Module */ ['u2', 's', 'g', 'g', 'g'],
   /* 0x01 TypeRef */ ['ResolutionScope', 's', 's'],
-  /* 0x02 TypeDef */ [4, 's', 's', 'TypeDefOrRef', T.Field, T.MethodDef],
+  /* 0x02 TypeDef */ ['u4', 's', 's', 'TypeDefOrRef', T.Field, T.MethodDef],
   /* 0x03 FieldPtr */ [T.Field],
-  /* 0x04 Field */ [2, 's', 'b'],
+  /* 0x04 Field */ ['u2', 's', 'b'],
   /* 0x05 MethodPtr */ [T.MethodDef],
-  /* 0x06 MethodDef */ [4, 2, 2, 's', 'b', T.Param],
+  /* 0x06 MethodDef */ ['u4', 'u2', 'u2', 's', 'b', T.Param],
   /* 0x07 ParamPtr */ [T.Param],
-  /* 0x08 Param */ [2, 2, 's'],
+  /* 0x08 Param */ ['u2', 'u2', 's'],
   /* 0x09 InterfaceImpl */ [T.TypeDef, 'TypeDefOrRef'],
   /* 0x0a MemberRef */ ['MemberRefParent', 's', 'b'],
-  /* 0x0b Constant */ [2, 'HasConstant', 'b'],
+  /* 0x0b Constant */ ['u2', 'HasConstant', 'b'],
   /* 0x0c CustomAttribute */ ['HasCustomAttribute', 'CustomAttributeType', 'b'],
   /* 0x0d FieldMarshal */ ['HasFieldMarshal', 'b'],
-  /* 0x0e DeclSecurity */ [2, 'HasDeclSecurity', 'b'],
-  /* 0x0f ClassLayout */ [2, 4, T.TypeDef],
-  /* 0x10 FieldLayout */ [4, T.Field],
+  /* 0x0e DeclSecurity */ ['u2', 'HasDeclSecurity', 'b'],
+  /* 0x0f ClassLayout */ ['u2', 'u4', T.TypeDef],
+  /* 0x10 FieldLayout */ ['u4', T.Field],
   /* 0x11 StandAloneSig */ ['b'],
   /* 0x12 EventMap */ [T.TypeDef, T.Event],
   /* 0x13 EventPtr */ [T.Event],
-  /* 0x14 Event */ [2, 's', 'TypeDefOrRef'],
+  /* 0x14 Event */ ['u2', 's', 'TypeDefOrRef'],
   /* 0x15 PropertyMap */ [T.TypeDef, T.Property],
   /* 0x16 PropertyPtr */ [T.Property],
-  /* 0x17 Property */ [2, 's', 'b'],
-  /* 0x18 MethodSemantics */ [2, T.MethodDef, 'HasSemantics'],
+  /* 0x17 Property */ ['u2', 's', 'b'],
+  /* 0x18 MethodSemantics */ ['u2', T.MethodDef, 'HasSemantics'],
   /* 0x19 MethodImpl */ [T.TypeDef, 'MethodDefOrRef', 'MethodDefOrRef'],
   /* 0x1a ModuleRef */ ['s'],
   /* 0x1b TypeSpec */ ['b'],
-  /* 0x1c ImplMap */ [2, 'MemberForwarded', 's', T.ModuleRef],
-  /* 0x1d FieldRVA */ [4, T.Field],
-  /* 0x1e EncLog */ [4, 4],
-  /* 0x1f EncMap */ [4],
-  /* 0x20 Assembly */ [4, 2, 2, 2, 2, 4, 'b', 's', 's'],
-  /* 0x21 AssemblyProcessor */ [4],
-  /* 0x22 AssemblyOS */ [4, 4, 4],
-  /* 0x23 AssemblyRef */ [2, 2, 2, 2, 4, 'b', 's', 's', 'b'],
-  /* 0x24 AssemblyRefProcessor */ [4, T.AssemblyRef],
-  /* 0x25 AssemblyRefOS */ [4, 4, 4, T.AssemblyRef],
-  /* 0x26 File */ [4, 's', 'b'],
-  /* 0x27 ExportedType */ [4, 4, 's', 's', 'Implementation'],
-  /* 0x28 ManifestResource */ [4, 4, 's', 'Implementation'],
+  /* 0x1c ImplMap */ ['u2', 'MemberForwarded', 's', T.ModuleRef],
+  /* 0x1d FieldRVA */ ['u4', T.Field],
+  /* 0x1e EncLog */ ['u4', 'u4'],
+  /* 0x1f EncMap */ ['u4'],
+  /* 0x20 Assembly */ ['u4', 'u2', 'u2', 'u2', 'u2', 'u4', 'b', 's', 's'],
+  /* 0x21 AssemblyProcessor */ ['u4'],
+  /* 0x22 AssemblyOS */ ['u4', 'u4', 'u4'],
+  /* 0x23 AssemblyRef */ ['u2', 'u2', 'u2', 'u2', 'u4', 'b', 's', 's', 'b'],
+  /* 0x24 AssemblyRefProcessor */ ['u4', T.AssemblyRef],
+  /* 0x25 AssemblyRefOS */ ['u4', 'u4', 'u4', T.AssemblyRef],
+  /* 0x26 File */ ['u4', 's', 'b'],
+  /* 0x27 ExportedType */ ['u4', 'u4', 's', 's', 'Implementation'],
+  /* 0x28 ManifestResource */ ['u4', 'u4', 's', 'Implementation'],
   /* 0x29 NestedClass */ [T.TypeDef, T.TypeDef],
-  /* 0x2a GenericParam */ [2, 2, 'TypeOrMethodDef', 's'],
+  /* 0x2a GenericParam */ ['u2', 'u2', 'TypeOrMethodDef', 's'],
   /* 0x2b MethodSpec */ ['MethodDefOrRef', 'b'],
   /* 0x2c GenericParamConstraint */ [T.GenericParam, 'TypeDefOrRef'],
 ];
@@ -243,7 +243,8 @@ export function readCliMetadata(b: Uint8Array): CliMetadata {
   const guidIdx = heapSizes & 2 ? 4 : 2;
   const blobIdx = heapSizes & 4 ? 4 : 2;
   const colSize = (c: Col): number => {
-    if (c === 2 || c === 4) return c;
+    if (c === 'u2') return 2;
+    if (c === 'u4') return 4;
     if (c === 's') return strIdx;
     if (c === 'g') return guidIdx;
     if (c === 'b') return blobIdx;
