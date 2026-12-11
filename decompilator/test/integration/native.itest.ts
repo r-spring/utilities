@@ -148,9 +148,15 @@ describe('Ghidra on native programs', () => {
   it.runIf(has('rust'))('demangles Rust names', async () => {
     const entry = ok(await dispatcher.decompile(fixture('rust', 'hello')));
     const index = await read(entry, 'index.md');
-    expect(index).toMatch(/hello::compute_checksum/);
-    // v0 mangling (rustc's default) demangles an inherent method as <hello::Counter>::add_text.
-    expect(index).toMatch(/<?hello::Counter>?::add_text/);
+    if (process.platform === 'win32') {
+      // A Windows build keeps no symbol table: names come from the PDB, which without
+      // debug information (no -g) names only the functions with public symbols.
+      expect(index).toMatch(/hello::main/);
+    } else {
+      expect(index).toMatch(/hello::compute_checksum/);
+      // v0 mangling (rustc's default) demangles an inherent method as <hello::Counter>::add_text.
+      expect(index).toMatch(/<?hello::Counter>?::add_text/);
+    }
     expect(index, 'crate hashes are removed').not.toMatch(/hello\[[0-9a-f]+\]/);
     expect(index).not.toMatch(/_ZN5hello16compute_checksum/);
   });});
