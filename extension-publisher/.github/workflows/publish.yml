@@ -1,0 +1,85 @@
+# Publishes one released VSIX of any r-spring extension to Open VSX and the VS Code Marketplace.
+# Start it with the repository and the release tag:
+#   gh workflow run publish.yml -R r-spring/extension-publisher -f repo=call-recorder -f tag=v1.0.0
+# It downloads that release's VSIX, checks it against the release's SHA256SUMS, and publishes it.
+# A version a store already has is skipped there.
+#
+# This repository holds the only store credentials, so an extension's own repository needs none:
+#   VS Code Marketplace: trusted publishing. Publisher r-spring has one Trusted Publishing policy for
+#     this repository and workflow file publish.yml. No token is stored.
+#   Open VSX: the OVSX_PAT secret of this repository, an access token of the account that owns the
+#     r-spring namespace. Open VSX ties trusted publishing to one existing extension and refuses a
+#     first version without a token, so a token is the only way that covers every extension.
+# The source repository must be public: this workflow's own token cannot read another private repository.
+name: Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: Repository under r-spring whose release holds the VSIX, for example call-recorder
+        required: true
+        type: string
+      tag:
+        description: The release tag, for example v1.0.0
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: publish-${{ inputs.repo }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    strategy:
+      fail-fast: false
+      matrix:
+        store: [open-vsx, marketplace]
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install the locked publishing CLIs
+        working-directory: .github/publish
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Download the release's VSIX and check it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ inputs.repo }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$REPO" =~ ^[A-Za-z0-9._-]+$ && "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          mkdir vsix && cd vsix
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY_OWNER/$REPO" --pattern '*.vsix' --pattern SHA256SUMS
+          [[ "$(ls -1 -- *.vsix | wc -l)" -eq 1 ]]
+          asset="$(ls -1 -- *.vsix)"
+          awk -v name="$asset" '$2 == name || $2 == "*" name' SHA256SUMS > intended.sha256
+          [[ "$(wc -l < intended.sha256)" -eq 1 ]]
+          sha256sum --check --strict intended.sha256
+      - name: Publish
+        env:
+          STORE: ${{ matrix.store }}
+          OVSX_PAT: ${{ matrix.store == 'open-vsx' && secrets.OVSX_PAT || '' }}
+        run: |
+          asset="$(ls -1 vsix/*.vsix)"
+          bin=.github/publish/node_modules/.bin
+          if [[ "$STORE" == open-vsx ]]; then
+            if [[ -z "$OVSX_PAT" ]]; then
+              echo "::error::This repository has no OVSX_PAT secret. See the README."
+              exit 1
+            fi
+            "$bin/ovsx" publish "$asset" --skip-duplicate
+          else
+            "$bin/vsce" publish --packagePath "$asset" --oidc --skip-duplicate
+          fi
