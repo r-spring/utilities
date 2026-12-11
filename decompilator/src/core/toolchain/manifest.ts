@@ -18,7 +18,7 @@ import type { Platform, ToolDownload, ToolManifest } from './types.js';
 
 const GH = 'https://github.com';
 
-/** The same file for every platform (a JAR). */
+/** The same file for every platform (a JAR, or Ghidra). */
 function everywhere(dl: ToolDownload): Partial<Record<Platform, ToolDownload>> {
   return { 'win32-x64': dl, 'darwin-x64': dl, 'darwin-arm64': dl, 'linux-x64': dl, 'linux-arm64': dl };
 }
@@ -262,6 +262,41 @@ export const MANIFEST: ToolManifest = {
         entry: 'dotnet',
       },
     },
+  },
+
+  // ───────────────────────────── Native code ─────────────────────────────
+
+  // Ghidra: about 570 MB, so it is downloaded only after a prompt that names its size,
+  // even when toolchain.autoDownload is on, or from Manage Tools. The release carries
+  // the native decompiler and demangler for Windows x64 and Linux x64 only; on macOS
+  // and Linux ARM64 Decompilator builds both once from the C/C++ sources inside the
+  // release, with the system's compiler (src/core/native/ghidraNatives.ts).
+  // Hash: GitHub digest of the release asset, equal to the SHA-256 in the release notes.
+  ghidra: {
+    id: 'ghidra',
+    name: 'Ghidra',
+    version: '12.2',
+    purpose: 'Decompiles native programs (EXE, DLL, ELF, Mach-O) to C',
+    homepage: 'https://github.com/NationalSecurityAgency/ghidra',
+    license: 'Apache-2.0',
+    javaMin: 25,
+    downloads: everywhere({
+      url: `${GH}/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.2_build/ghidra_12.2_PUBLIC_20261016.zip`,
+      sha256: '2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67',
+      size: 569_712_708,
+      archive: 'zip',
+      strip: 1,
+      entry: 'Ghidra/application.properties',
+      executables: [
+        'Ghidra/Features/Decompiler/os/linux_x86_64/decompile',
+        'Ghidra/Features/Decompiler/os/linux_x86_64/sleigh',
+        'GPL/DemanglerGnu/os/linux_x86_64/demangler_gnu_v2_41',
+        'GPL/DemanglerGnu/os/linux_x86_64/demangler_gnu_v2_24',
+        'Ghidra/Features/FileFormats/os/linux_x86_64/lzfse',
+        'support/analyzeHeadless',
+        'ghidraRun',
+      ],
+    }),
   },
 
   // ───────────────────────────── WebAssembly ─────────────────────────────
