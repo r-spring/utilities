@@ -1,0 +1,175 @@
+name: Layers
+
+# Unpacking in layers with real tools: installers, packers and archives inside
+# archives, decompiled down to the code. The fixtures are built here (NSIS, UPX and
+# 7-Zip on Linux; Inno Setup and an MSI on Windows) and the tests run on every OS
+# with every tool downloaded from its pin, as on a machine with nothing set up.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: layers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fixtures-linux:
+    name: layer fixtures (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # The same pinned builds the extension downloads (src/core/toolchain/manifest.ts).
+      SEVEN_ZIP_URL: https://github.com/ip7z/7zip/releases/download/26.06/7z2606-linux-x64.tar.xz
+      SEVEN_ZIP_SHA256: 2b539cf067b2ad48e1baa5093dbaa8818b73542d1222a0ffde9dc5f2922ea62e
+      UPX_URL: https://github.com/upx/upx/releases/download/v5.3.1/upx-5.3.1-amd64_linux.tar.xz
+      UPX_SHA256: a559745c9de96101f77cab4a71c396556181b748fcade73e51cc5a6268dcecad
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install NSIS
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends nsis
+          makensis -VERSION
+
+      - name: Download 7-Zip and UPX (pinned, checked)
+        run: |
+          mkdir -p build/bin build/dl
+          curl -fsSL --retry 3 -o build/dl/7z.tar.xz "$SEVEN_ZIP_URL"
+          echo "$SEVEN_ZIP_SHA256  build/dl/7z.tar.xz" | sha256sum -c -
+          tar -xJf build/dl/7z.tar.xz -C build/bin 7zz
+          curl -fsSL --retry 3 -o build/dl/upx.tar.xz "$UPX_URL"
+          echo "$UPX_SHA256  build/dl/upx.tar.xz" | sha256sum -c -
+          tar -xJf build/dl/upx.tar.xz -C build/bin --strip-components=1 upx-5.3.1-amd64_linux/upx
+          echo "$PWD/build/bin" >> "$GITHUB_PATH"
+
+      - name: Build the fixtures
+        run: |
+          bash test/fixtures/build.sh build/fixtures java dotnet
+          bash test/fixtures/layers/build.sh build/fixtures installers
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: layer-fixtures-linux
+          path: |
+            build/fixtures/fixture.jar
+            build/fixtures/layers
+          if-no-files-found: error
+
+  # Inno Setup and WiX run only on Windows. A tool that cannot be installed leaves its
+  # fixture out, and the test says it skipped it and why.
+  fixtures-windows:
+    name: layer fixtures (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build Fixture.dll
+        shell: bash
+        run: bash test/fixtures/build.sh build/fixtures dotnet
+
+      # innoextract 1.9, the pinned build, reads installers made with Inno Setup up to 6.1.
+      - name: Install Inno Setup 6.1.2
+        id: inno
+        continue-on-error: true
+        run: choco install innosetup --version 6.1.2 -y --no-progress
+
+      - name: Build the Inno Setup fixture
+        if: steps.inno.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: bash test/fixtures/layers/build.sh build/fixtures inno
+
+      # WiX 5: the last major version without the WiX 6 licence-acceptance step.
+      - name: Install WiX 5.0.2
+        id: wix
+        continue-on-error: true
+        env:
+          DOTNET_ROLL_FORWARD: Major
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          Add-Content -Path $env:GITHUB_PATH -Value "$env:USERPROFILE\.dotnet\tools"
+
+      - name: Build the MSI fixture
+        if: steps.wix.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        env:
+          DOTNET_ROLL_FORWARD: Major
+        run: bash test/fixtures/layers/build.sh build/fixtures msi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: layer-fixtures-windows
+          path: build/fixtures/layers
+          if-no-files-found: warn
+
+  integration:
+    name: layers (${{ matrix.os }})
+    needs: [fixtures-linux, fixtures-windows]
+    if: ${{ !cancelled() && needs.fixtures-linux.result == 'success' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      DECOMPILATOR_IT_FIXTURES: ${{ github.workspace }}/build/fixtures
+      DECOMPILATOR_IT_TOOLCHAIN: ${{ github.workspace }}/build/toolchain
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: layer-fixtures-linux
+          path: build/fixtures
+
+      - uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          name: layer-fixtures-windows
+          path: build/fixtures/layers
+
+      - name: List the fixtures
+        shell: bash
+        run: ls -lR build/fixtures
+
+      - name: Cache the downloaded tools
+        uses: actions/cache@v6
+        with:
+          path: build/toolchain
+          key: toolchain-layers-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/core/toolchain/manifest.ts') }}
+
+      - name: Layer integration tests
+        run: npx vitest run --config vitest.integration.config.mjs test/integration/layers.itest.ts
