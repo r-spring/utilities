@@ -1,5 +1,6 @@
 // Bundles the JavaScript extension-host test for .vscode-test-js.mjs (see .github/workflows/js.yml).
-// It lives apart from test/exthost, whose tests run in ci.yml against the source build, and is not\n// named *.test.ts, so vitest leaves it alone; the bundle is out/exthost-js/js.test.js.
+// It lives apart from test/exthost, whose tests run in ci.yml against the source build, and is not
+// named *.test.ts, so vitest leaves it alone; the bundle is out/exthost-js/js.test.js.
 import * as esbuild from 'esbuild';
 
 await esbuild.build({
