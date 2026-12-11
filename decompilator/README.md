@@ -221,11 +221,25 @@ An agent gets seven tools: `identify`, `decompile` (it follows nested layers;
 (paged), `search` (plain text or a regular expression) and `tool_status`.
 `decompile` returns a result id; the other tools take it.
 
+### In VS Code
+
+Agent mode in VS Code chat sees the tools as `decompilator_identify`,
+`decompilator_decompile` and so on (`#decompilatorDecompile` names one in a
+prompt). VS Code asks before every call that reads a file or a result, naming
+it; decompiling also asks before each external program and each download, as
+the Decompile command does, and is off in Restricted Mode. Listing results and
+tool status run without asking.
+
+The setting `decompilator.ai.mcpServer` also offers the MCP server below to VS
+Code, limited to the open folders. It is off by default because the tools above
+already do the same.
+
 ### Claude Code, Codex and other MCP clients
 
 The extension ships an MCP server, `dist/mcp.js`, in its install folder. It runs
-with Node.js 20 or later and talks over stdio. Add it once, naming the folders it
-may read:
+with Node.js 20 or later and talks over stdio. **Decompilator: Copy MCP Server
+Setup** copies the line below for your install and open folders. By hand, naming
+the folders it may read:
 
 ```sh
 claude mcp add decompilator -- node ~/.vscode/extensions/r-spring.decompilator-<version>/dist/mcp.js --allow ~/samples

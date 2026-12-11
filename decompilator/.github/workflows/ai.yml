@@ -2,7 +2,8 @@ name: AI tools
 
 # The tools Decompilator offers AI agents: the MCP server (dist/mcp.js) taken from the
 # packaged .vsix and driven over stdio by the MCP SDK's client, on every OS.
-# Unit tests for the tools themselves run in ci.yml with the rest (test/ai).
+# Unit tests for the tools (test/ai) and the extension-host test of the VS Code tools
+# (test/exthost/ai.test.ts) run in ci.yml with the rest.
 
 on:
   push:

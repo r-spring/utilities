@@ -368,7 +368,8 @@ failures marked in the index. Not done: the call list, and keeping Ghidra runnin
 
 **Status (Unreleased):** an MCP server (`dist/mcp.js`) offers identify, decompile, list, read and
 search over saved results, limited to `--allow` folders, with no network and untrusted output
-marked. Not done yet: the tools registered in VS Code, the Ghidra-session functions, the clean-up pass.
+marked. The same tools are registered in VS Code as language model tools, each call that reads a
+file confirmed. Not done yet: the Ghidra-session functions, the clean-up pass.
 
 ## What cannot be decompiled
 
