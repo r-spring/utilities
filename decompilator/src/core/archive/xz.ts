@@ -41,12 +41,12 @@ class Output {
   buf: Uint8Array;
   pos = 0;
   constructor(private readonly max: number) {
-    this.buf = new Uint8Array(1 << 20);
+    this.buf = new Uint8Array(Math.min(1 << 20, Math.max(1, max)));
   }
   ensure(extra: number): void {
     const need = this.pos + extra;
-    if (need <= this.buf.length) return;
     if (need > this.max) throw new XzError(`it unpacks to more than ${this.max} bytes, the limit`);
+    if (need <= this.buf.length) return;
     let size = this.buf.length;
     while (size < need) size *= 2;
     const next = new Uint8Array(Math.min(size, this.max));
