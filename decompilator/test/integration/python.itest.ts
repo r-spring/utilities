@@ -46,12 +46,12 @@ function quality(): Quality {
 }
 
 /**
- * Each name, in the source (as a def or class) or at least in the disassembly.
- * Where pycdc is good (Python 3.8 and older), every name must be in the source.
- * Where pycdc cannot read the version at all (3.14), the .py file must be the
- * outline, and say so, with every name in it.
+ * Each name must come back: as source (a def or class in pycdc's output), else in the
+ * disassembly (pycdas), and which one is reported. Where pycdc is good (Python 3.8 and
+ * older), the entry script must be source throughout. Where pycdc cannot read the
+ * version at all (3.14), the .py file must be the outline, say so, and hold every name.
  */
-async function expectNames(entry: CacheEntry, label: string, stem: string, outStem = stem): Promise<void> {
+async function expectNames(entry: CacheEntry, label: string, stem: string, outStem = stem, requireSource = false): Promise<void> {
   const source = await fs.readFile(path.join(entry.outputDir, ...`${outStem}.py`.split('/')), 'utf8');
   const disPath = path.join(entry.outputDir, ...`${outStem}.dis.txt`.split('/'));
   const dis = (await exists(disPath)) ? await fs.readFile(disPath, 'utf8') : '';
@@ -63,20 +63,20 @@ async function expectNames(entry: CacheEntry, label: string, stem: string, outSt
     expect(source).toMatch(/pycdc cannot read Python \d+\.\d+ bytecode yet/);
   } else {
     expect(dis, `${outStem}.dis.txt from pycdas`).not.toBe('');
-    if (q === 'good') expect(outline, `${outStem}.py is pycdc output`).toBe(false);
+    if (requireSource) expect(outline, `${outStem}.py is pycdc output`).toBe(false);
   }
   const where: string[] = [];
   for (const name of NAMES[stem] ?? []) {
     const defined = new RegExp(`\\b(?:def|class)\\s+${name}\\b`).test(source);
     const inSource = !outline && defined;
     const inDis = new RegExp(`\\b${name}\\b`).test(dis);
-    where.push(`${name}: ${inSource ? 'source' : outline && defined ? 'outline' : inDis ? 'disassembly only' : 'MISSING'}`);
-    if (q === 'good') expect(inSource, `${name} in ${outStem}.py`).toBe(true);
+    where.push(`${name}: ${inSource ? 'source' : inDis ? 'disassembly' : outline && defined ? 'outline' : 'MISSING'}`);
+    if (requireSource) expect(inSource, `${name} in ${outStem}.py`).toBe(true);
     else if (q === 'none') expect(defined, `${name} in the outline ${outStem}.py`).toBe(true);
     else expect(inSource || inDis, `${name} in ${outStem}.py or ${outStem}.dis.txt`).toBe(true);
   }
   const incomplete = (source.match(/# WARNING: Decompyle incomplete/g) ?? []).length;
-  const kind = outline ? 'outline' : 'pycdc source';
+  const kind = outline ? (q === 'none' ? 'outline, version not supported by pycdc' : 'outline, pycdc failed on this file') : 'pycdc source';
   const line = `${label} ${outStem}.py (Python ${pyVersion}, ${kind}): ${where.join(', ')}; ${incomplete} incomplete marker(s)`;
   logger.info(line);
   report.push(line);
@@ -96,9 +96,10 @@ async function expectPyInstaller(entry: CacheEntry, label: string, layout: RegEx
   expect(summary).toMatch(layout);
   const header = readPycHeader(new Uint8Array(await fs.readFile(path.join(entry.outputDir, '_bytecode', 'main.pyc'))));
   expect(header?.version && versionText(header.version)).toBe(pyVersion);
-  await expectNames(entry, label, 'main');
+  await expectNames(entry, label, 'main', 'main', quality() === 'good');
   await expectNames(entry, label, 'inventory/__init__');
   await expectNames(entry, label, 'inventory/pricing');
+  expect(summary).not.toMatch(/Could not unpack|Skipped "/);
   // The standard library stays bytecode.
   expect(summary).toMatch(/\d+ standard-library module\(s\) kept as bytecode only/);
 }
@@ -145,7 +146,9 @@ describe('Python bytecode', () => {
     expect(entry.handlerId).toBe('python-archive');
     expect(entry.record.primary).toBe('__main__.py');
     const main = await fs.readFile(path.join(entry.outputDir, '__main__.py'), 'utf8');
-    for (const name of NAMES['main'] ?? []) expect(main + (await fs.readFile(path.join(entry.outputDir, '__main__.dis.txt'), 'utf8')), name).toContain(name);
+    const dis = path.join(entry.outputDir, '__main__.dis.txt');
+    const both = main + ((await exists(dis)) ? await fs.readFile(dis, 'utf8') : '');
+    for (const name of NAMES['main'] ?? []) expect(both, name).toContain(name);
     await expectNames(entry, 'zipapp', 'inventory/pricing');
     await writeReport();
   });

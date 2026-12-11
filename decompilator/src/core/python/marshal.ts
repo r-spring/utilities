@@ -373,6 +373,205 @@ class MarshalReader {
   }
 }
 
+/**
+ * The items of a marshalled list or tuple, each as a marshal stream of its own.
+ *
+ * Python marshals a list of code objects (py2exe's scripts) as one stream in which
+ * later items refer back to objects of earlier ones (shared names, constants). An
+ * item cut out of the stream would point at nothing, so every back reference is
+ * replaced by a copy of what it refers to, and the reference flags are cleared.
+ * Python 2 interned strings become plain strings for the same reason.
+ */
+export function splitSequence(bytes: Uint8Array, version: PyVersion, maxOutput = 256 * 1024 * 1024): Uint8Array[] {
+  return new MarshalSplitter(bytes, version, maxOutput).split();
+}
+
+class MarshalSplitter {
+  /** File position of each reference slot's object (its type byte). */
+  private readonly refs: number[] = [];
+  private readonly interned: number[] = [];
+  private out: number[] | undefined;
+  private written = 0;
+  private depth = 0;
+  private readonly view: DataView;
+  private readonly lead: number;
+  private readonly mid: number;
+  private readonly tail: number;
+
+  constructor(
+    private readonly b: Uint8Array,
+    private readonly v: PyVersion,
+    private readonly maxOutput: number,
+  ) {
+    this.view = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const atLeast = (m: number, n: number): boolean => v.major > m || (v.major === m && v.minor >= n);
+    // Code objects: integers, then 8 objects (3.11: co_localspluskinds and co_qualname replace
+    // co_freevars and co_cellvars), then co_firstlineno, then the line table (and exception table).
+    this.lead = atLeast(3, 11) ? 5 : atLeast(3, 8) ? 6 : v.major >= 3 ? 5 : 4;
+    this.mid = 8;
+    this.tail = atLeast(3, 11) ? 2 : 1;
+  }
+
+  private fail(message: string, at: number): never {
+    throw new MarshalError(`${message} (at byte ${at})`);
+  }
+
+  private i32(at: number): number {
+    if (at + 4 > this.b.length) this.fail('truncated data', at);
+    return this.view.getInt32(at, true);
+  }
+
+  private emit(from: number, to: number, typeByte?: number): void {
+    if (!this.out) return;
+    this.written += to - from;
+    if (this.written > this.maxOutput) this.fail('the copied objects are too large', from);
+    if (typeByte !== undefined) {
+      this.out.push(typeByte);
+      from++;
+    }
+    for (let i = from; i < to; i++) this.out.push(this.b[i] ?? 0);
+  }
+
+  /** Walks one object; while `out` is set, writes it with its references inlined. Returns its end. */
+  private walk(at: number): number {
+    if (++this.depth > 2000) this.fail('nested too deeply', at);
+    try {
+      return this.walkInner(at);
+    } finally {
+      this.depth--;
+    }
+  }
+
+  private walkInner(at: number): number {
+    if (at >= this.b.length) this.fail('truncated data', at);
+    const code = this.b[at] ?? 0;
+    const flag = (code & FLAG_REF) !== 0;
+    const t = code & ~FLAG_REF;
+    const type = String.fromCharCode(t);
+    if (flag && !this.out) this.refs.push(at);
+    const simple = (size: number): number => {
+      const end = at + size;
+      if (end > this.b.length) this.fail('truncated data', at);
+      this.emit(at, end, t);
+      return end;
+    };
+    const items = (headerEnd: number, n: number): number => {
+      this.emit(at, headerEnd, t);
+      let p = headerEnd;
+      for (let i = 0; i < n; i++) p = this.walk(p);
+      return p;
+    };
+    switch (type) {
+      case '0':
+      case 'N':
+      case 'F':
+      case 'T':
+      case 'S':
+      case '.':
+        return simple(1);
+      case 'i':
+        return simple(5);
+      case 'I':
+      case 'g':
+        return simple(9);
+      case 'y':
+        return simple(17);
+      case 'l':
+        return simple(5 + 2 * Math.abs(this.i32(at + 1)));
+      case 'f':
+        return simple(2 + (this.b[at + 1] ?? 0));
+      case 'x': {
+        const first = 1 + (this.b[at + 1] ?? 0);
+        return simple(1 + first + 1 + (this.b[at + 1 + first] ?? 0));
+      }
+      case 't':
+        if (this.v.major < 3) {
+          if (!this.out) this.interned.push(at);
+          // A plain string in the copy: interned-string numbers would not match.
+          const end = at + 5 + this.lengthAt(at);
+          this.emit(at, end, 0x73);
+          return end;
+        }
+        return simple(5 + this.lengthAt(at));
+      case 's':
+      case 'u':
+      case 'a':
+      case 'A':
+        return simple(5 + this.lengthAt(at));
+      case 'z':
+      case 'Z':
+        return simple(2 + (this.b[at + 1] ?? 0));
+      case 'R': {
+        const target = this.interned[this.i32(at + 1)];
+        if (target === undefined) this.fail('string reference out of range', at);
+        if (this.out) this.walk(target);
+        return at + 5;
+      }
+      case 'r': {
+        const target = this.refs[this.i32(at + 1)];
+        if (target === undefined || target >= at) this.fail('reference out of range', at);
+        if (this.out) this.walk(target);
+        return at + 5;
+      }
+      case '(':
+      case '[':
+      case '<':
+      case '>':
+        return items(at + 5, this.lengthAt(at));
+      case ')':
+        return items(at + 2, this.b[at + 1] ?? 0);
+      case '{': {
+        this.emit(at, at + 1, t);
+        let p = at + 1;
+        while (p < this.b.length && this.b[p] !== 0x30) p = this.walk(this.walk(p));
+        if (p >= this.b.length) this.fail('truncated dict', at);
+        this.emit(p, p + 1);
+        return p + 1;
+      }
+      case ':':
+        return items(at + 1, 3);
+      case 'c': {
+        let p = at + 1 + 4 * this.lead;
+        if (p > this.b.length) this.fail('truncated code object', at);
+        this.emit(at, p, t);
+        for (let i = 0; i < this.mid; i++) p = this.walk(p);
+        if (p + 4 > this.b.length) this.fail('truncated code object', at);
+        this.emit(p, p + 4);
+        p += 4;
+        for (let i = 0; i < this.tail; i++) p = this.walk(p);
+        return p;
+      }
+      default:
+        return this.fail(`unknown marshal type 0x${code.toString(16)}`, at);
+    }
+  }
+
+  private lengthAt(at: number): number {
+    const n = this.i32(at + 1);
+    if (n < 0 || at + 5 + n > this.b.length) this.fail(`length ${n} is larger than the data`, at);
+    return n;
+  }
+
+  split(): Uint8Array[] {
+    const head = (this.b[0] ?? 0) & ~FLAG_REF;
+    if (head !== 0x5b && head !== 0x28 && head !== 0x29) throw new MarshalError('expected a list or tuple');
+    // Pass 1: number the references in stream order.
+    this.walk(0);
+    // Pass 2: copy each item on its own.
+    const n = head === 0x29 ? (this.b[1] ?? 0) : this.i32(1);
+    let p = head === 0x29 ? 2 : 5;
+    const result: Uint8Array[] = [];
+    for (let i = 0; i < n; i++) {
+      this.out = [];
+      const end = this.walk(p);
+      result.push(Uint8Array.from(this.out));
+      this.out = undefined;
+      p = end;
+    }
+    return result;
+  }
+}
+
 /** Code objects nested in a code object's constants (functions, classes, comprehensions), depth first. */
 export function* nestedCode(code: PyCode, maxDepth = 64): Generator<{ code: PyCode; path: readonly string[] }> {
   const walk = function* (c: PyCode, path: readonly string[], depth: number): Generator<{ code: PyCode; path: readonly string[] }> {

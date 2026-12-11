@@ -1,12 +1,14 @@
 import type { DetailValue, FormatMatch } from '../types.js';
 import type { ByteSource } from './source.js';
-import { type EndianReader, toBuffer } from '../util/bytes.js';
+import { type EndianReader, latin1, toBuffer } from '../util/bytes.js';
 import { COOKIE_MAGIC, parseCookie, type CArchiveCookie } from '../python/carchive.js';
 import { isPyz } from '../python/pyz.js';
 import { versionFromPyvers, versionText } from '../python/pyc.js';
 import { pythonVersionFromMagic } from './pyc.js';
 import { machoMagic, parseFat } from './macho.js';
 import { parseElf } from './elf.js';
+import { parsePe } from './pe.js';
+import { findScriptResource, parseScriptResource } from '../python/py2exe.js';
 
 /**
  * Python-specific detection, run after the general probes:
@@ -17,6 +19,9 @@ import { parseElf } from './elf.js';
  *   archive outranks its native host, so the Python handlers run before a native
  *   decompiler.
  * - A bare PYZ archive (PyInstaller's module archive, "PYZ\0").
+ * - py2exe: the PYTHONSCRIPT resource.
+ * - Nuitka and Cython: Python compiled to machine code, named so the user is told plainly
+ *   that only native code can come back. Ranked below the native host on purpose.
  */
 
 /** The part of the detection collector this probe uses. */
@@ -41,8 +46,19 @@ const NATIVE_HOSTS = ['pe', 'elf', 'macho', 'macho-universal'];
 const WINDOW = 64 * 1024;
 
 export async function probePython(ctx: PythonProbeInput): Promise<void> {
-  await probePyInstaller(ctx);
   probePyz(ctx);
+  if (await probePyInstaller(ctx)) return;
+  const kind = executableKind(ctx);
+  if (!kind) return;
+  if (kind === 'pe' && (await probePy2exe(ctx))) return;
+  await probeCompiledPython(ctx, kind);
+}
+
+function executableKind({ src, head }: PythonProbeInput): 'pe' | 'elf' | 'macho' | undefined {
+  if (head[0] === 0x4d && head[1] === 0x5a) return 'pe';
+  if (head[0] === 0x7f && head[1] === 0x45 && head[2] === 0x4c && head[3] === 0x46) return 'elf';
+  if (machoMagic(head) || parseFat(head, src.size)) return 'macho';
+  return undefined;
 }
 
 /** The last valid cookie in `buf`, which starts at file offset `bufOffset`. */
@@ -58,7 +74,7 @@ function lastCookie(buf: Uint8Array, bufOffset: number, fileSize: number): CArch
   return undefined;
 }
 
-async function probePyInstaller({ src, head, tail, tailOffset, out }: PythonProbeInput): Promise<void> {
+async function probePyInstaller({ src, head, tail, tailOffset, out }: PythonProbeInput): Promise<boolean> {
   let cookie = lastCookie(tail, tailOffset, src.size);
   let where = 'at the end of the file';
   if (!cookie) {
@@ -71,7 +87,7 @@ async function probePyInstaller({ src, head, tail, tailOffset, out }: PythonProb
       }
     }
   }
-  if (!cookie) return;
+  if (!cookie) return false;
   const version = versionFromPyvers(cookie.pyvers);
   const details: Record<string, DetailValue> = {
     cookieOffset: cookie.offset,
@@ -85,6 +101,7 @@ async function probePyInstaller({ src, head, tail, tailOffset, out }: PythonProb
   // Slightly above the plain tail probe, so these checked details replace its match.
   out.add('pyinstaller', `PyInstaller program${py}`, 0.995, `PyInstaller archive cookie ("MEI") ${where}, archive of ${cookie.length} bytes at offset ${cookie.start}`, details);
   out.demote(NATIVE_HOSTS, 0.9);
+  return true;
 }
 
 /**
@@ -142,3 +159,83 @@ function probePyz({ head, out }: PythonProbeInput): void {
   });
 }
 
+// ---------------------------------------------------------------------------
+// py2exe
+// ---------------------------------------------------------------------------
+
+async function probePy2exe({ src, head, out }: PythonProbeInput): Promise<boolean> {
+  const res = await findScriptResource(src, head).catch(() => undefined);
+  if (!res) return false;
+  const header = parseScriptResource(await src.read(res.offset, Math.min(res.size, 4096)));
+  if (!header && res.size <= 4096) return false;
+  const details: Record<string, DetailValue> = { scriptOffset: res.offset, scriptSize: res.size };
+  if (header?.zipPath) details['library'] = header.zipPath;
+  out.add('py2exe', 'py2exe program', 0.995, `PYTHONSCRIPT resource of ${res.size} bytes with the py2exe magic`, details);
+  out.demote(NATIVE_HOSTS, 0.9);
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Nuitka and Cython: Python compiled to machine code
+// ---------------------------------------------------------------------------
+
+const SCAN_LIMIT = 16 * 1024 * 1024;
+const CHUNK = 1024 * 1024;
+
+/** Where an executable keeps its constant strings, else its start. */
+async function stringRegions(src: ByteSource, head: Uint8Array, kind: 'pe' | 'elf' | 'macho'): Promise<{ start: number; size: number }[]> {
+  const regions: { start: number; size: number }[] = [];
+  if (kind === 'pe') {
+    const pe = await parsePe(src, head).catch(() => undefined);
+    for (const s of pe?.sections ?? []) if (s.name === '.rdata' || s.name === '.data') regions.push({ start: s.rawOffset, size: s.rawSize });
+  } else if (kind === 'elf') {
+    const elf = await parseElf(src, head).catch(() => undefined);
+    for (const s of elf?.sections ?? []) if (s.name === '.rodata' || s.name === '.data.rel.ro') regions.push({ start: s.offset, size: s.size });
+  }
+  if (regions.length === 0) regions.push({ start: 0, size: Math.min(src.size, 8 * 1024 * 1024) });
+  return regions;
+}
+
+async function probeCompiledPython({ src, head, out }: PythonProbeInput, kind: 'pe' | 'elf' | 'macho'): Promise<void> {
+  const found = new Set<string>();
+  const needles = ['NUITKA_ONEFILE_PARENT', 'compiled_function', 'compiled_generator', 'cython_runtime', 'PyInit_', '__pyx_'];
+  let budget = SCAN_LIMIT;
+  for (const region of await stringRegions(src, head, kind)) {
+    for (let p = region.start; p < region.start + region.size && budget > 0; p += CHUNK - 64) {
+      const len = Math.min(CHUNK, region.start + region.size - p, budget);
+      const text = latin1(await src.read(p, len));
+      budget -= len;
+      for (const n of needles) if (!found.has(n) && text.includes(n)) found.add(n);
+      const cy = /_cython_(\d+)_(\d+)(?:_(\d+))?/.exec(text);
+      if (cy && !found.has('cython-version')) {
+        found.add('cython-version');
+        found.add(`Cython ${cy.slice(1).filter(Boolean).join('.')}`);
+      }
+    }
+  }
+  // Nuitka's one-file launcher (Linux, macOS) ends with the offset of its payload, which starts "KA".
+  let onefile = found.has('NUITKA_ONEFILE_PARENT');
+  if (!onefile && kind !== 'pe' && src.size > 16) {
+    const end = await src.read(src.size - 8, 8);
+    const at = Number(new DataView(end.buffer, end.byteOffset, 8).getBigUint64(0, true));
+    if (at > 0 && at < src.size - 8) onefile = latin1(await src.read(at, 2)) === 'KA';
+  }
+  const nuitka = onefile || (found.has('compiled_function') && found.has('compiled_generator'));
+  if (nuitka) {
+    out.add('nuitka', onefile ? 'Nuitka one-file program' : 'Nuitka-compiled Python', 0.85, onefile ? 'Nuitka one-file launcher' : 'Nuitka runtime types (compiled_function, compiled_generator)');
+    out.warn(
+      `Built with Nuitka: the Python code was compiled to C and then to machine code, so there is no Python bytecode or source inside. Only native code can come back (with Ghidra, if it is set up); module, function and text names can still be read in its strings.${
+        onefile ? ' This is the one-file launcher: the program itself is packed inside it, compressed, and is not unpacked here.' : ''
+      }`,
+    );
+    return;
+  }
+  const cython = found.has('cython_runtime') || found.has('cython-version') || (found.has('__pyx_') && found.has('PyInit_'));
+  if (cython) {
+    const version = [...found].find((f) => f.startsWith('Cython '));
+    out.add('cython', `Cython extension module${version ? ` (${version})` : ''}`, 0.85, 'Cython runtime names (cython_runtime, _cython_x_y)', version ? { cython: version.slice(7) } : {});
+    out.warn(
+      'A Cython extension module: Python code compiled to C and then to machine code, so there is no Python bytecode or source inside. Only native code can come back (with Ghidra, if it is set up); function and text names can still be read in its strings.',
+    );
+  }
+}

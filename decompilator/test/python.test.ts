@@ -8,7 +8,9 @@ import { pycStem } from '../src/core/handlers/python.js';
 import { nullProgress } from '../src/core/types.js';
 import type { DecompileOutcome } from '../src/core/dispatcher.js';
 import type { CacheEntry } from '../src/core/cache.js';
-import { MarshalError, loadCode, loads, nestedCode, type PyVersion } from '../src/core/python/marshal.js';
+import { MarshalError, loadCode, loads, nestedCode, splitSequence, type PyVersion } from '../src/core/python/marshal.js';
+import { extractPy2exe, parseScriptResource } from '../src/core/python/py2exe.js';
+import { peResources } from '../src/core/detect/peResources.js';
 import { buildPyc, pycdcMagic, pycdcQuality, readPycHeader, releaseMagic, versionFromPyvers } from '../src/core/python/pyc.js';
 import { findCookie, readCArchive, readEntry } from '../src/core/python/carchive.js';
 import { keyFromModule, normalizeKey, pyzKey, readPyz, readPyzEntry } from '../src/core/python/pyz.js';
@@ -19,7 +21,7 @@ import { harness } from './helpers/handlers.js';
 import { listFiles, tempDir, writeFile } from './helpers/tmp.js';
 import { buildElf, buildPe, concat } from './helpers/binaries.js';
 import { buildZip, zipOf } from './helpers/zip.js';
-import { MAGIC_312, PY312, buildCArchive, buildPyz, code, fakeBootloader, m, pyc, sampleModule, type CArchiveSpecEntry } from './helpers/python.js';
+import { MAGIC_312, PY312, buildCArchive, buildPyz, code, fakeBootloader, m, py2exeScript, pyc, rsrcSection, sampleModule, type CArchiveSpecEntry } from './helpers/python.js';
 
 const V = (major: number, minor: number): PyVersion => ({ major, minor });
 const PY38 = V(3, 8);
@@ -412,5 +414,138 @@ describe('Python handlers through the dispatcher', () => {
     expect(entry.handlerId).toBe('python-archive-unpack');
     expect(entry.record.primary).toBe('__main__.py');
     expect(await listFiles(entry.outputDir)).toEqual(expect.arrayContaining(['__main__.py', 'lib/util.py']));
+  });
+});
+
+const PY311 = V(3, 11);
+const MAGIC_311 = 3495;
+
+/** A py2exe program: the scripts in PYTHONSCRIPT/1, python311.dll imported, the library appended. */
+function py2exeProgram(withLibrary = true): Uint8Array {
+  const scripts = m.list([code(PY311, { name: '<module>', filename: '<bootstrap2>' }), sampleModule(PY311, 'hello')]);
+  const rsrc = rsrcSection(
+    [
+      { type: 'PYTHONSCRIPT', name: 1, data: py2exeScript(scripts) },
+      { type: 10, name: 'OTHER', data: new TextEncoder().encode('unrelated') },
+    ],
+    0x3000,
+  );
+  const library = buildZip([
+    { name: 'mylib/__init__.pyc', data: pyc(MAGIC_311, PY311, code(PY311, { name: '<module>', consts: [m.str('library-init'), m.none()] })) },
+    { name: 'helper.pyc', data: pyc(MAGIC_311, PY311, sampleModule(PY311, 'helper')) },
+    { name: 'data/readme.txt', data: 'library data' },
+  ]);
+  return buildPe({
+    sections: [
+      { name: '.text', data: 'code' },
+      { name: '.rdata', data: 'KERNEL32.dll\u0000python311.dll\u0000' },
+      { name: '.rsrc', data: rsrc },
+    ],
+    ...(withLibrary ? { overlay: library } : {}),
+  });
+}
+
+describe('marshal streams split into items', () => {
+  it('copies what later items refer back to', () => {
+    const first = code(PY312, { name: 'first', consts: [m.short('shared-const', true), m.none()] });
+    const second = code(PY312, { name: 'second', consts: [m.ref(0)] });
+    const [a, b] = splitSequence(m.list([first, second]), PY312);
+    if (!a || !b) throw new Error('two items expected');
+    expect(loadCode(a, PY312).name).toBe('first');
+    const copy = loadCode(b, PY312);
+    expect(copy.name).toBe('second');
+    expect(copy.consts).toEqual([{ t: 'str', v: 'shared-const' }]);
+    // No reference flags are left in the copy.
+    expect(b.some((x, i) => i > 0 && x === 0xfa)).toBe(false);
+  });
+
+  it('turns Python 2 string references into strings', () => {
+    const items = splitSequence(m.tuple([m.tuple([m.interned('spam')]), m.tuple([m.stringRef(0)])]), V(2, 7));
+    const second = loads(items[1] ?? new Uint8Array(0), V(2, 7));
+    expect(second.t === 'tuple' && second.items[0]?.t === 'bytes' && Buffer.from(second.items[0].v).toString()).toBe('spam');
+  });
+
+  it('refuses references that point nowhere', () => {
+    expect(() => splitSequence(m.list([m.ref(3)]), PY312)).toThrow(MarshalError);
+  });
+});
+
+describe('py2exe', () => {
+  it('finds the script resource and reads its header', async () => {
+    const program = py2exeProgram(false);
+    const resources = await peResources(bufferSource(program), program.subarray(0, 4096));
+    expect(resources.map((r) => [r.type, r.name, r.language])).toEqual([
+      ['PYTHONSCRIPT', 1, 0x409],
+      [10, 'OTHER', 0x409],
+    ]);
+    const script = resources[0];
+    if (!script) throw new Error('no resource');
+    const header = parseScriptResource(program.subarray(script.offset, script.offset + script.size));
+    expect(header).toMatchObject({ optimize: 0, unbuffered: 0, zipPath: '' });
+  });
+
+  it('unpacks the scripts and the appended library', async () => {
+    const root = await tempDir();
+    const file = await writeFile(root, 'hello.exe', py2exeProgram());
+    const app = await extractPy2exe(file, { filesDir: path.join(root, 'files') });
+    expect(app.version).toEqual(PY311);
+    expect(app.magic).toBe(MAGIC_311);
+    expect(app.items.map((i) => `${i.role}:${i.name}`)).toEqual(['internal:0_bootstrap2', 'entry:hello', 'module:mylib', 'module:helper']);
+    expect(app.items.find((i) => i.name === 'mylib')?.isPackage).toBe(true);
+    expect(await listFiles(path.join(root, 'files'))).toEqual(['data/readme.txt']);
+  });
+
+  it('takes the version from the Python DLL when there is no library', async () => {
+    const root = await tempDir();
+    const file = await writeFile(root, 'hello.exe', py2exeProgram(false));
+    const app = await extractPy2exe(file, { filesDir: path.join(root, 'files') });
+    expect(app.version).toEqual(PY311);
+    expect(app.facts[0]).toMatch(/from the name of its Python DLL/);
+  });
+
+  it('is detected above its PE host and unpacked by the built-in handler', async () => {
+    const r = await detectBytes(py2exeProgram(), 'hello.exe');
+    expect(r.matches[0]?.id).toBe('py2exe');
+    const root = await tempDir();
+    const file = await writeFile(root, 'hello.exe', py2exeProgram());
+    const out = await harness(root, createDefaultHandlers({ webcrackLoader: () => Promise.reject(new Error('no webcrack')) })).dispatcher.decompile(file);
+    const entry = ok(out);
+    expect(out.attempts.map((a) => [a.handlerId, a.outcome])).toEqual([
+      ['python-py2exe', 'unavailable'],
+      ['python-py2exe-unpack', 'ok'],
+    ]);
+    expect(entry.record.primary).toBe('hello.py');
+    expect(await fs.readFile(path.join(entry.outputDir, 'hello.py'), 'utf8')).toContain('class Greeter:');
+    expect(await listFiles(entry.outputDir)).toEqual(expect.arrayContaining(['helper.py', 'mylib/__init__.py', '_files/data/readme.txt', '_py2exe/0_bootstrap2.py']));
+  });
+});
+
+describe('Python compiled to machine code', () => {
+  it('names Nuitka and says only native code comes back', async () => {
+    const r = await detectBytes(buildElf({ sections: [{ name: '.rodata', data: 'compiled_function\u0000compiled_generator\u0000' }] }), 'app.bin');
+    expect(r.matches.find((x) => x.id === 'nuitka')?.label).toBe('Nuitka-compiled Python');
+    expect(r.matches[0]?.id).toBe('elf');
+    expect(r.warnings.join(' ')).toMatch(/Built with Nuitka.*Only native code can come back/);
+  });
+
+  it('finds the Nuitka one-file launcher by its payload', async () => {
+    const elf = buildElf();
+    const tail = Buffer.alloc(8);
+    tail.writeBigUInt64LE(BigInt(elf.length));
+    const r = await detectBytes(concat(elf, 'KAY', new Uint8Array(100), tail), 'app.bin');
+    expect(r.matches.find((x) => x.id === 'nuitka')?.label).toBe('Nuitka one-file program');
+    expect(r.warnings.join(' ')).toMatch(/one-file launcher/);
+  });
+
+  it('names a Cython extension module', async () => {
+    const r = await detectBytes(buildElf({ sections: [{ name: '.rodata', data: 'cython_runtime\u0000_cython_3_0_11\u0000PyInit_fast\u0000' }] }), 'fast.so');
+    expect(r.matches.find((x) => x.id === 'cython')).toMatchObject({ label: 'Cython extension module (Cython 3.0.11)', details: { cython: '3.0.11' } });
+    expect(r.warnings.join(' ')).toMatch(/Cython extension module.*Only native code can come back/);
+  });
+
+  it('says nothing about ordinary programs', async () => {
+    const r = await detectBytes(buildElf({ sections: [{ name: '.rodata', data: 'hello world\u0000' }] }), 'hello');
+    expect(r.matches.map((x) => x.id)).not.toContain('nuitka');
+    expect(r.matches.map((x) => x.id)).not.toContain('cython');
   });
 });

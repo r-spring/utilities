@@ -281,3 +281,81 @@ export function fakeBootloader(size = 4096): Uint8Array {
 
 export const PY312: PyVersion = { major: 3, minor: 12 };
 export const MAGIC_312 = 3531;
+
+// ---------------------------------------------------------------------------
+// Windows resources and py2exe
+// ---------------------------------------------------------------------------
+
+export interface ResourceSpec {
+  type: string | number;
+  name: string | number;
+  data: Uint8Array;
+}
+
+/** A .rsrc section body (type, name, language 0x409 for each resource) for a section at `sectionRva`. */
+export function rsrcSection(resources: ResourceSpec[], sectionRva: number): Uint8Array {
+  const sorted = [...resources].sort((a, b) => Number(typeof b.type === 'string') - Number(typeof a.type === 'string'));
+  const n = sorted.length;
+  let off = 16 + 8 * n;
+  const take = (size: number): number => {
+    const at = off;
+    off += size;
+    return at;
+  };
+  const typeDir = sorted.map(() => take(24));
+  const nameDir = sorted.map(() => take(24));
+  const dataEntry = sorted.map(() => take(16));
+  const strings = new Map<string, number>();
+  for (const r of sorted) {
+    for (const label of [r.type, r.name]) {
+      if (typeof label === 'string' && !strings.has(label)) {
+        strings.set(label, off);
+        off += 2 + 2 * label.length;
+      }
+    }
+  }
+  off = Math.ceil(off / 8) * 8;
+  const dataAt = sorted.map((r) => {
+    const at = off;
+    off = Math.ceil((off + r.data.length) / 8) * 8;
+    return at;
+  });
+  const b = Buffer.alloc(off);
+  const label = (v: string | number): number => (typeof v === 'string' ? (0x80000000 | (strings.get(v) ?? 0)) >>> 0 : v);
+  const dirHeader = (at: number, named: number, ids: number): void => {
+    b.writeUInt16LE(named, at + 12);
+    b.writeUInt16LE(ids, at + 14);
+  };
+  dirHeader(0, sorted.filter((r) => typeof r.type === 'string').length, sorted.filter((r) => typeof r.type !== 'string').length);
+  sorted.forEach((r, i) => {
+    const td = typeDir[i] ?? 0;
+    const nd = nameDir[i] ?? 0;
+    const de = dataEntry[i] ?? 0;
+    b.writeUInt32LE(label(r.type), 16 + i * 8);
+    b.writeUInt32LE((0x80000000 | td) >>> 0, 16 + i * 8 + 4);
+    dirHeader(td, typeof r.name === 'string' ? 1 : 0, typeof r.name === 'string' ? 0 : 1);
+    b.writeUInt32LE(label(r.name), td + 16);
+    b.writeUInt32LE((0x80000000 | nd) >>> 0, td + 20);
+    dirHeader(nd, 0, 1);
+    b.writeUInt32LE(0x409, nd + 16);
+    b.writeUInt32LE(de, nd + 20);
+    b.writeUInt32LE(sectionRva + (dataAt[i] ?? 0), de);
+    b.writeUInt32LE(r.data.length, de + 4);
+    Buffer.from(r.data).copy(b, dataAt[i] ?? 0);
+  });
+  for (const [s, at] of strings) {
+    b.writeUInt16LE(s.length, at);
+    b.write(s, at + 2, 'utf16le');
+  }
+  return new Uint8Array(b);
+}
+
+/** py2exe's PYTHONSCRIPT resource: header, library zip path, marshalled list of code objects. */
+export function py2exeScript(codeList: Uint8Array, opts: { zipPath?: string; optimize?: number } = {}): Uint8Array {
+  const head = Buffer.alloc(16);
+  head.writeUInt32LE(0x78563412, 0);
+  head.writeInt32LE(opts.optimize ?? 0, 4);
+  head.writeInt32LE(0, 8);
+  head.writeInt32LE(codeList.length, 12);
+  return cat(head, `${opts.zipPath ?? ''}\u0000`, codeList, [0, 0]);
+}

@@ -46,6 +46,8 @@ function builderHint(archive: CArchive, moduleHeaders: boolean | undefined): str
 }
 
 export async function extractPyInstaller(filePath: string, opts: PyInstallerOptions): Promise<FrozenApp> {
+  // Files at the top of the archive go straight into this folder: it must exist first.
+  await fs.mkdir(opts.filesDir, { recursive: true });
   const src = await openFileSource(filePath);
   try {
     const head = await src.read(0, 16);

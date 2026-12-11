@@ -3,15 +3,16 @@ import * as path from 'node:path';
 import type { Availability, Handler, HandlerContext, HandlerEnvironment, HandlerOutcome, ToolInfo } from '../types.js';
 import { extractZip } from '../archive/zipExtract.js';
 import { availabilityOf, toolInfo } from './common.js';
-import { FILES_FOLDER, writeFrozenApp } from '../python/frozen.js';
+import { FILES_FOLDER, writeFrozenApp, type FrozenApp } from '../python/frozen.js';
+import { extractPy2exe } from '../python/py2exe.js';
 import { extractPyInstaller } from '../python/pyinstaller.js';
 import { decompileBatch, type BytecodeJob, type JobResult, type PycdcTools } from '../python/pycdc.js';
 import { pycdcQuality, readPycHeader, versionText } from '../python/pyc.js';
 import { ensurePycdc, lookupPycdc } from '../python/tools.js';
 
 /**
- * Python: PyInstaller programs, .pyc files and Python archives (wheels, eggs, zip
- * applications, library.zip of py2exe and cx_Freeze).
+ * Python: PyInstaller and py2exe programs, .pyc files and Python archives (wheels,
+ * eggs, zip applications, library.zip of py2exe and cx_Freeze).
  *
  * Each comes as a pair of handlers. The first runs pycdc (and pycdas) and is tried
  * first; the second is built in and never starts a program: it unpacks, rebuilds
@@ -52,37 +53,25 @@ abstract class PythonHandler implements Handler {
 // PyInstaller
 // ---------------------------------------------------------------------------
 
-export class PyInstallerHandler extends PythonHandler {
-  readonly id: string;
-  readonly displayName: string;
-  readonly formats = ['pyinstaller', 'pyinstaller-pyz'];
-  readonly priority: number;
-
-  constructor(usePycdc = true) {
-    super(usePycdc);
-    this.id = usePycdc ? 'python-pyinstaller' : 'python-pyinstaller-unpack';
-    this.displayName = usePycdc ? 'PyInstaller: unpack and decompile (pycdc)' : 'PyInstaller: unpack (built in)';
-    // The built-in unpacker still outranks a native decompiler on the bootloader.
-    this.priority = usePycdc ? 100 : 40;
-  }
+/** A frozen program: unpacked by `unpack`, written by writeFrozenApp. */
+abstract class FrozenHandler extends PythonHandler {
+  protected abstract readonly label: string;
+  protected abstract readonly internalFolder: string;
+  protected abstract unpack(ctx: HandlerContext, filesDir: string): Promise<FrozenApp>;
 
   async run(ctx: HandlerContext): Promise<HandlerOutcome> {
     // Ask for pycdc before the slow part, so a "no" costs nothing.
     const { tools, problem, tool } = await this.tools(ctx);
-    ctx.progress.report({ message: 'reading the PyInstaller archive…' });
-    const hint = ctx.format.details['cookieOffset'];
-    const app = await extractPyInstaller(ctx.input.path, {
-      filesDir: path.join(ctx.outDir, FILES_FOLDER),
-      signal: ctx.signal,
-      cookieHint: typeof hint === 'number' ? hint : undefined,
-      logger: ctx.env.logger,
-      onProgress: (message) => ctx.progress.report({ message }),
-    });
+    ctx.progress.report({ message: `reading the ${this.label} program…` });
+    const filesDir = path.join(ctx.outDir, FILES_FOLDER);
+    const app = await this.unpack(ctx, filesDir);
+    // Left only when something was written there (rmdir refuses a folder that is not empty).
+    await fs.rmdir(filesDir).catch(() => undefined);
     const out = await writeFrozenApp(app, {
       outDir: ctx.outDir,
       tempDir: ctx.tempDir,
       inputName: ctx.input.name,
-      internalFolder: '_pyinstaller',
+      internalFolder: this.internalFolder,
       tools,
       toolProblem: problem,
       signal: ctx.signal,
@@ -92,6 +81,54 @@ export class PyInstallerHandler extends PythonHandler {
     });
     if (ctx.signal.aborted) return { ok: false, message: 'Cancelled.', tool };
     return { ok: true, primary: out.primary, language: out.language, warnings: out.warnings, tool };
+  }
+}
+
+export class PyInstallerHandler extends FrozenHandler {
+  readonly id: string;
+  readonly displayName: string;
+  readonly formats = ['pyinstaller', 'pyinstaller-pyz'];
+  readonly priority: number;
+  protected readonly label = 'PyInstaller';
+  protected readonly internalFolder = '_pyinstaller';
+
+  constructor(usePycdc = true) {
+    super(usePycdc);
+    this.id = usePycdc ? 'python-pyinstaller' : 'python-pyinstaller-unpack';
+    this.displayName = usePycdc ? 'PyInstaller: unpack and decompile (pycdc)' : 'PyInstaller: unpack (built in)';
+    // The built-in unpacker still outranks a native decompiler on the bootloader.
+    this.priority = usePycdc ? 100 : 40;
+  }
+
+  protected unpack(ctx: HandlerContext, filesDir: string): Promise<FrozenApp> {
+    const hint = ctx.format.details['cookieOffset'];
+    return extractPyInstaller(ctx.input.path, {
+      filesDir,
+      signal: ctx.signal,
+      cookieHint: typeof hint === 'number' ? hint : undefined,
+      logger: ctx.env.logger,
+      onProgress: (message) => ctx.progress.report({ message }),
+    });
+  }
+}
+
+export class Py2exeHandler extends FrozenHandler {
+  readonly id: string;
+  readonly displayName: string;
+  readonly formats = ['py2exe'];
+  readonly priority: number;
+  protected readonly label = 'py2exe';
+  protected readonly internalFolder = '_py2exe';
+
+  constructor(usePycdc = true) {
+    super(usePycdc);
+    this.id = usePycdc ? 'python-py2exe' : 'python-py2exe-unpack';
+    this.displayName = usePycdc ? 'py2exe: unpack and decompile (pycdc)' : 'py2exe: unpack (built in)';
+    this.priority = usePycdc ? 100 : 40;
+  }
+
+  protected unpack(ctx: HandlerContext, filesDir: string): Promise<FrozenApp> {
+    return extractPy2exe(ctx.input.path, { filesDir, signal: ctx.signal, onProgress: (message) => ctx.progress.report({ message }) });
   }
 }
 
