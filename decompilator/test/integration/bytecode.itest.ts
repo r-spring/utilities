@@ -209,7 +209,7 @@ describe('EVM', () => {
     ['Vault.runtime.evm', 'runtime', 'binary'],
   ];
   for (const [file, kind, encoding] of cases) {
-    it(`${file}: detected, decompiled by heimdall where it runs, listed everywhere`, async () => {
+    it(`${file}: detected, decompiled by heimdall, listed next to it`, async () => {
       const full = path.join(dir, file);
       const report = await detectBytes(await read(full), file);
       expect(report.matches[0]?.id).toBe('evm-bytecode');
@@ -220,19 +220,15 @@ describe('EVM', () => {
       const base = file.slice(0, file.lastIndexOf('.'));
       const listing = await fs.readFile(path.join(entry.outputDir, `${base}.disassembly.txt`), 'utf8');
       expect(listing).toContain('transfer(address,uint256)');
-      if (process.platform === 'win32') {
-        expect(entry.handlerId).toBe('evm-listing');
-        expect(entry.record.primary).toBe(`${base}.disassembly.txt`);
-      } else {
-        expect(entry.handlerId).toBe('evm-heimdall');
-        expect(entry.record.primary).toBe(`${base}.sol`);
-        expect(entry.record.warnings.join(' ')).not.toMatch(/could not decompile/);
-        const sol = await primaryText(entry);
-        expect(sol).toContain('0xa9059cbb = transfer(address,uint256)');
-        expect(sol).toMatch(/function\s+\w+/);
-        expect(sol).toContain('a9059cbb');
-        expect(await exists(path.join(entry.outputDir, `${base}.abi.json`))).toBe(true);
-      }
+      // heimdall everywhere: its own builds on Linux and macOS, the CI-built one on Windows.
+      expect(entry.handlerId).toBe('evm-heimdall');
+      expect(entry.record.primary).toBe(`${base}.sol`);
+      expect(entry.record.warnings.join(' ')).not.toMatch(/could not decompile/);
+      const sol = await primaryText(entry);
+      expect(sol).toContain('0xa9059cbb = transfer(address,uint256)');
+      expect(sol).toMatch(/function\s+\w+/);
+      expect(sol).toContain('a9059cbb');
+      expect(await exists(path.join(entry.outputDir, `${base}.abi.json`))).toBe(true);
     });
   }
 });

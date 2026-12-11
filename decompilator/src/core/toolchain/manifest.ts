@@ -585,6 +585,9 @@ export const MANIFEST: ToolManifest = {
 
   // heimdall publishes single binaries for Linux and macOS, none for Windows.
   // Hashes: GitHub digests of the 0.9.3 release assets (tag commit 13ae7cb0).
+  // Windows: built from that same tag commit in this repository's CI
+  // (.github/workflows/tools-bytecode.yml, unchanged source, static CRT) and attached to
+  // the helper pre-release tools-heimdall-13ae7cb; hash: GitHub digest of that asset.
   heimdall: {
     id: 'heimdall',
     name: 'heimdall',
@@ -593,6 +596,13 @@ export const MANIFEST: ToolManifest = {
     homepage: 'https://github.com/Jon-Becker/heimdall-rs',
     license: 'MIT',
     downloads: {
+      'win32-x64': {
+        url: `${GH}/r-spring/decompilator/releases/download/tools-heimdall-13ae7cb/heimdall-0.9.3-13ae7cb-win-x64.zip`,
+        sha256: 'e4450c636ee135cdeb196f231dc24c2d6aedc30b87a7fae2111902079de582a5',
+        size: 5_765_615,
+        archive: 'zip',
+        entry: 'heimdall.exe',
+      },
       'linux-x64': {
         url: `${HEIMDALL}/heimdall-linux-amd64`,
         sha256: '8d58c97f56d584d5d0737d0d0895fc8c68b7b8b2b680f2a7842245789f0b4868',
