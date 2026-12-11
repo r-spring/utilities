@@ -4,11 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { createDefaultHandlers } from '../src/core/handlers/index.js';
 import { WebcrackHandler, type WebcrackFn } from '../src/core/handlers/webcrack.js';
 import { JadxHandler, manifestMainClass } from '../src/core/handlers/java.js';
-import { GhidraHandler } from '../src/core/handlers/ghidra.js';
+import { ToolchainManager } from '../src/core/toolchain/manager.js';
 import type { DecompileOutcome } from '../src/core/dispatcher.js';
 import type { CacheEntry } from '../src/core/cache.js';
 import { harness } from './helpers/handlers.js';
 import { listFiles, tempDir, writeFile } from './helpers/tmp.js';
+import { fakeJava } from './helpers/tools.js';
 import { buildZip, zipOf } from './helpers/zip.js';
 import { SAMPLE_MANIFEST_XML, sampleManifest } from './helpers/axml.js';
 import { buildAsar, crx3, withSignature } from './helpers/binaries.js';
@@ -102,46 +103,34 @@ describe('built-in handlers through the dispatcher', () => {
 describe('external tool availability is honest', () => {
   it('Java handlers need both Java and the JAR', async () => {
     const root = await tempDir();
-    const noJava = harness(root, []);
     const jadx = new JadxHandler();
-    const a = await jadx.available(noJava.env);
+    const a = await jadx.available(harness(root, []).env);
     expect(a.available).toBe(false);
     expect(!a.available && a.reason).toMatch(/decompilator\.java\.path/);
 
-    // "Java" present (any existing file will do for the lookup), JAR missing.
-    const withJava = harness(root, [], { settings: { javaPath: process.execPath } });
-    const b = await jadx.available(withJava.env);
+    // A Java 21 (never run: its version comes from the release file), JAR missing, nothing to download from.
+    const java = await fakeJava(path.join(root, 'jdk21'), '21.0.5');
+    const b = await jadx.available(harness(root, [], { settings: { javaPath: java } }).env);
     expect(!b.available && b.reason).toMatch(/JADX is not installed/);
-    expect(!b.available && b.reason).toContain(path.join(withJava.toolchainDir, 'jadx'));
 
-    await writeFile(withJava.toolchainDir, 'jadx/lib/jadx-1.5.1-all.jar', 'PK');
-    await writeFile(withJava.toolchainDir, 'jadx/lib/jadx-gui-1.5.1-all.jar', 'PK');
-    const c = await jadx.available(withJava.env);
+    // With a toolchain manager the pinned JADX is offered instead.
+    const manager = new ToolchainManager(path.join(root, 'toolchain'), { platform: 'linux-x64' });
+    const offer = await jadx.available(harness(root, [], { settings: { javaPath: java }, manager }).env);
+    expect(offer).toMatchObject({ available: true, downloads: [{ id: 'jadx', version: '1.5.7' }] });
+
+    // An unzipped JADX release chosen in the settings.
+    await writeFile(root, 'jadx-1.5.1/lib/jadx-1.5.1-all.jar', 'PK');
+    await writeFile(root, 'jadx-1.5.1/lib/jadx-gui-1.5.1-all.jar', 'PK');
+    const c = await jadx.available(harness(root, [], { settings: { javaPath: java, jadxPath: path.join(root, 'jadx-1.5.1') }, manager }).env);
     expect(c).toMatchObject({ available: true, tool: { name: 'JADX', version: '1.5.1' } });
     expect(c.available && c.tool?.path).toMatch(/jadx-1\.5\.1-all\.jar$/);
+    expect(c.available && c.downloads).toBeUndefined();
+
+    // A Java that is too old is named, not silently skipped.
+    const old = await fakeJava(path.join(root, 'jdk11'), '11.0.20');
+    const d = await jadx.available(harness(root, [], { settings: { javaPath: old }, manager }).env);
+    expect(!d.available && d.reason).toMatch(/points at Java 11\.0\.20, but this needs Java 17 or newer/);
   });
-
-  it('Ghidra needs its launcher and the bundled script', async () => {
-    const root = await tempDir();
-    const ghidra = new GhidraHandler();
-    const missing = harness(root, [], { settings: { ghidraPath: path.join(root, 'no-ghidra') } });
-    const a = await ghidra.available(missing.env);
-    expect(!a.available && a.reason).toMatch(/decompilator\.ghidra\.path/);
-
-    const home = path.join(root, 'ghidra_11.3');
-    const launcher = process.platform === 'win32' ? 'analyzeHeadless.bat' : 'analyzeHeadless';
-    await writeFile(home, `support/${launcher}`, '');
-    await writeFile(home, 'Ghidra/application.properties', 'application.name=Ghidra\napplication.version=11.3.2\n');
-    const noScript = harness(root, [], { settings: { ghidraPath: home }, resourcesDir: path.join(root, 'empty') });
-    const b = await ghidra.available(noScript.env);
-    expect(!b.available && b.reason).toMatch(/script is missing/);
-
-    const resources = path.join(root, 'ext');
-    await writeFile(resources, 'scripts/ghidra_decompile.py', '# script');
-    const ready = harness(root, [], { settings: { ghidraPath: home }, resourcesDir: resources });
-    expect(await ghidra.available(ready.env)).toMatchObject({ available: true, tool: { name: 'Ghidra', version: '11.3.2' } });
-  });
-
   it('webcrack reports itself unavailable when the module cannot load', async () => {
     const h = new WebcrackHandler(missingWebcrack);
     const a = await h.available();

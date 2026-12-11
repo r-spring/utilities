@@ -34,7 +34,7 @@ export interface PeOptions {
   subsystem?: number;
   sections?: PeSectionSpec[];
   /** Adds a .NET CLR header and metadata root in a ".text" section. */
-  clr?: { flags: number; runtime: string };
+  clr?: { flags: number; runtime: string; readyToRun?: boolean };
   /** Bytes appended after the image (installer payloads, archives). */
   overlay?: Uint8Array;
 }
@@ -47,7 +47,7 @@ export function buildPe(opts: PeOptions = {}): Uint8Array {
   let clrRva = 0;
   if (opts.clr) {
     // CLR header at the start of .text, metadata root right after it.
-    const clr = Buffer.alloc(0x48 + 16 + 32);
+    const clr = Buffer.alloc(0x48 + 16 + 32 + 16);
     clr.writeUInt32LE(0x48, 0);
     clr.writeUInt16LE(2, 4);
     clr.writeUInt16LE(5, 6);
@@ -60,6 +60,13 @@ export function buildPe(opts: PeOptions = {}): Uint8Array {
     const version = Buffer.from(opts.clr.runtime, 'latin1');
     clr.writeUInt32LE(align(version.length + 1, 4), 0x48 + 12);
     version.copy(clr, 0x48 + 16);
+    if (opts.clr.readyToRun) {
+      // ManagedNativeHeader -> a READYTORUN_HEADER ("RTR\0") after the metadata root.
+      const rtr = 0x48 + 16 + 32;
+      clr.writeUInt32LE(0x1000 + rtr, 0x40);
+      clr.writeUInt32LE(16, 0x44);
+      clr.write('RTR\u0000', rtr, 'latin1');
+    }
     sections.unshift({ name: '.text', data: new Uint8Array(clr) });
     clrRva = 0x1000;
   }
@@ -384,4 +391,100 @@ export function crx2(zip: Uint8Array, keyLength = 162, sigLength = 128): Uint8Ar
   h.writeUInt32LE(keyLength, 8);
   h.writeUInt32LE(sigLength, 12);
   return concat(h, new Uint8Array(keyLength).fill(0x30), new Uint8Array(sigLength).fill(0x40), zip);
+}
+
+// ---------------------------------------------------------------------------
+// Java class files with a constant pool
+// ---------------------------------------------------------------------------
+
+/** A class file whose constant pool names its class (`internalName` like "demo/Main"). */
+export function javaClassNamed(internalName: string, major = 61): Uint8Array {
+  const name = Buffer.from(internalName, 'utf8');
+  const b = Buffer.alloc(10 + 3 + name.length + 3 + 2 + 2 + 2 + 2 + 2 + 2 + 2);
+  let o = 0;
+  b.writeUInt32BE(0xcafebabe, o);
+  b.writeUInt16BE(0, (o += 4));
+  b.writeUInt16BE(major, (o += 2));
+  b.writeUInt16BE(3, (o += 2)); // constant_pool_count = entries + 1
+  o += 2;
+  b.writeUInt8(1, o++); // #1 Utf8
+  b.writeUInt16BE(name.length, o);
+  name.copy(b, (o += 2));
+  o += name.length;
+  b.writeUInt8(7, o++); // #2 Class -> #1
+  b.writeUInt16BE(1, o);
+  o += 2;
+  b.writeUInt16BE(0x21, o); // access flags
+  b.writeUInt16BE(2, (o += 2)); // this_class
+  return new Uint8Array(b);
+}
+
+// ---------------------------------------------------------------------------
+// .NET single-file bundles
+// ---------------------------------------------------------------------------
+
+export const DOTNET_BUNDLE_SIGNATURE = Uint8Array.from([
+  0x8b, 0x12, 0x02, 0xb9, 0x6a, 0x61, 0x20, 0x38, 0x72, 0x7b, 0x93, 0x02, 0x14, 0xd7, 0xa0, 0x32, 0x13, 0xf5, 0xb9, 0xe6, 0xef, 0xae, 0x33,
+  0x18, 0xee, 0x3b, 0x2d, 0xce, 0x24, 0xb3, 0x6a, 0xae,
+]);
+
+function dotnetString(s: string): Buffer {
+  const body = Buffer.from(s, 'utf8');
+  const len: number[] = [];
+  let n = body.length;
+  do {
+    let byte = n & 0x7f;
+    n >>>= 7;
+    if (n > 0) byte |= 0x80;
+    len.push(byte);
+  } while (n > 0);
+  return Buffer.concat([Buffer.from(len), body]);
+}
+
+/**
+ * A host (`host`, e.g. a PE or ELF from the builders above) with the bundle marker
+ * in its data and a version-6 bundle manifest appended. `headerOffset: 0` makes a
+ * plain app host (not a bundle).
+ */
+export function dotnetBundle(host: Uint8Array, files: { path: string; type: number; data: string; compressed?: boolean }[], opts: { plainHost?: boolean } = {}): Uint8Array {
+  const marker = Buffer.alloc(8 + 32);
+  Buffer.from(DOTNET_BUNDLE_SIGNATURE).copy(marker, 8);
+  const hostPart = Buffer.concat([Buffer.from(host), marker]);
+  if (opts.plainHost) return new Uint8Array(hostPart);
+
+  const bodies: Buffer[] = [];
+  const placed: { path: string; type: number; offset: number; size: number; compressedSize: number }[] = [];
+  let offset = hostPart.length;
+  for (const f of files) {
+    const data = Buffer.from(f.data, 'utf8');
+    placed.push({ path: f.path, type: f.type, offset, size: data.length, compressedSize: f.compressed ? data.length : 0 });
+    bodies.push(data);
+    offset += data.length;
+  }
+  const headerOffset = offset;
+  const i64 = (v: number): Buffer => {
+    const b = Buffer.alloc(8);
+    b.writeBigUInt64LE(BigInt(v));
+    return b;
+  };
+  const u32 = (v: number): Buffer => {
+    const b = Buffer.alloc(4);
+    b.writeUInt32LE(v);
+    return b;
+  };
+  const manifest = Buffer.concat([
+    u32(6),
+    u32(0),
+    u32(placed.length),
+    dotnetString('bundle-id-1234'),
+    i64(0),
+    i64(0),
+    i64(0),
+    i64(0),
+    i64(0),
+    ...placed.flatMap((p) => [i64(p.offset), i64(p.size), i64(p.compressedSize), Buffer.from([p.type]), dotnetString(p.path)]),
+  ]);
+  marker.writeBigUInt64LE(BigInt(headerOffset), 0);
+  const withOffset = Buffer.concat([Buffer.from(host), marker]);
+  return new Uint8Array(Buffer.concat([withOffset, ...bodies, manifest]));
 }
