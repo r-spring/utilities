@@ -26,7 +26,7 @@ function jar(tag = 'a'): Uint8Array {
 /** Stands in for a Java decompiler: writes demo/Main.java. */
 function fakeJava(opts: { external?: boolean; run?: (ctx: HandlerContext) => Promise<HandlerOutcome> } = {}) {
   return fakeHandler('fake-java', ['java-jar'], 100, {
-    external: opts.external,
+    ...(opts.external ? { external: true } : {}),
     run:
       opts.run ??
       (async (ctx) => {
