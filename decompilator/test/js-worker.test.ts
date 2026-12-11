@@ -17,6 +17,7 @@ import {
   ROLLUP_IIFE,
   WEBPACK4_PROD,
   WEBPACK5_CHUNK,
+  WEBPACK5_CHUNK_METHODS,
   WEBPACK_MODULES,
   webpack5,
 } from './helpers/jsSamples.js';
@@ -154,6 +155,21 @@ describe('worker job (webcrack in process)', () => {
     expect(files).toEqual(expect.arrayContaining(['deobfuscated.js', 'modules.json', 'modules/src/main.js', 'modules/src/util/math.js']));
     expect(await read(out, 'modules/src/util/math.js')).toMatch(/computeTotal/);
     expect(result.steps.join(' ')).toContain(`webcrack ${WEBCRACK_VERSION}`);
+  });
+
+  it('unpacks the method-shorthand module tables of newer webpack 5 releases, main file and chunk', async () => {
+    const { result, out } = await runJob(webpack5(WEBPACK_MODULES, './src/main.js', { methodShorthand: true }));
+    expect(result.bundle).toMatchObject({ type: 'webpack', modules: 2, named: 2 });
+    expect(await read(out, 'modules/src/util/math.js')).toMatch(/computeTotal/);
+    const chunk = await runJob(WEBPACK5_CHUNK_METHODS);
+    expect(chunk.result.bundle).toMatchObject({ type: 'webpack', modules: 2 });
+    expect(chunk.files).toEqual(expect.arrayContaining(['modules/17.js', 'modules/23.js']));
+  });
+
+  it('leaves ordinary objects with methods as they are', async () => {
+    const { result, out } = await runJob('const store = { save(item) { return item; }, load() { return 1; } };\nglobalThis.store = store;\n');
+    expect(result.bundle).toBeUndefined();
+    expect(await read(out, 'deobfuscated.js')).toMatch(/save\(item\) \{/);
   });
 
   it("turns webpack's eval devtool strings back into code", async () => {

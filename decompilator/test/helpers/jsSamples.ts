@@ -32,10 +32,12 @@ export const METRO_PROD = [
  * webpack 5 in development mode: modules keyed by path. With `evalDevtool` each module
  * body is an `eval("…")` string, as with webpack's default development devtool.
  */
-export function webpack5(modules: Record<string, string>, entry: string, opts: { evalDevtool?: boolean } = {}): string {
+export function webpack5(modules: Record<string, string>, entry: string, opts: { evalDevtool?: boolean; methodShorthand?: boolean } = {}): string {
   const body = Object.entries(modules)
     .map(([id, code]) => {
       const inner = opts.evalDevtool ? `eval(${JSON.stringify(`${code}\n\n//# sourceURL=webpack://fixture/${id}?`)});` : code;
+      // Newer webpack 5 releases write each module as a method: "./src/a.js"(module, exports, require) { … }
+      if (opts.methodShorthand) return `${JSON.stringify(id)}(__unused_webpack_module, __webpack_exports__, __webpack_require__) {\n${inner}\n}`;
       return `${JSON.stringify(id)}:\n((__unused_webpack_module, __webpack_exports__, __webpack_require__) => {\n${inner}\n})`;
     })
     .join(',\n');
@@ -105,6 +107,10 @@ export const WEBPACK4_PROD =
 /** A webpack 5 chunk loaded through JSONP. */
 export const WEBPACK5_CHUNK =
   '"use strict";(self.webpackChunkfixture=self.webpackChunkfixture||[]).push([[42],{17:(e,t,n)=>{n.r(t),n.d(t,{lazyValue:()=>r});const r="Loaded later"},23:e=>{e.exports={other:1}}}]);\n';
+
+/** The same chunk as newer webpack 5 releases write it: methods. */
+export const WEBPACK5_CHUNK_METHODS =
+  '"use strict";(self.webpackChunkfixture=self.webpackChunkfixture||[]).push([[42],{17(e,t,n){n.r(t),n.d(t,{lazyValue:()=>r});const r="Loaded later"},23(e){e.exports={other:1}}}]);\n';
 
 /** Browserify with its standard prelude. */
 export const BROWSERIFY = [

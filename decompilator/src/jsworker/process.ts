@@ -9,6 +9,7 @@ import { cleanSourcePaths } from '../core/js/sourceMap.js';
 import { WEBCRACK_VERSION, type JsWorkerJob, type JsWorkerResult } from '../core/js/workerProtocol.js';
 import { createQuickJsSandbox, type SandboxStats } from './sandbox.js';
 import { evalUnwrapPlugin, type EvalUnwrapStats } from './evalUnwrap.js';
+import { webpackMethodTablesPlugin, type WebpackMethodStats } from './webpackMethods.js';
 import { formatJavaScript } from './format.js';
 import { parseLoose, type SplitResult } from './split/common.js';
 import { splitMetro } from './split/metro.js';
@@ -85,6 +86,7 @@ async function writeModules(outDir: string, modules: { id: string; name?: string
 export async function processJob(job: JsWorkerJob, onProgress: ProgressFn = noProgress): Promise<JsWorkerResult> {
   const sandboxStats: SandboxStats = { calls: 0, failures: 0 };
   const evalStats: EvalUnwrapStats = { unwrapped: 0 };
+  const methodStats: WebpackMethodStats = { tables: 0 };
   const result: JsWorkerResult = { ok: true, deobfuscated: false, sandboxCalls: 0, evalUnwrapped: 0, steps: [], warnings: [] };
   const finish = (): JsWorkerResult => {
     result.sandboxCalls = sandboxStats.calls;
@@ -130,7 +132,7 @@ export async function processJob(job: JsWorkerJob, onProgress: ProgressFn = noPr
       // Only names an obfuscator made up (_0x1a2b3c) are renamed, to short ones that say what they are.
       mangle: (id) => OBFUSCATED_NAME.test(id),
       sandbox,
-      plugins: { afterParse: [evalUnwrapPlugin(evalStats)] },
+      plugins: { afterParse: [webpackMethodTablesPlugin(methodStats), evalUnwrapPlugin(evalStats)] },
       onProgress: (p) => onProgress(Math.round(p * 0.7), deobfuscate ? 'deobfuscating' : 'unminifying'),
     });
 
@@ -144,6 +146,7 @@ export async function processJob(job: JsWorkerJob, onProgress: ProgressFn = noPr
     result.warnings.push(`Deobfuscation stopped: ${message(first)}. The file was unminified without it.`);
     try {
       evalStats.unwrapped = 0;
+      methodStats.tables = 0;
       wc = await run(false);
       result.steps.push(`webcrack ${WEBCRACK_VERSION}: unminified without deobfuscation, and looked for a bundle to unpack.`);
     } catch (second) {
