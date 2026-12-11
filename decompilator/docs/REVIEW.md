@@ -352,9 +352,19 @@ Native binaries are the hard case and where the output is weakest. One big `.c` 
   Ghidra plugin. Show two decompilers side by side for one function.
 - **Give each function a time limit**, and report the ones that failed.
 
-**Status (0.3.0):** the output is split (one C file per function, an index, strings, imports and
-exports, `main` or the entry point opened first) and each function has a 60-second limit, with
-failures marked in the index. Not done: the call list, and keeping Ghidra running between files.
+**Status (Unreleased):** the output is split (one C file per function in folders by class or
+namespace, an index, strings, imports, exports, sections and a call graph; `main` opens first) and
+each function has a 60-second limit, with failures marked in the index. Ghidra analyses a program
+once and keeps the project; one Ghidra process per program stays open while you work, and functions
+past the first 30 seconds are decompiled when opened. C++ classes come back from RTTI when there is
+no debug information, Rust names are demangled, and Go names come back even from a stripped program
+through Ghidra's own Go analysis, so GoReSym is not needed. The AI tools can list, decompile, rename
+and cross-reference functions in the same session.
+
+RetDec 5.0 was tried on the same gcc programs and is not shipped: it finished each in about a second,
+but kept C++ names mangled, wrote floating-point code as assembler calls, has had no release since
+2022, publishes no checksum and weighs 190 MB. Not done: a second decompiler side by side (IDA,
+Binary Ninja, angr), Objective-C and Swift metadata, signature libraries.
 
 ## Phase 6. AI help
 

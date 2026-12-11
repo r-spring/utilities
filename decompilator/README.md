@@ -114,7 +114,9 @@ A PDB next to a Windows program (under the name the program records, or
 Format** shows what a native program carries: a PDB or DWARF debug information,
 a symbol table or none, C++ run-time type information, Go, Rust or Swift. Without
 symbols, functions get placeholder names such as `FUN_140001000`: the logic
-decompiles, the original names do not come back.
+decompiles, the original names do not come back. Three exceptions: a C++ program's
+classes come back from its run-time type information, Go programs keep their
+function names even when stripped, and Rust names are demangled.
 
 Ghidra analyses a program once. The analysed project is kept in Decompilator's
 storage under the file's SHA-256 (the last 10 programs; **Clear Cache** deletes
