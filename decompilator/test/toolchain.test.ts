@@ -318,13 +318,18 @@ describe('Toolbox', () => {
     expect(Toolbox.describeDownloads(asked[0]?.downloads ?? [])).toMatch(/Fake Jar 3\.0 \(.+\) and Fake Tar Tool 2\.0/);
   });
 
-  it('never offers Ghidra as a download', async () => {
+  it('offers Ghidra as a download only when no installation was found, and says how to install it', async () => {
     const root = await tempDir();
     const manager = new ToolchainManager(path.join(root, 'toolchain'), { platform: 'linux-x64' });
     const l = await new Toolbox({ manager, settings: () => ({}), env: {} }).lookupGhidra();
     expect(l.found).toBe(false);
-    expect(!l.found && l.download).toBeUndefined();
-    expect(!l.found && l.reason).toMatch(/ghidra-sre\.org/);
+    expect(!l.found && l.download?.id).toBe('ghidra');
+    expect(!l.found && l.reason).toMatch(/github\.com\/NationalSecurityAgency\/ghidra\/releases/);
+    const none = await new Toolbox({ settings: () => ({}), env: {} }).lookupGhidra();
+    expect(!none.found && none.download).toBeUndefined();
+    // A setting that points nowhere is reported, not silently replaced by a download.
+    const wrong = await new Toolbox({ manager, settings: () => ({ ghidraPath: path.join(root, 'nowhere') }), env: {} }).lookupGhidra();
+    expect(!wrong.found && wrong.download).toBeUndefined();
   });
 
   it('lists every tool for Manage Tools', async () => {
@@ -338,7 +343,7 @@ describe('Toolbox', () => {
     const jadx = rows.find((r) => r.key === 'jadx');
     expect(jadx && describeRow(jadx).status).toMatch(/downloads on first use \(.+ from github\.com\)/);
     const ghidra = rows.find((r) => r.key === 'ghidra');
-    expect(ghidra && describeRow(ghidra).status).toBe('not available');
+    expect(ghidra && describeRow(ghidra).status).toMatch(/^not installed; downloads on first use, after asking \(\d+ MB from github\.com\)/);
   });
 });
 

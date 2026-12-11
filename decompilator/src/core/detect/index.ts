@@ -18,6 +18,7 @@ import {
 import { dotnetPlatform, parsePe, type PeInfo } from './pe.js';
 import { parseElf } from './elf.js';
 import { machoMagic, parseFat, parseMachO } from './macho.js';
+import { addNativeTraits } from './native.js';
 import { OLE_MAGIC, parseOle } from './ole.js';
 import { readZipDirectory, type ZipDirectory } from '../archive/zipReader.js';
 import { classifyZip } from './zipFamily.js';
@@ -100,6 +101,8 @@ export async function detectSource(src: ByteSource, name: string, displayPath: s
     await probeZip(ctx);
     probeJavaScript(ctx);
     probePyInstallerTail(ctx);
+    // Debug information, symbols, RTTI and language runtime of native programs (detect/native.ts).
+    await addNativeTraits(src, out);
   }
 
   const matches = out.matches.slice().sort((a, b) => b.confidence - a.confidence);

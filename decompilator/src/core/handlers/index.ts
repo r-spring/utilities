@@ -27,7 +27,7 @@ export function createDefaultHandlers(opts: DefaultHandlerOptions = {}): Handler
     new CfrHandler(),
     new DotnetIlspyHandler(),
     new WasmWabtHandler(),
-    // Ghidra: the user installs it; Java for it can be downloaded.
+    // Ghidra: the user's installation, else a pinned download (always asked about: it is large).
     new GhidraHandler(),
   ];
 }

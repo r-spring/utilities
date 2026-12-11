@@ -1,6 +1,6 @@
 import { formatBytes } from '../util/bytes.js';
 import type { DownloadInfo, InstalledTool } from './manager.js';
-import { DECOMPILER_JAVA_MIN, ILSPY_DOTNET_MIN, type Lookup, type Toolbox } from './toolbox.js';
+import { DECOMPILER_JAVA_MIN, ILSPY_DOTNET_MIN, hasLargeDownload, type Lookup, type Toolbox } from './toolbox.js';
 
 /** One line of "Decompilator: Manage Tools". */
 export interface ToolRow {
@@ -8,7 +8,7 @@ export interface ToolRow {
   label: string;
   usedFor: string;
   lookup: Lookup;
-  /** The manifest id Decompilator can download for this row (none for Ghidra). */
+  /** The manifest id Decompilator can download for this row. */
   managedId?: string | undefined;
   /** The pinned download for this platform. */
   download?: DownloadInfo | undefined;
@@ -25,7 +25,7 @@ export async function toolRows(toolbox: Toolbox): Promise<ToolRow[]> {
   const manager = toolbox.manager;
   const ghidra = await toolbox.lookupGhidra();
   const ilspy = await toolbox.lookupIlspy();
-  const ghidraJava = ghidra.found ? (ghidra.tool.javaMin ?? 21) : 21;
+  const ghidraJava = toolbox.ghidraJavaMin(ghidra);
   const specs: { key: string; label: string; usedFor: string; managedId?: string; lookup: () => Promise<Lookup> }[] = [
     { key: 'java', label: `Java ${DECOMPILER_JAVA_MIN}+`, usedFor: 'JADX, Vineflower and CFR', managedId: 'temurin-jre', lookup: () => toolbox.lookupJava(DECOMPILER_JAVA_MIN) },
     { key: 'jadx', label: 'JADX', usedFor: 'Android (APK, AAB, DEX) and Java', managedId: 'jadx', lookup: () => toolbox.lookupJar('jadx') },
@@ -38,7 +38,7 @@ export async function toolRows(toolbox: Toolbox): Promise<ToolRow[]> {
   }
   specs.push(
     { key: 'wabt', label: 'WABT', usedFor: 'WebAssembly', managedId: 'wabt', lookup: () => toolbox.lookupWabt() },
-    { key: 'ghidra', label: 'Ghidra', usedFor: 'native programs (EXE, DLL, ELF, Mach-O)', lookup: () => Promise.resolve(ghidra) },
+    { key: 'ghidra', label: 'Ghidra', usedFor: 'native programs (EXE, DLL, ELF, Mach-O)', managedId: 'ghidra', lookup: () => Promise.resolve(ghidra) },
     {
       key: 'jdk',
       label: `Java development kit ${ghidraJava}+`,
@@ -79,8 +79,9 @@ export function describeRow(row: ToolRow): { status: string; detail: string } {
     return { status: `${version}${where}${tail}`, detail: `For ${row.usedFor}. ${l.tool.path}` };
   }
   if (l.download) {
+    const when = hasLargeDownload([l.download]) ? 'downloads on first use, after asking' : 'downloads on first use';
     return {
-      status: `not installed; downloads on first use (${formatBytes(l.download.size)} from ${l.download.host})${tail}`,
+      status: `not installed; ${when} (${formatBytes(l.download.size)} from ${l.download.host})${tail}`,
       detail: `For ${row.usedFor}. ${l.download.name} ${l.download.version}, ${l.download.license}.`,
     };
   }

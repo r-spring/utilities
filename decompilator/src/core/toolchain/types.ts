@@ -1,7 +1,7 @@
 /**
  * Tools Decompilator can download on demand. Every download is pinned: URL, SHA-256
- * and size. Tools that stay user-installed (Ghidra) are not in the manifest; they
- * are found through settings, environment variables and PATH.
+ * and size. A copy the user installed (found through settings, environment variables
+ * and PATH) is always preferred.
  */
 
 export type Platform = 'win32-x64' | 'darwin-x64' | 'darwin-arm64' | 'linux-x64' | 'linux-arm64';
@@ -38,6 +38,8 @@ export interface ToolManifestEntry {
   /** SPDX expression. */
   license: string;
   downloads: Partial<Record<Platform, ToolDownload>>;
+  /** The lowest Java version the tool runs on, when it runs on Java (Ghidra). */
+  javaMin?: number | undefined;
 }
 
 export type ToolManifest = Readonly<Record<string, ToolManifestEntry>>;
