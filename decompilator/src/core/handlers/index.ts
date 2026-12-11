@@ -7,6 +7,10 @@ import { CfrHandler, JadxHandler, VineflowerHandler } from './java.js';
 import { GhidraHandler } from './ghidra.js';
 import { DotnetIlspyHandler } from './dotnet.js';
 import { WasmWabtHandler } from './wasm.js';
+import { LuaListingHandler, LuaUnluacHandler, LuajitDecompilerHandler } from './lua.js';
+import { EvmHeimdallHandler, EvmListingHandler } from './evm.js';
+import { SwfFfdecHandler, SwfListingHandler } from './swf.js';
+import { AutoitHandler } from './autoit.js';
 import { MobileAppHandler } from './mobileApp.js';
 import { BinaryPlistHandler, XamarinAssemblyHandler } from './mobileFiles.js';
 import { HermesHandler } from './hermes.js';
@@ -40,6 +44,14 @@ export function createDefaultHandlers(opts: DefaultHandlerOptions = {}): Handler
     new CfrHandler(),
     new DotnetIlspyHandler(),
     new WasmWabtHandler(),
+    new LuaUnluacHandler(),
+    new LuajitDecompilerHandler(),
+    new LuaListingHandler(),
+    new EvmHeimdallHandler(),
+    new EvmListingHandler(),
+    new SwfFfdecHandler(),
+    new SwfListingHandler(),
+    new AutoitHandler(),
     new PyInstallerHandler(),
     new Py2exeHandler(),
     new PycHandler(),

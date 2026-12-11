@@ -347,6 +347,13 @@ fair on 3.9 and 3.10 and weak on 3.11 to 3.13; it cannot read 3.14, which gets a
 PyLingual (it needs Python, PyTorch and its models, or a web service), decompyle3 (needs Python,
 stops at 3.8), unpacking Nuitka's one-file payload.
 
+**Status (unreleased):** item 8 is done: Lua 5.1 to 5.4 with unluac, LuaJIT with LuaJIT Decompiler
+v2 (Windows only; a bytecode listing elsewhere), Flash SWF with JPEXS FFDec, Ethereum bytecode with
+heimdall on all three systems (its Windows build made in this repository's CI), and, beyond the
+table, compiled AutoIt scripts with a built-in port of autoit-ripper. Each is tested in
+`bytecode.yml` on files compiled in CI by the real compilers. ljd, the other LuaJIT decompiler, was
+left out because it is Python.
+
 ## Phase 5. Native code: quality, not just coverage
 
 Native binaries are the hard case and where the output is weakest. One big `.c` file is not enough.

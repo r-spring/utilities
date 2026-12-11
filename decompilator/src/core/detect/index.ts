@@ -26,6 +26,7 @@ import { pythonVersionFromMagic } from './pyc.js';
 import { probePython } from './python.js';
 import { JS_EXTENSIONS, classifyJavaScript } from './javascript.js';
 import { readDotnetHost } from './dotnetBundle.js';
+import { probeBytecode } from './bytecode.js';
 import { probeMobileApp, probeMobileFile } from './mobile.js';
 import { findElectronApp } from './electron.js';
 
@@ -122,6 +123,7 @@ export async function detectSource(src: ByteSource, name: string, displayPath: s
     await probeOle(ctx);
     probeMagic(ctx);
     await probeMobileFile(ctx.src, ctx.head, ctx.name, ctx.out);
+    await probeBytecode(ctx);
     await probeZip(ctx);
     probeJavaScript(ctx);
     probePyInstallerTail(ctx);
@@ -599,24 +601,12 @@ function probeMagic(ctx: Ctx): void {
       component,
     });
   }
-  if (matchAt(head, 0, '\u001bLua')) {
-    const v = head[4] ?? 0;
-    const version = `${v >> 4}.${v & 0xf}`;
-    out.add('lua-bytecode', `Lua ${version} bytecode`, 1, '"\\x1bLua" magic', { version });
-  }
-  if (matchAt(head, 0, '\u001bLJ')) {
-    const v = head[3] ?? 0;
-    out.add('luajit-bytecode', `LuaJIT bytecode (format ${v})`, 1, '"\\x1bLJ" magic', { version: v, luajit: v === 1 ? '2.0' : '2.1' });
-  }
+  // Lua and LuaJIT: see probeBytecode (detect/bytecode.ts).
   if (matchAt(head, 0, [0xc6, 0x1f, 0xbc, 0x03, 0xc1, 0x03, 0x19, 0x1f])) {
     const v = u32le(head, 8);
     out.add('hermes-bytecode', `Hermes bytecode (React Native, version ${v})`, 1, 'Hermes magic', { version: v });
   }
-  if ((matchAt(head, 0, 'FWS') || matchAt(head, 0, 'CWS') || matchAt(head, 0, 'ZWS')) && (head[3] ?? 0) > 0 && (head[3] ?? 0) < 60) {
-    const c = latin1(head, 0, 1);
-    const compression = c === 'F' ? 'none' : c === 'C' ? 'zlib' : 'LZMA';
-    out.add('swf', `Adobe Flash movie (SWF ${head[3] ?? 0})`, 0.95, `"${latin1(head, 0, 3)}" header`, { version: head[3] ?? 0, compression });
-  }
+  // Flash SWF and Scaleform GFx: see probeBytecode (detect/bytecode.ts).
   if (matchAt(head, 0, [0x42, 0x43, 0xc0, 0xde])) out.add('llvm-bitcode', 'LLVM bitcode', 1, '"BC" 0xC0DE magic');
   else if (matchAt(head, 0, [0xde, 0xc0, 0x17, 0x0b])) out.add('llvm-bitcode', 'LLVM bitcode (wrapper)', 1, 'bitcode wrapper magic');
 
