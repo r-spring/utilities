@@ -8,14 +8,14 @@ import { nestedCode, type PyCode, type PyObject } from './marshal.js';
  */
 
 const CO_OPTIMIZED = 0x1;
-const CO_NEWLOCALS = 0x2;
 const CO_VARARGS = 0x4;
 const CO_VARKEYWORDS = 0x8;
 const CO_COROUTINE = 0x80;
 const CO_ASYNC_GENERATOR = 0x200;
 
 function isClassBody(c: PyCode): boolean {
-  return (c.flags & (CO_OPTIMIZED | CO_NEWLOCALS)) === 0 && !c.name.startsWith('<');
+  // Functions have fast locals (CO_OPTIMIZED); class bodies never do. Python 2 class bodies set CO_NEWLOCALS.
+  return (c.flags & CO_OPTIMIZED) === 0 && !c.name.startsWith('<');
 }
 
 function isHidden(c: PyCode): boolean {

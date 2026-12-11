@@ -205,12 +205,16 @@ export class PythonArchiveHandler extends PythonHandler {
 
     // Compiled modules without their source next to them.
     const jobs: BytecodeJob[] = [];
+    const targets = new Set<string>();
     for (const rel of result.written) {
       if (!/\.py[co]$/i.test(rel)) continue;
       const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/') + 1) : '';
       const stem = pycStem(rel.slice(dir.length));
+      // __pycache__/mod.cpython-312.pyc is the bytecode of ../mod.py: the source goes there.
       const parent = dir.replace(/(^|\/)__pycache__\/$/, '$1');
-      if (written.has(`${dir}${stem}.py`) || written.has(`${parent}${stem}.py`)) continue;
+      const target = `${parent}${stem}`;
+      if (written.has(`${dir}${stem}.py`) || written.has(`${target}.py`) || targets.has(target)) continue;
+      targets.add(target);
       const bytes = new Uint8Array(await fs.readFile(path.join(ctx.outDir, ...rel.split('/'))));
       const header = readPycHeader(bytes);
       if (!header?.version) {
@@ -218,12 +222,12 @@ export class PythonArchiveHandler extends PythonHandler {
         continue;
       }
       jobs.push({
-        displayName: `${dir}${stem}.py`,
+        displayName: `${target}.py`,
         marshal: bytes.subarray(header.size),
         version: header.version,
         magic: header.magic,
-        sourcePath: path.join(ctx.outDir, ...`${dir}${stem}.py`.split('/')),
-        disasmPath: path.join(ctx.outDir, ...`${dir}${stem}.dis.txt`.split('/')),
+        sourcePath: path.join(ctx.outDir, ...`${target}.py`.split('/')),
+        disasmPath: path.join(ctx.outDir, ...`${target}.dis.txt`.split('/')),
       });
       if (jobs.length >= 5000) {
         warnings.push('Only the first 5,000 compiled modules were decompiled.');

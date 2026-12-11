@@ -132,14 +132,16 @@ export async function writeFrozenApp(app: FrozenApp, opts: FrozenOutputOptions):
     }
   }
   const rank = (p: Planned): number => (p.item.role === 'entry' ? 0 : p.item.role === 'internal' ? 1 : 2);
+  const order = new Map(planned.map((p, i) => [p, i]));
+  // Scripts keep the archive's order (the main script is the first entry); modules go by package size.
   const todo = planned
     .filter((p) => p.decompile && p.item.marshal)
-    .sort(
-      (a, b) =>
-        rank(a) - rank(b) ||
-        (packageSize.get(a.item.name.split('.')[0] ?? '') ?? 0) - (packageSize.get(b.item.name.split('.')[0] ?? '') ?? 0) ||
-        a.item.name.localeCompare(b.item.name),
-    );
+    .sort((a, b) => {
+      const r = rank(a) - rank(b);
+      if (r !== 0 || rank(a) < 2) return r || (order.get(a) ?? 0) - (order.get(b) ?? 0);
+      const size = (p: Planned): number => packageSize.get(p.item.name.split('.')[0] ?? '') ?? 0;
+      return size(a) - size(b) || a.item.name.localeCompare(b.item.name);
+    });
   const scripts = todo.filter((p) => p.item.role !== 'module');
   const modules = todo.filter((p) => p.item.role === 'module');
   const cut = modules.slice(maxModules);
