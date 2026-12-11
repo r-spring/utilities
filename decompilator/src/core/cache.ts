@@ -2,7 +2,8 @@ import * as fs from 'node:fs/promises';
 import type { Dirent, Stats } from 'node:fs';
 import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import type { Attempt, FormatMatch, Logger, ToolInfo } from './types.js';
+import type { Attempt, ChildRequest, FormatMatch, Logger, ToolInfo } from './types.js';
+import type { LayersRecord } from './layers.js';
 import { nullLogger } from './types.js';
 import { sha256File } from './util/hash.js';
 
@@ -11,6 +12,7 @@ import { sha256File } from './util/hash.js';
  *
  *   <root>/<sha256 of input>/<handlerId>/result.json   what was run, on what, and the outcome
  *   <root>/<sha256 of input>/<handlerId>/output/...    the files the handler produced
+ *   <root>/<sha256 of input>/<handlerId>/layers.json   a layered run that started here: the whole tree
  *   <root>/hash-index.json                             path+size+mtime -> sha256, to skip re-hashing
  *
  * A run writes into `<root>/<sha>/.partial-*` and is renamed into place only when it
@@ -34,6 +36,13 @@ export interface ResultRecord {
   timings: { startedAt: string; finishedAt: string; hashMs: number; detectMs: number; runMs: number };
   stats: { files: number; bytes: number };
   extensionVersion: string;
+  /**
+   * "child": made for a file found inside another one during a layered run; the results
+   * list shows it inside that run's tree, not on its own. Missing in results of 0.3.0.
+   */
+  layer?: 'root' | 'child' | undefined;
+  /** Files of the output worth decompiling in turn, as the handler named them. */
+  children?: ChildRequest | undefined;
 }
 
 export interface CacheEntry {
@@ -44,6 +53,13 @@ export interface CacheEntry {
   record: ResultRecord;
   lastUsedMs: number;
 }
+
+export interface CacheKey {
+  sha256: string;
+  handlerId: string;
+}
+
+const LAYERS_FILE = 'layers.json';
 
 export interface PendingWrite {
   outputDir: string;
@@ -159,6 +175,47 @@ export class ResultCache {
     entry.lastUsedMs = now.getTime();
   }
 
+  /** Touch several entries at once (a layered result and everything in its tree). */
+  async touchAll(keys: readonly CacheKey[]): Promise<void> {
+    const now = new Date();
+    await Promise.all(
+      keys.map((k) => (SHA_RE.test(k.sha256) && HANDLER_RE.test(k.handlerId) ? fs.utimes(path.join(this.entryDir(k.sha256, k.handlerId), 'result.json'), now, now).catch(() => undefined) : undefined)),
+    );
+  }
+
+  /** The layered run saved with an entry, if there is one. */
+  async readLayers(entry: CacheEntry): Promise<LayersRecord | undefined> {
+    try {
+      const record = JSON.parse(await fs.readFile(path.join(entry.dir, LAYERS_FILE), 'utf8')) as LayersRecord;
+      if (record.schema !== 1 || !Array.isArray(record.nodes) || record.nodes.length === 0) return undefined;
+      return record;
+    } catch {
+      return undefined;
+    }
+  }
+
+  async writeLayers(entry: CacheEntry, record: LayersRecord): Promise<void> {
+    const file = path.join(entry.dir, LAYERS_FILE);
+    const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+    await fs.writeFile(tmp, JSON.stringify(record));
+    await renameWithRetry(tmp, file);
+  }
+
+  /** True when a layered run started at this entry (the user asked for it directly). */
+  async hasLayers(entry: CacheEntry): Promise<boolean> {
+    return fs
+      .stat(path.join(entry.dir, LAYERS_FILE))
+      .then((st) => st.isFile())
+      .catch(() => false);
+  }
+
+  /** Entries the results list shows: every run the user started (children appear inside their tree). */
+  async listRoots(): Promise<CacheEntry[]> {
+    const out: CacheEntry[] = [];
+    for (const e of await this.list()) if (e.record.layer !== 'child' || (await this.hasLayers(e))) out.push(e);
+    return out;
+  }
+
   /** Every complete entry, most recently used first. */
   async list(): Promise<CacheEntry[]> {
     const out: CacheEntry[] = [];
@@ -228,7 +285,8 @@ export class ResultCache {
   }
 
   /** Remove least recently used entries until the cache fits its size limit. */
-  async evict(keep?: { sha256: string; handlerId: string }): Promise<{ removed: number; freedBytes: number }> {
+  async evict(keep?: CacheKey | readonly CacheKey[]): Promise<{ removed: number; freedBytes: number }> {
+    const kept = new Set((keep === undefined ? [] : Array.isArray(keep) ? keep : [keep as CacheKey]).map((k) => `${k.sha256}/${k.handlerId}`));
     let removed = 0;
     let freedBytes = 0;
     // Leftovers of runs that crashed or were killed.
@@ -247,7 +305,7 @@ export class ResultCache {
     let total = entries.reduce((n, e) => n + (e.record.stats?.bytes ?? 0), 0);
     for (const e of entries.slice().sort((a, b) => a.lastUsedMs - b.lastUsedMs)) {
       if (total <= max) break;
-      if (keep && e.sha256 === keep.sha256 && e.handlerId === keep.handlerId) continue;
+      if (kept.has(`${e.sha256}/${e.handlerId}`)) continue;
       const bytes = e.record.stats?.bytes ?? 0;
       try {
         await this.remove(e.sha256, e.handlerId);

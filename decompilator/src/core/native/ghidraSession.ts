@@ -43,7 +43,7 @@ import type {
  */
 
 /** File formats a session opens (the Ghidra handler's formats). */
-export const NATIVE_FORMATS: ReadonlySet<string> = new Set(['pe', 'elf', 'macho', 'macho-universal', 'mz']);
+export const NATIVE_FORMATS: ReadonlySet<string> = new Set(['pe', 'elf', 'macho', 'macho-universal', 'mz', 'nuitka', 'cython-module']);
 
 /** The marker of a function file that is decompiled when it is opened. */
 export const PENDING_RE = /\/\* decompilator:pending ([A-Za-z0-9_.:]{1,80}) \*\//;

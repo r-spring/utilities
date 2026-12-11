@@ -14,6 +14,15 @@ export function outputUri(sha256: string, handlerId: string, rel = ''): vscode.U
   return vscode.Uri.from({ scheme: SCHEME, path: `/${sha256}/${handlerId}${tail}` });
 }
 
+/** The file on disk behind a `decompilator:` URI of a result file, to decompile it in turn. */
+export function cachePathFor(cacheRoot: string, uri: vscode.Uri): string | undefined {
+  const [sha, handler, ...rest] = uri.path.split('/').filter(Boolean);
+  if (sha === undefined || handler === undefined || rest.length === 0) return undefined;
+  if (!SHA_RE.test(sha) || !HANDLER_RE.test(handler)) return undefined;
+  if (rest.some((seg) => seg === '.' || seg === '..' || seg.includes('\\'))) return undefined;
+  return path.join(cacheRoot, sha, handler, 'output', ...rest);
+}
+
 /**
  * Fills in a file that is produced when it is first opened (a native function
  * decompiled on demand). Returns the new content, or undefined to serve the file as it is.

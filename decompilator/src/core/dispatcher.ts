@@ -12,12 +12,15 @@ import type {
   HandlerEnvironment,
   HandlerOutcome,
   ProgressReporter,
+  RunBudget,
 } from './types.js';
 import { UserError, errorMessage, nullProgress } from './types.js';
 import { detectFile } from './detect/index.js';
 import type { HandlerRegistry } from './registry.js';
 import { DownloadDeclinedError } from './toolchain/toolbox.js';
 import { folderStats, type CacheEntry, type ResultCache, type ResultRecord } from './cache.js';
+import { sha256File } from './util/hash.js';
+import { runLayers, type LayeredOptions, type LayeredOutcome } from './pipeline.js';
 
 export interface ConfirmRequest {
   tool: ExternalTool;
@@ -52,6 +55,23 @@ export interface IdentifyResult {
   others: CandidateInfo[];
 }
 
+/**
+ * Answers given during one run, so a layered run asks about each program and download
+ * once, not once per file.
+ */
+export interface RunSession {
+  /** External tools the user allowed for this run. */
+  allowedTools: Set<string>;
+  /** External tools the user refused for this run. */
+  declinedTools: Set<string>;
+  /** Handlers whose download the user refused for this run. */
+  declinedHandlers: Set<string>;
+}
+
+export function newSession(): RunSession {
+  return { allowedTools: new Set(), declinedTools: new Set(), declinedHandlers: new Set() };
+}
+
 export interface DecompileOptions {
   /** Run this handler only, even if detection did not pick it. */
   handlerId?: string | undefined;
@@ -59,6 +79,17 @@ export interface DecompileOptions {
   ignoreCache?: boolean | undefined;
   signal?: AbortSignal | undefined;
   progress?: ProgressReporter | undefined;
+  /** The file's SHA-256 when the caller already has it (files inside other files are not put in the hash index). */
+  sha256?: string | undefined;
+  /** The detection report when the caller already has it. */
+  report?: DetectionReport | undefined;
+  session?: RunSession | undefined;
+  /** "child" for files found inside another one during a layered run. */
+  layer?: 'root' | 'child' | undefined;
+  /** Leave native-code decompilers (Ghidra) out. */
+  excludeNative?: boolean | undefined;
+  /** What is left of a layered run's limits. */
+  budget?: RunBudget | undefined;
 }
 
 export type DecompileOutcome =
@@ -116,7 +147,9 @@ export class Dispatcher {
     const tHash = Date.now();
     let sha256: string;
     try {
-      sha256 = (await cache.hashFile(filePath, stat, signal)).sha256;
+      if (opts.sha256 !== undefined) sha256 = opts.sha256;
+      else if (opts.layer === 'child') sha256 = await sha256File(filePath, signal);
+      else sha256 = (await cache.hashFile(filePath, stat, signal)).sha256;
     } catch (err) {
       if (signal.aborted) return { status: 'cancelled', attempts };
       return { status: 'failed', message: `Could not read "${name}": ${errorMessage(err)}`, attempts };
@@ -127,7 +160,7 @@ export class Dispatcher {
     const tDetect = Date.now();
     let report: DetectionReport;
     try {
-      report = await detectFile(filePath);
+      report = opts.report ?? (await detectFile(filePath));
     } catch (err) {
       return { status: 'failed', message: `Could not read "${name}": ${errorMessage(err)}`, attempts };
     }
@@ -141,6 +174,7 @@ export class Dispatcher {
       candidates = [{ handler, format: report.matches.find((m) => handler.formats.includes(m.id)) ?? forcedFormat(handler) }];
     } else {
       candidates = this.candidates(report);
+      if (opts.excludeNative) candidates = candidates.filter((c) => !c.handler.nativeCode);
     }
     if (candidates.length === 0) {
       return { status: 'failed', message: noHandlerMessage(report), attempts, report };
@@ -159,6 +193,7 @@ export class Dispatcher {
     }
 
     let declinedExternal = false;
+    const session = opts.session;
     const tempRoot = this.deps.tempRoot ?? os.tmpdir();
     for (const c of candidates) {
       if (signal.aborted) return { status: 'cancelled', attempts };
@@ -176,16 +211,22 @@ export class Dispatcher {
         attempts.push({ ...base, outcome: 'unavailable', reason: availability.reason });
         continue;
       }
-      if (h.externalTool && this.deps.confirmExternal) {
-        if (declinedExternal) {
-          attempts.push({ ...base, outcome: 'skipped', reason: 'You chose not to run external programs for this file.' });
+      if (session?.declinedHandlers.has(h.id)) {
+        attempts.push({ ...base, outcome: 'declined', reason: `You declined what ${h.displayName} needs earlier in this run.` });
+        continue;
+      }
+      if (h.externalTool && this.deps.confirmExternal && !session?.allowedTools.has(h.externalTool.id)) {
+        if (declinedExternal || session?.declinedTools.has(h.externalTool.id)) {
+          attempts.push({ ...base, outcome: 'skipped', reason: `You chose not to run ${h.externalTool.name} in this run.` });
           continue;
         }
         if (!(await this.deps.confirmExternal({ tool: h.externalTool, handler: h, filePath }))) {
           declinedExternal = true;
+          session?.declinedTools.add(h.externalTool.id);
           attempts.push({ ...base, outcome: 'declined', reason: `You chose not to run ${h.externalTool.name}.` });
           continue;
         }
+        session?.allowedTools.add(h.externalTool.id);
       }
 
       logger.info(`${name}: running ${h.id} for format ${c.format.id}`);
@@ -206,6 +247,7 @@ export class Dispatcher {
           progress,
           env,
           fresh: opts.ignoreCache === true,
+          budget: opts.budget,
         });
       } catch (err) {
         if (err instanceof DownloadDeclinedError) declinedDownload = err.message;
@@ -222,6 +264,7 @@ export class Dispatcher {
         return { status: 'cancelled', attempts };
       }
       if (declinedDownload !== undefined) {
+        session?.declinedHandlers.add(h.id);
         await pending.discard();
         attempts.push({ ...base, outcome: 'declined', reason: declinedDownload, durationMs: runMs });
         continue;
@@ -254,6 +297,8 @@ export class Dispatcher {
         timings: { startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(), hashMs, detectMs, runMs },
         stats,
         extensionVersion: this.deps.extensionVersion ?? 'dev',
+        layer: opts.layer ?? 'root',
+        ...(outcome.children ? { children: sanitizeChildren(outcome.children) } : {}),
       };
       let entry: CacheEntry;
       try {
@@ -267,6 +312,15 @@ export class Dispatcher {
     }
 
     return { status: 'failed', message: failureMessage(name, report, attempts), attempts, report };
+  }
+
+  /**
+   * Decompile a file and, layer by layer, what is inside it: "follow" takes the first
+   * layer plus the files each handler names as the main content (Decompile), "deep" takes
+   * everything worth decompiling (Decompile Deeply). See pipeline.ts.
+   */
+  decompileLayers(filePath: string, opts: LayeredOptions): Promise<LayeredOutcome> {
+    return runLayers(this, this.deps, filePath, opts);
   }
 
   /** Handlers for each detected format in rank order, each handler once, with the best format it takes. */
@@ -353,6 +407,17 @@ export function failureMessage(name: string, report: DetectionReport, attempts: 
     ? `No tool that can open "${name}" (${what}) is set up.`
     : `Could not decompile "${name}" (${what}).`;
   return [head, ...lines].join('\n');
+}
+
+/** Keep only well-formed child requests: relative paths without ".." or absolute parts. */
+function sanitizeChildren(req: import('./types.js').ChildRequest): import('./types.js').ChildRequest {
+  const okPath = (p: string): boolean => p.length > 0 && !p.startsWith('/') && !/^[a-zA-Z]:/.test(p) && !p.split('/').some((s) => s === '..' || s === '');
+  const files = (req.files ?? [])
+    .map((f) => ({ ...f, path: f.path.replace(/\\/g, '/') }))
+    .filter((f) => okPath(f.path))
+    .map((f) => ({ path: f.path, ...(f.main ? { main: true } : {}), ...(f.note ? { note: f.note } : {}) }));
+  const scan = Array.isArray(req.scan) ? (req.scan as readonly string[]).map((d) => d.replace(/\\/g, '/').replace(/\/+$/, '')).filter(okPath) : req.scan === true;
+  return { ...(files.length > 0 ? { files } : {}), ...(scan === true || (Array.isArray(scan) && scan.length > 0) ? { scan } : {}) };
 }
 
 async function fileExists(p: string): Promise<boolean> {

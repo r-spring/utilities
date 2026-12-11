@@ -117,6 +117,14 @@ export interface HandlerEnvironment {
   readonly nativeSessions?: import('./native/ghidraSession.js').GhidraSessions | undefined;
 }
 
+/** What is left of a layered run's limits, so archive handlers can stop early. */
+export interface RunBudget {
+  /** Bytes the handler may still write. */
+  bytes: number;
+  /** Files the handler may still write. */
+  files: number;
+}
+
 export interface HandlerContext {
   input: InputFile;
   /** The format this handler was chosen for. */
@@ -131,6 +139,33 @@ export interface HandlerContext {
   env: HandlerEnvironment;
   /** The user asked to redo the work ("Decompile Again"): do not reuse saved analysis. */
   fresh?: boolean | undefined;
+  /** Set in a layered run: the remaining limits for this run as a whole. */
+  budget?: RunBudget | undefined;
+}
+
+/** A file in a handler's output that is worth decompiling in turn. */
+export interface ChildHint {
+  /** Relative to `outDir`, "/" separated. */
+  path: string;
+  /**
+   * What the input really is underneath (the unpacked program, the app inside the
+   * installer, the script a bundle runs). "Decompile" follows main files too, so obvious
+   * one-step chains finish in one go; other files wait for "Decompile Deeply".
+   */
+  main?: boolean | undefined;
+  /** Shown in the results tree, e.g. "the program's entry script". */
+  note?: string | undefined;
+}
+
+/** Which of a handler's output files the layered pipeline should look at next. */
+export interface ChildRequest {
+  /** Files the handler picked out. */
+  files?: ChildHint[] | undefined;
+  /**
+   * Look through the output for anything worth decompiling (an archive's contents).
+   * `true` scans everything; a list scans only those folders (relative, "/" separated).
+   */
+  scan?: boolean | readonly string[] | undefined;
 }
 
 export type HandlerOutcome =
@@ -142,6 +177,8 @@ export type HandlerOutcome =
       language?: string | undefined;
       warnings?: string[] | undefined;
       tool?: ToolInfo | undefined;
+      /** Output files worth decompiling in turn (layered runs). */
+      children?: ChildRequest | undefined;
     }
   | { ok: false; message: string; tool?: ToolInfo | undefined };
 
@@ -156,6 +193,12 @@ export interface Handler {
   readonly formatPriority?: Readonly<Record<FormatId, number>> | undefined;
   /** Set when the handler starts an external program. */
   readonly externalTool?: ExternalTool | undefined;
+  /**
+   * Set for native-code decompilers (Ghidra). Layered runs do not hand them files found
+   * inside other files unless "decompilator.deep.decompileNativeCode" is on: each takes
+   * minutes, and most native files in a package are runtimes and libraries.
+   */
+  readonly nativeCode?: boolean | undefined;
   /** Must be honest: only `available: true` when `run` has what it needs. */
   available(env: HandlerEnvironment): Promise<Availability>;
   run(ctx: HandlerContext): Promise<HandlerOutcome>;

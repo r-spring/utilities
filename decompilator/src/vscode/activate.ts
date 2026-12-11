@@ -1,18 +1,19 @@
 import * as vscode from 'vscode';
 import * as path from 'node:path';
 import { HandlerRegistry } from '../core/registry.js';
-import { Dispatcher, type CandidateInfo, type DecompileOptions, type DecompileOutcome } from '../core/dispatcher.js';
+import { Dispatcher, type CandidateInfo } from '../core/dispatcher.js';
+import type { LayeredOptions, LayeredOutcome } from '../core/pipeline.js';
 import { ResultCache } from '../core/cache.js';
 import { Toolbox } from '../core/toolchain/toolbox.js';
 import { ToolchainManager } from '../core/toolchain/manager.js';
 import { createDefaultHandlers } from '../core/handlers/index.js';
-import { renderFailureReport, renderIdentifyReport, renderRunReport } from '../core/report.js';
+import { renderFailureReport, renderIdentifyReport, renderLayersReport, renderRunReport, summarizeLayers } from '../core/report.js';
 import { errorMessage, type HandlerEnvironment, type ProgressUpdate } from '../core/types.js';
 import { formatBytes } from '../core/util/bytes.js';
 import { readConfig } from './config.js';
-import { CacheFileSystemProvider, SCHEME, outputUri } from './fsProvider.js';
+import { CacheFileSystemProvider, SCHEME, cachePathFor, outputUri } from './fsProvider.js';
 import { REPORT_SCHEME, ReportProvider } from './reports.js';
-import { ResultNode, ResultsTreeProvider, VIEW_ID } from './resultsView.js';
+import { LayerTreeNode, PathNode, ResultNode, ResultsTreeProvider, VIEW_ID } from './resultsView.js';
 import { createConfirm, createDownloadConfirm, forgetAllowedTools } from './confirm.js';
 import { clearTools, manageTools } from './tools.js';
 import { GhidraProjectStore } from '../core/native/ghidraProject.js';
@@ -86,11 +87,26 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   /** Files to work on: the clicked/selected ones, or ask. Folders and non-disk items are skipped with a message. */
+  /** A results-view item or a `decompilator:` URI as a file on disk (results live in the cache folder). */
+  const asDiskUri = (item: unknown): vscode.Uri | undefined => {
+    if (item instanceof ResultNode) return vscode.Uri.file(item.entry.record.source.path);
+    if (item instanceof LayerTreeNode) return asDiskUri(item.sourceUri());
+    if (item instanceof PathNode && !item.isDirectory) return asDiskUri(outputUri(item.result.entry.sha256, item.result.entry.handlerId, item.rel));
+    if (item instanceof vscode.Uri) {
+      if (item.scheme !== SCHEME) return item;
+      const p = cachePathFor(cache.root, item);
+      return p ? vscode.Uri.file(p) : undefined;
+    }
+    return undefined;
+  };
+
   const resolveTargets = async (uri: unknown, uris: unknown, many: boolean): Promise<vscode.Uri[]> => {
     let list: vscode.Uri[];
-    if (Array.isArray(uris) && uris.length > 0 && uris.every((u) => u instanceof vscode.Uri)) list = uris as vscode.Uri[];
-    else if (uri instanceof vscode.Uri) list = [uri];
-    else {
+    if (Array.isArray(uris) && uris.length > 0 && uris.every((u) => u instanceof vscode.Uri)) list = (uris as vscode.Uri[]).map((u) => asDiskUri(u) ?? u);
+    else if (uri instanceof vscode.Uri || uri instanceof ResultNode || uri instanceof LayerTreeNode || uri instanceof PathNode) {
+      const disk = asDiskUri(uri);
+      list = disk ? [disk] : [];
+    } else {
       const picked = await vscode.window.showOpenDialog({ canSelectMany: many, canSelectFiles: true, canSelectFolders: false, openLabel: 'Choose' });
       list = picked ?? [];
     }
@@ -121,7 +137,7 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   });
 
-  const showOutcome = async (name: string, outcome: DecompileOutcome): Promise<void> => {
+  const showOutcome = async (name: string, outcome: LayeredOutcome): Promise<void> => {
     if (outcome.status === 'cancelled') {
       vscode.window.setStatusBarMessage(`Decompilator: cancelled ${name}`, 5000);
       return;
@@ -138,14 +154,16 @@ export function activate(context: vscode.ExtensionContext): void {
       });
       return;
     }
-    const { entry, fromCache } = outcome;
+    const { entry, fromCache, layers } = outcome;
     tree.refresh();
     const node = tree.nodeFor(entry);
-    const primary = entry.record.primary;
-    if (primary) {
+    // The most interesting result of the run: the decompiled code at the end of the main chain.
+    const open = outcome.open ?? (entry.record.primary ? { entry, file: entry.record.primary, language: entry.record.language } : undefined);
+    const primary = open?.file;
+    if (open) {
       try {
-        const doc = await vscode.workspace.openTextDocument(outputUri(entry.sha256, entry.handlerId, primary));
-        const lang = entry.record.language;
+        const doc = await vscode.workspace.openTextDocument(outputUri(open.entry.sha256, open.entry.handlerId, open.file));
+        const lang = open.language;
         const shown = lang && doc.languageId === 'plaintext' ? await vscode.languages.setTextDocumentLanguage(doc, lang) : doc;
         await vscode.window.showTextDocument(shown, { preview: false });
       } catch (err) {
@@ -159,8 +177,19 @@ export function activate(context: vscode.ExtensionContext): void {
         logger.debug(`reveal failed: ${errorMessage(err)}`);
       }
     }
+    const layered = layers.nodes.length > 1 || layers.skipped.length > 0;
+    const failedInside = layers.nodes.filter((n) => n.id > 0 && (n.status === 'failed' || n.status === 'timeout' || n.status === 'limit')).length;
     if (fromCache) {
-      vscode.window.setStatusBarMessage(`Decompilator: opened the saved result for ${name}. Use "Decompile Again" to redo it.`, 8000);
+      vscode.window.setStatusBarMessage(`Decompilator: opened the saved result for ${name}${layered ? ` (${summarizeLayers(layers)})` : ''}. Use "Decompile Again" to redo it.`, 8000);
+    } else if (failedInside > 0) {
+      void vscode.window.showWarningMessage(`${name}: ${summarizeLayers(layers)}. ${failedInside} file(s) inside could not be decompiled.`, 'Show Details').then((c) => {
+        if (c === 'Show Details') void reports.show(`${name} (run details)`, renderLayersReport(layers, entry.record));
+      });
+    } else if (layered) {
+      vscode.window.setStatusBarMessage(`Decompilator: ${name}: ${summarizeLayers(layers)}`, 10000);
+    }
+    if (fromCache || failedInside > 0) {
+      // already said
     } else if (entry.record.warnings.length > 0) {
       const more = entry.record.warnings.length > 1 ? ` (+${entry.record.warnings.length - 1} more)` : '';
       void vscode.window.showWarningMessage(`${name}: ${entry.record.warnings[0] ?? ''}${more}`, 'Show Details').then((c) => {
@@ -169,15 +198,22 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
 
-  const runDecompile = async (uri: vscode.Uri, opts: DecompileOptions): Promise<void> => {
+  const runDecompile = async (uri: vscode.Uri, opts: Pick<LayeredOptions, 'mode' | 'handlerId' | 'ignoreCache'>): Promise<void> => {
     const name = path.basename(uri.fsPath);
+    const deep = readConfig().deep;
     const outcome = await vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Notification, title: `Decompilator: ${name}`, cancellable: true },
+      { location: vscode.ProgressLocation.Notification, title: `Decompilator${opts.mode === 'deep' ? ' (deeply)' : ''}: ${name}`, cancellable: true },
       async (progress, token) => {
         const ac = new AbortController();
         const sub = token.onCancellationRequested(() => ac.abort());
         try {
-          return await dispatcher.decompile(uri.fsPath, { ...opts, signal: ac.signal, progress: toVsProgress(progress) });
+          return await dispatcher.decompileLayers(uri.fsPath, {
+            ...opts,
+            limits: deep.limits,
+            decompileNativeCode: deep.decompileNativeCode,
+            signal: ac.signal,
+            progress: toVsProgress(progress),
+          });
         } finally {
           sub.dispose();
         }
@@ -208,12 +244,17 @@ export function activate(context: vscode.ExtensionContext): void {
 
   register('decompilator.decompile', async (uri, uris) => {
     if (!requireTrust()) return;
-    for (const target of await resolveTargets(uri, uris, true)) await runDecompile(target, {});
+    for (const target of await resolveTargets(uri, uris, true)) await runDecompile(target, { mode: 'follow' });
+  });
+
+  register('decompilator.decompileDeeply', async (uri, uris) => {
+    if (!requireTrust()) return;
+    for (const target of await resolveTargets(uri, uris, true)) await runDecompile(target, { mode: 'deep' });
   });
 
   register('decompilator.decompileAgain', async (uri, uris) => {
     if (!requireTrust()) return;
-    for (const target of await resolveTargets(uri, uris, true)) await runDecompile(target, { ignoreCache: true });
+    for (const target of await resolveTargets(uri, uris, true)) await runDecompile(target, { mode: 'follow', ignoreCache: true });
   });
 
   register('decompilator.decompileWithChoice', async (uri) => {
@@ -237,7 +278,7 @@ export function activate(context: vscode.ExtensionContext): void {
       matchOnDetail: true,
     });
     if (!pick?.handlerId) return;
-    await runDecompile(target, { handlerId: pick.handlerId });
+    await runDecompile(target, { mode: 'follow', handlerId: pick.handlerId });
   });
 
   register('decompilator.detectFormat', async (uri) => {
@@ -284,7 +325,8 @@ export function activate(context: vscode.ExtensionContext): void {
 
   register('decompilator.results.refresh', () => tree.refresh());
 
-  const asResult = (node: unknown): ResultNode | undefined => (node instanceof ResultNode ? node : undefined);
+  /** The result behind a results-view item: a run, or a layer inside one. */
+  const asResult = (node: unknown): ResultNode | undefined => (node instanceof ResultNode ? node : node instanceof LayerTreeNode ? node.result : undefined);
 
   register('decompilator.results.openPrimary', async (node) => {
     const r = asResult(node);
@@ -294,7 +336,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
   register('decompilator.results.showDetails', async (node) => {
     const r = asResult(node);
-    if (r) await reports.show(`${r.entry.record.source.name} (run details)`, renderRunReport(r.entry.record));
+    if (!r) return;
+    const layers = node instanceof ResultNode ? await cache.readLayers(r.entry) : undefined;
+    const text = layers && layers.nodes.length > 0 ? renderLayersReport(layers, r.entry.record) : renderRunReport(r.entry.record);
+    await reports.show(`${r.entry.record.source.name} (run details)`, text);
   });
 
   register('decompilator.results.decompileAgain', async (node) => {
@@ -307,7 +352,8 @@ export function activate(context: vscode.ExtensionContext): void {
       void vscode.window.showWarningMessage(`The source file is no longer at ${r.entry.record.source.path}.`);
       return;
     }
-    await runDecompile(source, { handlerId: r.entry.handlerId, ignoreCache: true });
+    const saved = await cache.readLayers(r.entry);
+    await runDecompile(source, { mode: saved?.mode ?? 'follow', handlerId: r.entry.handlerId, ignoreCache: true });
   });
 
   register('decompilator.results.addToWorkspace', async (node) => {
@@ -337,8 +383,21 @@ export function activate(context: vscode.ExtensionContext): void {
   register('decompilator.results.remove', async (node) => {
     const r = asResult(node);
     if (!r) return;
+    // A run takes its inner layers along (unless another run uses them).
+    const layers = node instanceof ResultNode ? await cache.readLayers(r.entry) : undefined;
     await cache.remove(r.entry.sha256, r.entry.handlerId);
     fsProvider.notifyRemoved(outputUri(r.entry.sha256, r.entry.handlerId));
+    if (layers) {
+      const used = new Set<string>();
+      for (const other of await cache.listRoots()) {
+        for (const n of (await cache.readLayers(other))?.nodes ?? []) if (n.result) used.add(`${n.result.sha256}/${n.result.handlerId}`);
+      }
+      for (const n of layers.nodes.slice(1)) {
+        if (!n.result || used.has(`${n.result.sha256}/${n.result.handlerId}`)) continue;
+        const child = await cache.get(n.result.sha256, n.result.handlerId);
+        if (child && child.record.layer === 'child' && !(await cache.hasLayers(child))) await cache.remove(child.sha256, child.handlerId).catch(() => undefined);
+      }
+    }
     tree.refresh();
   });
 

@@ -2,7 +2,7 @@ import * as fs from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { Availability, ExternalTool, Handler, HandlerContext, HandlerEnvironment, HandlerOutcome, ToolInfo } from '../types.js';
+import type { Availability, ChildRequest, ExternalTool, Handler, HandlerContext, HandlerEnvironment, HandlerOutcome, ToolInfo } from '../types.js';
 import { runProcess, describeRunFailure } from '../process/run.js';
 import { DECOMPILER_JAVA_MIN, type Lookup, type ResolvedTool } from '../toolchain/toolbox.js';
 import { readZipEntry, extractZip } from '../archive/zipExtract.js';
@@ -110,7 +110,12 @@ abstract class JavaToolHandler implements Handler {
       );
     }
     const primary = await this.pickPrimary(ctx, staged);
-    return { ok: true, primary, language: primary?.endsWith('.java') ? 'java' : undefined, warnings, tool };
+    return { ok: true, primary, language: primary?.endsWith('.java') ? 'java' : undefined, warnings, tool, children: this.childRequest(ctx) };
+  }
+
+  /** Output folders a layered run should look through (none: the output is source). */
+  protected childRequest(_ctx: HandlerContext): ChildRequest | undefined {
+    return undefined;
   }
 
   /**
@@ -253,6 +258,12 @@ export class JadxHandler extends JavaToolHandler {
   protected override parseProgress(line: string): string | undefined {
     const m = /(\d+)\s*of\s*(\d+)\s*\((\d+)%\)/.exec(line) ?? /\b(\d{1,3})%/.exec(line);
     return m ? `decompiling… ${m[3] ?? m[1]}%` : undefined;
+  }
+
+  /** An app's native libraries and assets (JavaScript bundles, other runtimes' code). */
+  protected override childRequest(ctx: HandlerContext): ChildRequest | undefined {
+    if (ctx.format.id !== 'android-apk' && ctx.format.id !== 'android-aab') return undefined;
+    return { scan: ['resources/lib', 'resources/assets', 'resources/res/raw', 'resources/base/lib', 'resources/base/assets'] };
   }
 
   protected override async pickPrimary(ctx: HandlerContext, staged: StagedInput): Promise<string | undefined> {
