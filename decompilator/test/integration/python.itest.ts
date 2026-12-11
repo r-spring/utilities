@@ -1,0 +1,152 @@
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { Dispatcher } from '../../src/core/dispatcher.js';
+import type { CacheEntry } from '../../src/core/cache.js';
+import { pycdcQuality, readPycHeader, versionText, type Quality } from '../../src/core/python/pyc.js';
+import { tempDir } from '../helpers/tmp.js';
+import { exists, logger, ok, pipeline } from './setup.js';
+
+/**
+ * Real PyInstaller programs (built by test/fixtures/python/build.sh with the Python
+ * and PyInstaller of the CI job) through the dispatcher, with pycdc downloaded from
+ * its pin. Every name of the fixture must come back: as source where pycdc can, else
+ * in the disassembly. Which one is printed, and written to the job summary.
+ */
+
+const FIXTURES = process.env['DECOMPILATOR_IT_PY_FIXTURES'] ?? path.join(process.cwd(), 'build', 'pyfixtures');
+const EXE = process.platform === 'win32' ? '.exe' : '';
+
+let root: string;
+let dispatcher: Dispatcher;
+let pyVersion = '';
+let pyinstallerVersion = '';
+let encrypted = false;
+
+beforeAll(async () => {
+  root = await tempDir('decompilator-py-it-');
+  dispatcher = await pipeline(root);
+  pyVersion = (await fs.readFile(path.join(FIXTURES, 'python-version.txt'), 'utf8')).trim();
+  pyinstallerVersion = (await fs.readFile(path.join(FIXTURES, 'pyinstaller-version.txt'), 'utf8')).trim();
+  encrypted = !(await exists(path.join(FIXTURES, 'onedir')));
+  logger.info(`fixtures: Python ${pyVersion}, PyInstaller ${pyinstallerVersion}${encrypted ? ', encrypted' : ''}`);
+});
+
+const NAMES: Record<string, string[]> = {
+  main: ['ShoppingCart', 'add_item', 'total_quantity', 'checkout_banner', 'main'],
+  'inventory/__init__': ['Inventory', 'restock_all', 'low_stock'],
+  'inventory/pricing': ['PriceBook', 'add_price', 'discounted_price'],
+};
+
+const report: string[] = [];
+
+function quality(): Quality {
+  const [major, minor] = pyVersion.split('.').map(Number);
+  return pycdcQuality({ major: major ?? 0, minor: minor ?? 0 }).quality;
+}
+
+/**
+ * Each name, in the source (as a def or class) or at least in the disassembly.
+ * Where pycdc is good (Python 3.8 and older), every name must be in the source.
+ * Where pycdc cannot read the version at all (3.14), the .py file must be the
+ * outline, and say so, with every name in it.
+ */
+async function expectNames(entry: CacheEntry, label: string, stem: string, outStem = stem): Promise<void> {
+  const source = await fs.readFile(path.join(entry.outputDir, ...`${outStem}.py`.split('/')), 'utf8');
+  const disPath = path.join(entry.outputDir, ...`${outStem}.dis.txt`.split('/'));
+  const dis = (await exists(disPath)) ? await fs.readFile(disPath, 'utf8') : '';
+  const q = quality();
+  // pycdc wrote nothing: the .py file is an outline, not source.
+  const outline = /^# Outline/.test(source);
+  if (q === 'none') {
+    expect(outline, `${outStem}.py is an outline`).toBe(true);
+    expect(source).toMatch(/pycdc cannot read Python \d+\.\d+ bytecode yet/);
+  } else {
+    expect(dis, `${outStem}.dis.txt from pycdas`).not.toBe('');
+    if (q === 'good') expect(outline, `${outStem}.py is pycdc output`).toBe(false);
+  }
+  const where: string[] = [];
+  for (const name of NAMES[stem] ?? []) {
+    const defined = new RegExp(`\\b(?:def|class)\\s+${name}\\b`).test(source);
+    const inSource = !outline && defined;
+    const inDis = new RegExp(`\\b${name}\\b`).test(dis);
+    where.push(`${name}: ${inSource ? 'source' : outline && defined ? 'outline' : inDis ? 'disassembly only' : 'MISSING'}`);
+    if (q === 'good') expect(inSource, `${name} in ${outStem}.py`).toBe(true);
+    else if (q === 'none') expect(defined, `${name} in the outline ${outStem}.py`).toBe(true);
+    else expect(inSource || inDis, `${name} in ${outStem}.py or ${outStem}.dis.txt`).toBe(true);
+  }
+  const incomplete = (source.match(/# WARNING: Decompyle incomplete/g) ?? []).length;
+  const kind = outline ? 'outline' : 'pycdc source';
+  const line = `${label} ${outStem}.py (Python ${pyVersion}, ${kind}): ${where.join(', ')}; ${incomplete} incomplete marker(s)`;
+  logger.info(line);
+  report.push(line);
+}
+async function writeReport(): Promise<void> {
+  const file = process.env['GITHUB_STEP_SUMMARY'];
+  if (!file || report.length === 0) return;
+  await fs.appendFile(file, `### Python ${pyVersion}, PyInstaller ${pyinstallerVersion}, ${process.platform}\n\n${report.map((l) => `- ${l}`).join('\n')}\n\n`);
+  report.length = 0;
+}
+
+async function expectPyInstaller(entry: CacheEntry, label: string, layout: RegExp): Promise<void> {
+  expect(entry.handlerId).toBe('python-pyinstaller');
+  expect(entry.record.primary).toBe('main.py');
+  const summary = await fs.readFile(path.join(entry.outputDir, '_summary.md'), 'utf8');
+  expect(summary).toContain(`Python ${pyVersion}`);
+  expect(summary).toMatch(layout);
+  const header = readPycHeader(new Uint8Array(await fs.readFile(path.join(entry.outputDir, '_bytecode', 'main.pyc'))));
+  expect(header?.version && versionText(header.version)).toBe(pyVersion);
+  await expectNames(entry, label, 'main');
+  await expectNames(entry, label, 'inventory/__init__');
+  await expectNames(entry, label, 'inventory/pricing');
+  // The standard library stays bytecode.
+  expect(summary).toMatch(/\d+ standard-library module\(s\) kept as bytecode only/);
+}
+
+describe('PyInstaller', () => {
+  it('one-file program', async () => {
+    const entry = ok(await dispatcher.decompile(path.join(FIXTURES, 'onefile', `pyfixture${EXE}`)));
+    await expectPyInstaller(entry, 'one-file', /One-file build/);
+    if (encrypted) {
+      const summary = await fs.readFile(path.join(entry.outputDir, '_summary.md'), 'utf8');
+      expect(summary).toMatch(/modules were encrypted \(PyInstaller --key, AES-128 (CTR|CFB)\); the key was in the archive/);
+    }
+    await writeReport();
+  });
+
+  it('one-folder program', async (ctx) => {
+    if (encrypted) ctx.skip();
+    const entry = ok(await dispatcher.decompile(path.join(FIXTURES, 'onedir', 'pyfixture', `pyfixture${EXE}`)));
+    await expectPyInstaller(entry, 'one-folder', /One-folder build/);
+    await writeReport();
+  });
+
+  it('macOS .app bundle', async (ctx) => {
+    const exe = path.join(FIXTURES, 'app', 'pyfixture.app', 'Contents', 'MacOS', 'pyfixture');
+    if (!(await exists(exe))) ctx.skip();
+    const entry = ok(await dispatcher.decompile(exe));
+    await expectPyInstaller(entry, '.app bundle', /One-folder build/);
+    await writeReport();
+  });
+});
+
+describe('Python bytecode', () => {
+  it('a single .pyc', async () => {
+    const r = await dispatcher.decompile(path.join(FIXTURES, 'pricing.pyc'));
+    const entry = ok(r);
+    expect(entry.handlerId).toBe('python-pycdc');
+    expect(entry.record.primary).toBe('pricing.py');
+    await expectNames(entry, '.pyc', 'inventory/pricing', 'pricing');
+    await writeReport();
+  });
+
+  it('a zip application of bytecode', async () => {
+    const entry = ok(await dispatcher.decompile(path.join(FIXTURES, 'fixture.pyz')));
+    expect(entry.handlerId).toBe('python-archive');
+    expect(entry.record.primary).toBe('__main__.py');
+    const main = await fs.readFile(path.join(entry.outputDir, '__main__.py'), 'utf8');
+    for (const name of NAMES['main'] ?? []) expect(main + (await fs.readFile(path.join(entry.outputDir, '__main__.dis.txt'), 'utf8')), name).toContain(name);
+    await expectNames(entry, 'zipapp', 'inventory/pricing');
+    await writeReport();
+  });
+});

@@ -1,0 +1,78 @@
+name: Python
+
+# Real PyInstaller programs, built here on every OS and Python version, decompiled
+# by the core pipeline with pycdc downloaded from its pin. See
+# test/integration/python.itest.ts for what is checked.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: python-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pyinstaller:
+    name: PyInstaller ${{ matrix.pyinstaller }}, Python ${{ matrix.python }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ['3.8', '3.11', '3.13']
+        pyinstaller: ['6.11.1']
+        include:
+          # PyInstaller 5 with --key: an encrypted PYZ, decrypted with the key in the archive.
+          - os: ubuntu-latest
+            python: '3.10'
+            pyinstaller: '5.13.2'
+            key: decompilator-fixture
+          # The newest PyInstaller on a Python pycdc cannot read yet: outlines, said plainly.
+          - os: ubuntu-latest
+            python: '3.14'
+            pyinstaller: '6.22.3'
+    env:
+      DECOMPILATOR_IT_PY_FIXTURES: ${{ github.workspace }}/build/pyfixtures
+      DECOMPILATOR_IT_TOOLCHAIN: ${{ github.workspace }}/build/toolchain
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install PyInstaller
+        shell: bash
+        run: |
+          python -m pip install --disable-pip-version-check "pyinstaller==${{ matrix.pyinstaller }}"
+          if [ -n "${{ matrix.key }}" ]; then python -m pip install --disable-pip-version-check "tinyaes==1.1.1"; fi
+
+      - name: Build the Python fixtures
+        shell: bash
+        run: |
+          args=()
+          if [ -n "${{ matrix.key }}" ]; then args+=(--key "${{ matrix.key }}"); fi
+          if [ "$RUNNER_OS" = "macOS" ]; then args+=(--app); fi
+          bash test/fixtures/python/build.sh build/pyfixtures ${args[@]+"${args[@]}"}
+
+      - name: Install
+        run: npm ci
+
+      - name: Cache the downloaded tools
+        uses: actions/cache@v6
+        with:
+          path: build/toolchain
+          key: toolchain-python-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/core/toolchain/manifest.ts') }}
+
+      - name: Integration tests
+        run: npx vitest run --config vitest.integration.config.mjs test/integration/python.itest.ts
