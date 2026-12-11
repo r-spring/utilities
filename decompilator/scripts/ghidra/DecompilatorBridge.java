@@ -529,8 +529,8 @@ public class DecompilatorBridge extends GhidraScript {
 			}
 		}
 		List<String> refs = new ArrayList<>();
-		for (Address target : targets) {
-			ReferenceIterator it = program.getReferenceManager().getReferencesTo(target);
+		for (Address to : targets) {
+			ReferenceIterator it = program.getReferenceManager().getReferencesTo(to);
 			while (it.hasNext() && refs.size() < MAX_REFERENCES) {
 				Reference r = it.next();
 				Function from = program.getFunctionManager().getFunctionContaining(r.getFromAddress());
