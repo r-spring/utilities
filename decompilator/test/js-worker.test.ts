@@ -18,6 +18,8 @@ import {
   WEBPACK4_PROD,
   WEBPACK5_CHUNK,
   WEBPACK5_CHUNK_METHODS,
+  WEBPACK5_CHUNK_ISARRAY,
+  WEBPACK5_CHUNK_ISARRAY_DEV,
   WEBPACK_MODULES,
   webpack5,
 } from './helpers/jsSamples.js';
@@ -166,6 +168,21 @@ describe('worker job (webcrack in process)', () => {
     expect(chunk.files).toEqual(expect.arrayContaining(['modules/17.js', 'modules/23.js']));
   });
 
+  it("unpacks chunks that start with newer webpack's Array.isArray guard", async () => {
+    const prod = await runJob(WEBPACK5_CHUNK_ISARRAY);
+    expect(prod.result.bundle).toMatchObject({ type: 'webpack', modules: 1 });
+    expect(prod.files).toContain('modules/899.js');
+    expect(await read(prod.out, 'modules/899.js')).toContain('Loaded on demand');
+    const dev = await runJob(WEBPACK5_CHUNK_ISARRAY_DEV);
+    expect(dev.result.bundle).toMatchObject({ type: 'webpack', modules: 1 });
+    expect(dev.files).toContain('modules/src/lazy.js');
+  });
+
+  it('leaves other Array.isArray conditionals as they are', async () => {
+    const { result, out } = await runJob('const list = Array.isArray(globalThis.items) ? globalThis.items : globalThis.items = [];\nlist.push(1);\n');
+    expect(result.bundle).toBeUndefined();
+    expect(await read(out, 'deobfuscated.js')).toMatch(/Array\.isArray/);
+  });
   it('leaves ordinary objects with methods as they are', async () => {
     const { result, out } = await runJob('const store = { save(item) { return item; }, load() { return 1; } };\nglobalThis.store = store;\n');
     expect(result.bundle).toBeUndefined();

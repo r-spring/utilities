@@ -112,6 +112,23 @@ export const WEBPACK5_CHUNK =
 export const WEBPACK5_CHUNK_METHODS =
   '"use strict";(self.webpackChunkfixture=self.webpackChunkfixture||[]).push([[42],{17(e,t,n){n.r(t),n.d(t,{lazyValue:()=>r});const r="Loaded later"},23(e){e.exports={other:1}}}]);\n';
 
+/** A production chunk as webpack 5.113 writes it: an Array.isArray guard, a method, and the array form of `d`. */
+export const WEBPACK5_CHUNK_ISARRAY =
+  '"use strict";(Array.isArray(self.webpackChunkfixture)?self.webpackChunkfixture:self.webpackChunkfixture=[]).push([[899],{899(e,s,a){a.d(s,["lazyMessage",0,"Loaded on demand"])}}]);\n';
+
+/** The development form of the same chunk: bracketed global name, path-named module. */
+export const WEBPACK5_CHUNK_ISARRAY_DEV = [
+  '"use strict";',
+  '(Array.isArray(self["webpackChunkfixture"]) ? self["webpackChunkfixture"] : (self["webpackChunkfixture"] = [])).push([["src_lazy_js"],{',
+  '"./src/lazy.js"(__unused_webpack___webpack_module__, __webpack_exports__, __webpack_require__) {',
+  '__webpack_require__.r(__webpack_exports__);',
+  '__webpack_require__.d(__webpack_exports__, { lazyMessage: () => (lazyMessage) });',
+  "const lazyMessage = 'Loaded on demand';",
+  '}',
+  '}]);',
+  '',
+].join('\n');
+
 /** Browserify with its standard prelude. */
 export const BROWSERIFY = [
   '(function(){function r(e,n,t){function o(i,f){if(!n[i]){if(!e[i]){var c="function"==typeof require&&require;if(!f&&c)return c(i,!0);if(u)return u(i,!0);var a=new Error("Cannot find module \'"+i+"\'");throw a.code="MODULE_NOT_FOUND",a}var p=n[i]={exports:{}};e[i][0].call(p.exports,function(r){var n=e[i][1][r];return o(n||r)},p,p.exports,r,e,n,t)}return n[i].exports}for(var u="function"==typeof require&&require,i=0;i<t.length;i++)o(t[i]);return o}return r})()({1:[function(require,module,exports){',

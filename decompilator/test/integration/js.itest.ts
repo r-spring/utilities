@@ -126,6 +126,8 @@ describe('bundles without maps', () => {
     const entry = await run(fixture('webpack-dev', 'main.js'));
     expect(await files(entry)).toEqual(expect.arrayContaining(['modules/src/util/math.js', 'modules/src/util/strings.js', 'modules/src/cjs/legacy.cjs']));
     expect(await read(entry, 'modules/src/util/math.js')).toMatch(/computeTotal/);
+    const chunk = await run(await chunkOf('webpack-dev'));
+    expect(await files(chunk)).toContain('modules/src/lazy.js');
   });
 
   it("webpack's eval devtool: the eval strings become code again", async () => {
