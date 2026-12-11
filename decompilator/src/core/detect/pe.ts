@@ -20,6 +20,9 @@ export interface ClrInfo {
   runtimeVersion?: string | undefined;
   /** Precompiled native code (ReadyToRun) next to the IL. */
   readyToRun: boolean;
+  /** File offset and size of the metadata (the "BSJB" root). */
+  metadataOffset?: number | undefined;
+  metadataSize?: number | undefined;
 }
 
 export interface PeInfo {
@@ -185,6 +188,8 @@ export async function parsePe(src: ByteSource, head: Uint8Array): Promise<PeInfo
         if (mdOff !== undefined) {
           const md = await src.read(mdOff, 16 + 256);
           if (matchAt(md, 0, 'BSJB')) {
+            clr.metadataOffset = mdOff;
+            clr.metadataSize = u32le(c, 12);
             const len = Math.min(u32le(md, 12), 255);
             clr.runtimeVersion = beforeNul(latin1(md, 16, 16 + len));
           }

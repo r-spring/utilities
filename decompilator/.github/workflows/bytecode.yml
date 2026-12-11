@@ -43,7 +43,7 @@ jobs:
           chmod +x build/bin/solc
 
       - name: Build the fixtures
-        run: SOLC="$PWD/build/bin/solc" bash test/fixtures/bytecode/build.sh build/bytecode lua evm swf
+        run: SOLC="$PWD/build/bin/solc" bash test/fixtures/bytecode/build.sh build/bytecode lua evm swf java
 
       - uses: actions/upload-artifact@v7
         with:
@@ -89,13 +89,52 @@ jobs:
         with:
           name: autoit-fixtures
           path: build/bytecode/autoit
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: dotnet-fixtures
+          path: build/bytecode/dotnet
+          if-no-files-found: error
+
+  # An obfuscated .NET program: Bank.cs compiled with the C# compiler that ships with
+  # Windows, then renamed by ConfuserEx (MIT; used here only, never shipped). The release
+  # file predates GitHub's digests and ConfuserEx publishes no checksums, so the hash is
+  # from our own download.
+  dotnet-fixtures:
+    name: dotnet fixtures (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download ConfuserEx 1.6.0
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://github.com/mkaring/ConfuserEx/releases/download/v1.6.0/ConfuserEx-CLI.zip'
+          New-Item -ItemType Directory -Force build | Out-Null
+          Invoke-WebRequest -Uri $url -OutFile build/confuserex.zip -MaximumRetryCount 3 -RetryIntervalSec 5
+          $size = (Get-Item build/confuserex.zip).Length
+          $sha = (Get-FileHash -Algorithm SHA256 build/confuserex.zip).Hash.ToLowerInvariant()
+          if ($size -ne 1943620 -or $sha -ne 'a00de7cddc740f7edb1baab4c6c9073553dcc88f7e873d15b7fd34ddd33753d7') { throw "${url}: got $size bytes, sha256 $sha" }
+          Expand-Archive build/confuserex.zip -DestinationPath build/confuserex
+
+      - name: Build and obfuscate the .NET fixture
+        run: ./test/fixtures/bytecode/dotnet/build.ps1 -Out build/bytecode/dotnet -ConfuserEx build/confuserex
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dotnet-fixtures
+          path: build/bytecode/dotnet
           if-no-files-found: error
 
   # The pipeline with every tool downloaded from its pin, on every OS. The toolbox
   # sees an empty environment, so nothing installed on the runner is used.
   integration:
     name: integration (${{ matrix.os }})
-    needs: [fixtures, autoit-fixtures]
+    needs: [fixtures, autoit-fixtures, dotnet-fixtures]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -125,6 +164,11 @@ jobs:
         with:
           name: autoit-fixtures
           path: build/bytecode/autoit
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: dotnet-fixtures
+          path: build/bytecode/dotnet
 
       - name: Cache the downloaded tools
         uses: actions/cache@v6

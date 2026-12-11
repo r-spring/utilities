@@ -110,6 +110,13 @@
   are lost; code, names and strings are the original ones.
 - **Manage Tools** lists unluac, LuaJIT Decompiler v2 (Windows), JPEXS FFDec and
   heimdall.
+- **Obfuscated .NET assemblies.** Identify File Format names the obfuscator from
+  its marks (ConfuserEx with its version, Dotfuscator, .NET Reactor, SmartAssembly,
+  Babel, Eazfuscator.NET) or reports machine-made names. On Windows, de4dot 3.2.0
+  cleans the assembly before ILSpy (it never runs code from the file); elsewhere
+  ILSpy decompiles it as it is and the result names the obfuscator.
+- **Decompile with renaming** for Java and Android: **Decompile With…** offers
+  JADX with `--deobf`, which gives obfuscated names like `a` and `b` unique ones.
 
 ## 0.3.0 (2026-12-11)
 

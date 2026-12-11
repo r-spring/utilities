@@ -618,6 +618,29 @@ export const MANIFEST: ToolManifest = {
     }),
   },
 
+  // de4dot is archived upstream (de4dot/de4dot, no release files); this is the maintained
+  // fork's release built for .NET Framework 4.8, which every supported Windows has.
+  // GPL-3: run only as a separate program, never bundled. The other builds need .NET 8 on
+  // Windows only, so there is none for macOS and Linux.
+  // Hash: self-hashed (the release asset predates GitHub's digests and the fork publishes
+  // no checksums); tag v3.2.0 is commit 20d588687b991c0acee3864f8de52fd9f72f97c9.
+  de4dot: {
+    id: 'de4dot',
+    name: 'de4dot',
+    version: '3.2.0',
+    purpose: 'Cleans obfuscated .NET assemblies before ILSpy (Windows only)',
+    homepage: 'https://github.com/kant2002/de4dot',
+    license: 'GPL-3.0-or-later',
+    downloads: {
+      'win32-x64': {
+        url: `${GH}/kant2002/de4dot/releases/download/v3.2.0/de4dot-net48.zip`,
+        sha256: '2267b72aefcf2c3a9f5d1a19e21ad41a0e35f963f8f882ea3a5583f429870d04',
+        size: 1_005_102,
+        archive: 'zip',
+        entry: 'de4dot.exe',
+      },
+    },
+  },
   // heimdall publishes single binaries for Linux and macOS, none for Windows.
   // Hashes: GitHub digests of the 0.9.3 release assets (tag commit 13ae7cb0).
   // Windows: built from that same tag commit in this repository's CI

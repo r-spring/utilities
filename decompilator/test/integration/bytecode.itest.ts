@@ -363,3 +363,68 @@ describe('AutoIt', () => {
     });
   }
 });
+
+// ---------------------------------------------------------------------------
+// Obfuscated .NET (ConfuserEx, built on Windows in CI) and JADX's renaming
+// ---------------------------------------------------------------------------
+
+/** Invisible or control characters in identifiers: what ConfuserEx's renaming leaves. */
+const UNREADABLE = /[\p{Cc}\p{Cf}\u2000-\u206f]/u;
+
+describe('obfuscated .NET', () => {
+  const dir = path.join(BYTECODE, 'dotnet');
+
+  it('the plain program is not called obfuscated; the ConfuserEx one is, by name and version', async () => {
+    const plain = await detectBytes(await read(path.join(dir, 'Bank.exe')), 'Bank.exe');
+    expect(plain.matches[0]?.id).toBe('dotnet-assembly');
+    const r = await detectBytes(await read(path.join(dir, 'Bank-confused.exe')), 'Bank-confused.exe');
+    expect(r.matches.map((m) => m.id).slice(0, 2)).toEqual(['dotnet-obfuscated', 'dotnet-assembly']);
+    expect(r.matches[0]?.details).toMatchObject({ obfuscator: 'ConfuserEx', obfuscatorVersion: expect.stringMatching(/^1\.6\.0/) });
+    expect(r.matches[0]?.label).toMatch(/^Obfuscated \.NET assembly \(ConfuserEx 1\.6\.0/);
+  });
+
+  it(`decompiles: ${process.platform === 'win32' ? 'de4dot cleans it, then ILSpy' : 'ILSpy, with the obfuscator named'}`, async () => {
+    const entry = ok(await dispatcher.decompile(path.join(dir, 'Bank-confused.exe')));
+    const cs = allText(await readTexts(entry.outputDir, /\.cs$/));
+    expect(cs).toContain('deposit must be positive');
+    expect(cs).toContain('decompilator');
+    const warnings = entry.record.warnings.join(' ');
+    expect(warnings).toMatch(/Obfuscated with ConfuserEx 1\.6\.0/);
+    if (process.platform === 'win32') {
+      expect(entry.handlerId).toBe('dotnet-de4dot');
+      expect(warnings).toMatch(/Cleaned with de4dot 3\.2\.0 before ILSpy/);
+      expect(await exists(path.join(entry.outputDir, 'de4dot', 'Bank-confused-cleaned.exe'))).toBe(true);
+      const log = await fs.readFile(path.join(entry.outputDir, 'de4dot', 'de4dot.log.txt'), 'utf8');
+      expect(log).toMatch(/Detected /);
+      // de4dot gave the invisible names readable placeholders.
+      expect(cs).not.toMatch(UNREADABLE);
+      expect(cs).toMatch(/\b(Class|method_|field_)\d+/);
+    } else {
+      expect(entry.handlerId).toBe('dotnet-ilspy');
+      expect(entry.record.attempts.find((a) => a.handlerId === 'dotnet-de4dot')?.outcome).toBe('unavailable');
+    }
+  });
+
+  it('the plain program still goes straight to ILSpy', async () => {
+    const entry = ok(await dispatcher.decompile(path.join(dir, 'Bank.exe')));
+    expect(entry.handlerId).toBe('dotnet-ilspy');
+    const cs = allText(await readTexts(entry.outputDir, /\.cs$/));
+    expect(cs).toMatch(/internal int Deposit\(int amount\)/);
+  });
+});
+
+describe('JADX with renaming', () => {
+  it('gives obfuscator-style names unique ones and keeps the code', async () => {
+    const jar = path.join(BYTECODE, 'java', 'obfuscated.jar');
+    const entry = ok(await dispatcher.decompile(jar, { handlerId: 'android-jadx-deobf' }));
+    expect(entry.handlerId).toBe('android-jadx-deobf');
+    const sources = await readTexts(entry.outputDir, /\.java$/);
+    const names = [...sources.keys()];
+    const code = allText(sources);
+    expect(code).toContain('deposit must be positive');
+    expect(code).toContain('decompilator');
+    expect(names.some((n) => /(^|\/)[ab]\.java$/.test(n)), names.join(', ')).toBe(false);
+    expect(code).toMatch(/renamed from: /);
+    expect(entry.record.warnings[0]).toMatch(/^Decompiled with renaming \(JADX --deobf\)/);
+  });
+});
