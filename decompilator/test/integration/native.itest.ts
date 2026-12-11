@@ -99,7 +99,7 @@ describe('Ghidra on native programs', () => {
     expect(main).toMatch(/\/\* Calls: .*compute_checksum/);
     expect(checksum).toMatch(/\/\* Called by: .*main/);
     expect(await read(entry, 'sections.txt')).toMatch(/(^|\n)_*\.?text\t/);
-    expect(await read(entry, 'callgraph.txt')).toMatch(/  -> _?compute_checksum @ /);
+    expect(await read(entry, 'callgraph.txt')).toMatch(/ {2}-> _?compute_checksum @ /);
     expect(await read(entry, 'strings.txt')).toContain('checksum(%s) = %d');
     expect(await read(entry, 'imports.txt')).toMatch(/printf/);
   });
