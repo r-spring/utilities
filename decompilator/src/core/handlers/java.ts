@@ -180,7 +180,7 @@ export async function stageClassWithSiblings(ctx: HandlerContext): Promise<Stage
   const parts = internal.split('/');
   const simple = parts[parts.length - 1] ?? '';
   const pkg = parts.slice(0, -1);
-  if (!parts.every((p) => /^[^\\/:*?"<>|\u0000]+$/.test(p) && p !== '.' && p !== '..')) return undefined;
+  if (!parts.every((p) => /^[^\\/:*?"<>|]+$/.test(p) && !p.includes('\u0000') && p !== '.' && p !== '..')) return undefined;
 
   // The file must be named after its class and sit in its package folders.
   const dir = path.dirname(ctx.input.path);

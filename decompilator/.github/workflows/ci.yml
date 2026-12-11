@@ -59,3 +59,147 @@ jobs:
           name: decompilator-vsix
           path: decompilator.vsix
           if-no-files-found: error
+
+  # Real tools on real fixtures, on every OS. The tests give the toolbox an empty
+  # environment, so the runner's own Java and .NET are never used: every tool is
+  # downloaded from its pin (and cached here between runs, keyed on the manifest).
+  integration:
+    name: integration (${{ matrix.os }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      DECOMPILATOR_IT_FIXTURES: ${{ github.workspace }}/build/fixtures
+      DECOMPILATOR_IT_TOOLCHAIN: ${{ github.workspace }}/build/toolchain
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      # Compilers for the fixtures only (javac, d8, dotnet).
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install
+        run: npm ci
+
+      - name: Build the fixtures
+        shell: bash
+        run: bash test/fixtures/build.sh build/fixtures java dotnet
+
+      - name: Cache the downloaded tools
+        uses: actions/cache@v6
+        with:
+          path: build/toolchain
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/core/toolchain/manifest.ts') }}
+
+      - name: Integration tests
+        run: npx vitest run --config vitest.integration.config.mjs test/integration/tools.itest.ts
+
+  # Ghidra (pinned, checked, cached) on a C program compiled here, with the JDK the
+  # toolbox downloads for it.
+  ghidra:
+    name: ghidra (ubuntu-latest)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GHIDRA_URL: https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.2_build/ghidra_12.2_PUBLIC_20261016.zip
+      # GitHub's digest for the asset, equal to the SHA-256 in the release notes.
+      GHIDRA_SHA256: 2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67
+      DECOMPILATOR_IT_FIXTURES: ${{ github.workspace }}/build/fixtures
+      DECOMPILATOR_IT_TOOLCHAIN: ${{ github.workspace }}/build/toolchain
+      DECOMPILATOR_IT_GHIDRA: ${{ github.workspace }}/build/ghidra/ghidra_12.2_PUBLIC
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Cache Ghidra
+        id: ghidra-cache
+        uses: actions/cache@v6
+        with:
+          path: build/ghidra
+          key: ghidra-${{ env.GHIDRA_SHA256 }}
+
+      - name: Download Ghidra
+        if: steps.ghidra-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p build/ghidra-download build/ghidra
+          curl -fsSL --retry 3 -o build/ghidra-download/ghidra.zip "$GHIDRA_URL"
+          echo "$GHIDRA_SHA256  build/ghidra-download/ghidra.zip" | sha256sum -c -
+          unzip -q build/ghidra-download/ghidra.zip -d build/ghidra
+          rm -rf build/ghidra-download
+          ls build/ghidra
+
+      - name: Build the C fixture
+        run: bash test/fixtures/build.sh build/fixtures native
+
+      - name: Cache the downloaded tools
+        uses: actions/cache@v6
+        with:
+          path: build/toolchain
+          key: toolchain-ghidra-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/core/toolchain/manifest.ts') }}
+
+      - name: Ghidra integration test
+        run: npx vitest run --config vitest.integration.config.mjs test/integration/ghidra.itest.ts
+
+  # The extension itself in a real VS Code: activate, Decompile a CRX and a JAR,
+  # and read the results back through the decompilator: file system.
+  exthost:
+    name: extension host (ubuntu-latest)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      DECOMPILATOR_IT_FIXTURES: ${{ github.workspace }}/build/fixtures
+      DECOMPILATOR_IT_TOOLCHAIN: ${{ github.workspace }}/build/toolchain
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install
+        run: npm ci
+
+      - name: Build the JAR fixture
+        run: bash test/fixtures/build.sh build/fixtures java
+
+      - name: Cache the downloaded tools
+        uses: actions/cache@v6
+        with:
+          path: build/toolchain
+          key: toolchain-exthost-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/core/toolchain/manifest.ts') }}
+
+      - name: Build
+        run: npm run build
+
+      - name: Extension host tests
+        run: xvfb-run -a npm run test:exthost

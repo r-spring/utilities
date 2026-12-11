@@ -50,7 +50,9 @@ function octal(b: Buffer, start: number, length: number): number {
     for (let i = 1; i < length; i++) v = v * 256 + (b[start + i] ?? 0);
     return v;
   }
-  const text = b.toString('latin1', start, start + length).replace(/\u0000.*$/s, '').trim();
+  const raw = b.toString('latin1', start, start + length);
+  const nul = raw.indexOf('\u0000');
+  const text = (nul >= 0 ? raw.slice(0, nul) : raw).trim();
   if (text === '') return 0;
   if (!/^[0-7]+$/.test(text)) throw new TarFormatError(`A tar header holds an invalid number ("${text}"); the archive is damaged.`);
   return parseInt(text, 8);

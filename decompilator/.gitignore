@@ -25,6 +25,10 @@ bundled-tools/
 # test artifacts
 coverage/
 .nyc_output/
+# integration fixtures and the downloaded tools they use (CI builds and caches them)
+build/
+test/fixtures/dotnet/bin/
+test/fixtures/dotnet/obj/
 
 # scratch
 *.scratch

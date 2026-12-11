@@ -13,6 +13,10 @@ node_modules/**
 eslint.config.mjs
 esbuild.config.mjs
 vitest.config.mjs
+vitest.integration.config.mjs
+.vscode-test.mjs
+build/**
+out/**
 package-lock.json
 **/tsconfig.json
 **/tsconfig.*.json
