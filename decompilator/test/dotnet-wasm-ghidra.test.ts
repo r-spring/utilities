@@ -35,9 +35,11 @@ describe('.NET detection', () => {
   });
 
   it('finds a single-file bundle in an ELF and a PE host, and reads its manifest', async () => {
+    const elfHost = (m: Uint8Array) => buildElf({ type: 3, sections: [{ name: '.data', data: m }] });
+    const peHost = (m: Uint8Array) => buildPe({ sections: [{ name: '.text', data: 'code' }, { name: '.data', data: m }] });
     for (const [host, name] of [
-      [buildElf({ type: 3 }), 'Hello'],
-      [buildPe({ subsystem: 3 }), 'Hello.exe'],
+      [elfHost, 'Hello'],
+      [peHost, 'Hello.exe'],
     ] as const) {
       const r = await detectBytes(dotnetBundle(host, bundleFiles), name);
       expect(r.matches[0]?.id, name).toBe('dotnet-bundle');
@@ -49,14 +51,14 @@ describe('.NET detection', () => {
   });
 
   it('calls a plain app host what it is', async () => {
-    const r = await detectBytes(dotnetBundle(buildPe(), [], { plainHost: true }), 'Tool.exe');
+    const r = await detectBytes(dotnetBundle((m) => buildPe({ sections: [{ name: '.data', data: m }] }), [], { plainHost: true }), 'Tool.exe');
     expect(r.matches.some((m) => m.id === 'dotnet-bundle')).toBe(false);
     expect(r.notes.join(' ')).toMatch(/application host/);
   });
 
   it('a self-contained, compressed bundle says so', async () => {
     const files = [...bundleFiles, { path: 'System.Private.CoreLib.dll', type: 1, data: 'MZ', compressed: true }];
-    const r = await detectBytes(dotnetBundle(buildElf(), files), 'Hello');
+    const r = await detectBytes(dotnetBundle((m) => buildElf({ sections: [{ name: '.data', data: m }] }), files), 'Hello');
     expect(r.matches[0]?.details).toMatchObject({ selfContained: true, compressed: true, assemblies: 3 });
   });
 });

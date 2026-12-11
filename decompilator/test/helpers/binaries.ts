@@ -442,26 +442,33 @@ function dotnetString(s: string): Buffer {
 }
 
 /**
- * A host (`host`, e.g. a PE or ELF from the builders above) with the bundle marker
- * in its data and a version-6 bundle manifest appended. `headerOffset: 0` makes a
- * plain app host (not a bundle).
+ * A .NET app host with a single-file bundle. `makeHost` builds the host (a PE or
+ * ELF from the builders above) around the 40-byte marker it is given, inside one of
+ * its sections, as the real app host has it in its data. The bundled files and a
+ * version-6 manifest are appended and the marker is patched to point at the
+ * manifest. `plainHost` leaves the offset 0: a plain launcher, not a bundle.
  */
-export function dotnetBundle(host: Uint8Array, files: { path: string; type: number; data: string; compressed?: boolean }[], opts: { plainHost?: boolean } = {}): Uint8Array {
-  const marker = Buffer.alloc(8 + 32);
-  Buffer.from(DOTNET_BUNDLE_SIGNATURE).copy(marker, 8);
-  const hostPart = Buffer.concat([Buffer.from(host), marker]);
-  if (opts.plainHost) return new Uint8Array(hostPart);
+export function dotnetBundle(
+  makeHost: (marker: Uint8Array) => Uint8Array,
+  files: { path: string; type: number; data: string; compressed?: boolean }[],
+  opts: { plainHost?: boolean } = {},
+): Uint8Array {
+  const marker = new Uint8Array(40);
+  marker.set(DOTNET_BUNDLE_SIGNATURE, 8);
+  const host = Buffer.from(makeHost(marker));
+  const at = host.indexOf(Buffer.from(DOTNET_BUNDLE_SIGNATURE)) - 8;
+  if (at < 0) throw new Error('the host does not contain the marker');
+  if (opts.plainHost) return new Uint8Array(host);
 
   const bodies: Buffer[] = [];
   const placed: { path: string; type: number; offset: number; size: number; compressedSize: number }[] = [];
-  let offset = hostPart.length;
+  let offset = host.length;
   for (const f of files) {
     const data = Buffer.from(f.data, 'utf8');
     placed.push({ path: f.path, type: f.type, offset, size: data.length, compressedSize: f.compressed ? data.length : 0 });
     bodies.push(data);
     offset += data.length;
   }
-  const headerOffset = offset;
   const i64 = (v: number): Buffer => {
     const b = Buffer.alloc(8);
     b.writeBigUInt64LE(BigInt(v));
@@ -484,7 +491,6 @@ export function dotnetBundle(host: Uint8Array, files: { path: string; type: numb
     i64(0),
     ...placed.flatMap((p) => [i64(p.offset), i64(p.size), i64(p.compressedSize), Buffer.from([p.type]), dotnetString(p.path)]),
   ]);
-  marker.writeBigUInt64LE(BigInt(headerOffset), 0);
-  const withOffset = Buffer.concat([Buffer.from(host), marker]);
-  return new Uint8Array(Buffer.concat([withOffset, ...bodies, manifest]));
+  host.writeBigUInt64LE(BigInt(offset), at);
+  return new Uint8Array(Buffer.concat([host, ...bodies, manifest]));
 }
