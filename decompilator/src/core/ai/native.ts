@@ -31,9 +31,11 @@ export interface NativeString {
 
 export interface NativeDecompiled {
   function: NativeFunction;
-  /** C-like pseudo-code. */
+  /** C-like pseudo-code; empty when the function did not decompile. */
   code: string;
   warnings: string[];
+  /** Set when the decompiler gave up on this function (the reason is in warnings). */
+  status?: 'failed' | 'timeout' | undefined;
 }
 
 export interface Page<T> {
@@ -73,7 +75,7 @@ export interface NativeProvider {
   readonly name: string;
   /** Detected format ids it opens (pe, elf, macho...). */
   readonly formats: readonly string[];
-  /** Its sessions implement \ename\. */
+  /** Its sessions implement `rename`. */
   readonly canRename?: boolean | undefined;
   /** Whether a session can be opened now, and why not. */
   available(): Promise<{ ok: true; detail?: string | undefined } | { ok: false; reason: string }>;
