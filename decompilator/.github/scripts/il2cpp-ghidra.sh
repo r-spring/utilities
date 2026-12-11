@@ -37,7 +37,7 @@ if [ -z "$line" ]; then
   echo "ApplyIl2CppNames did not report: the script did not compile or did not run" >&2
   exit 1
 fi
-read -r renamed created shared failed <<< "$(echo "$line" | grep -oE '[0-9]+' | tr '\n' ' ')"
+read -r renamed created shared failed <<< "$(echo "${line#ApplyIl2CppNames: }" | grep -oE '[0-9]+' | tr '\n' ' ')"
 functions=$((renamed + created))
 named=$((functions + shared))
 echo "$functions functions named; $named of $rows methods placed ($failed could not be named)"

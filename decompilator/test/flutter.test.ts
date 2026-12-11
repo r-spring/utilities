@@ -24,7 +24,7 @@ function libapp(objects: string, opts: { loaderOnly?: boolean; noSymbols?: boole
     { name: '_kDartVmSnapshotData', offset: 0, size: vm.length },
     { name: '_kDartIsolateSnapshotData', offset: vm.length, size: isolate.length },
   ];
-  return elfWithSymbols(Buffer.concat([Buffer.from(vm), isolate]), opts.noSymbols ? [] : symbols, { loaderOnly: opts.loaderOnly });
+  return elfWithSymbols(Buffer.concat([Buffer.from(vm), isolate]), opts.noSymbols ? [] : symbols, { loaderOnly: opts.loaderOnly ?? false });
 }
 
 describe('Flutter app code', () => {

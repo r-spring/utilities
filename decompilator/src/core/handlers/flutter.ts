@@ -7,6 +7,7 @@ import { elfSymbolFileRange, findElfSymbols, readElfImage } from '../mobile/elfS
 import {
   DART_SNAPSHOT_SYMBOLS,
   dartPackages,
+  dartSnapshotLayout,
   dartVersionFromEngine,
   findDartSnapshots,
   flutterEngineCommit,
@@ -51,15 +52,19 @@ export class FlutterHandler implements Handler {
     ctx.progress.report({ message: 'reading the Dart snapshot…' });
     const bytes = await fs.readFile(ctx.input.path);
     const regions = await snapshotRegions(ctx.input.path, bytes);
+    const layout = dartSnapshotLayout(
+      regions.map((r) => r.name),
+      regions.length > 0 ? 0 : findDartSnapshots(bytes, 2).length,
+    );
     const headers = new Map<string, DartSnapshotHeader>();
     for (const r of regions) {
-      const h = readDartSnapshotHeader(bytes, r.offset);
+      const h = readDartSnapshotHeader(bytes, r.offset, layout);
       if (h) headers.set(r.name, h);
     }
     if (headers.size === 0) {
-      for (const s of findDartSnapshots(bytes, 2)) headers.set(headers.size === 0 ? 'snapshot' : `snapshot ${headers.size + 1}`, s.header);
+      for (const s of findDartSnapshots(bytes, 2, layout)) headers.set(headers.size === 0 ? 'snapshot' : `snapshot ${headers.size + 1}`, s.header);
     }
-    const isolate = headers.get('_kDartIsolateSnapshotData') ?? [...headers.values()][headers.size > 1 ? 1 : 0];
+    const isolate = headers.get('_kDartIsolateSnapshotData') ?? headers.get('_kDartSnapshotData') ?? [...headers.values()][headers.size > 1 ? 1 : 0];
     const vm = headers.get('_kDartVmSnapshotData');
     const warnings: string[] = [];
     if (!isolate) warnings.push('No Dart snapshot header was found: this may not be a Flutter release build, or the snapshot is packed differently.');
@@ -75,7 +80,7 @@ export class FlutterHandler implements Handler {
 
     // Strings from the isolate snapshot (the app's objects), else from the whole file.
     ctx.progress.report({ message: 'collecting strings…' });
-    const data = regions.find((r) => r.name === '_kDartIsolateSnapshotData');
+    const data = regions.find((r) => r.name === '_kDartIsolateSnapshotData' || r.name === '_kDartSnapshotData');
     const strings = data ? printableStrings(bytes, data.offset, data.offset + data.size, 4, MAX_STRINGS) : printableStrings(bytes, 0, bytes.length, 6, MAX_STRINGS);
     if (strings.length >= MAX_STRINGS) warnings.push(`Only the first ${MAX_STRINGS.toLocaleString('en-US')} strings were kept.`);
     const unique = [...new Set(strings)];
