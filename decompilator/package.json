@@ -1,8 +1,8 @@
 {
   "name": "decompilator",
   "displayName": "Decompilator",
-  "description": "Identify unknown files and decompile them inside VS Code: Java and Android with JADX, Vineflower or CFR, native programs with Ghidra, and archives such as APK, JAR, VSIX, CRX and Electron ASAR unpacked safely.",
-  "version": "0.2.0",
+  "description": "Identify unknown files and decompile them inside VS Code: Java and Android with JADX, Vineflower or CFR, .NET with ILSpy, WebAssembly with WABT, native programs with Ghidra, and archives such as APK, JAR, VSIX, CRX and Electron ASAR unpacked safely. The tools download on first use, checked against pinned hashes.",
+  "version": "0.3.0",
   "publisher": "r-spring",
   "license": "MIT",
   "engines": {
@@ -20,6 +20,11 @@
     "vineflower",
     "cfr",
     "ghidra",
+    "ilspy",
+    ".net",
+    "c#",
+    "webassembly",
+    "wasm",
     "apk",
     "jar",
     "class",
@@ -87,6 +92,17 @@
       {
         "command": "decompilator.forgetAllowedTools",
         "title": "Forget Always-Allowed Tools",
+        "category": "Decompilator"
+      },
+      {
+        "command": "decompilator.manageTools",
+        "title": "Manage Tools",
+        "category": "Decompilator",
+        "icon": "$(tools)"
+      },
+      {
+        "command": "decompilator.clearTools",
+        "title": "Clear Downloaded Tools",
         "category": "Decompilator"
       },
       {
@@ -175,6 +191,11 @@
         {
           "command": "decompilator.forgetAllowedTools",
           "group": "1_manage@2",
+          "when": "view == decompilator.results"
+        },
+        {
+          "command": "decompilator.manageTools",
+          "group": "1_manage@3",
           "when": "view == decompilator.results"
         },
         {
@@ -267,22 +288,65 @@
       "type": "object",
       "title": "Decompilator",
       "properties": {
+        "decompilator.toolchain.autoDownload": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "markdownDescription": "Download a missing tool without asking first. The download is always checked against the size and SHA-256 pinned in Decompilator, whatever this is set to. **Decompilator: Manage Tools** lists, updates and removes downloaded tools."
+        },
         "decompilator.java.path": {
           "type": "string",
           "default": "",
           "scope": "machine",
-          "markdownDescription": "Java used by JADX, Vineflower and CFR: the `java` program or a JDK/JRE folder. Leave empty to use `JAVA_HOME`, then `PATH`."
+          "markdownDescription": "Java used by JADX, Vineflower, CFR and Ghidra: the `java` program or a JDK/JRE folder. Leave empty to use `JAVA_HOME`, then `PATH`, then a Temurin Java that Decompilator downloads. When set, it is always used, and a message says so if it is too old."
+        },
+        "decompilator.jadx.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "JADX to use instead of the pinned download: an unzipped JADX release folder or its `jadx-<version>-all.jar`. Leave empty to use `jadx` on `PATH`, then the download."
+        },
+        "decompilator.vineflower.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Vineflower JAR to use instead of the pinned download."
+        },
+        "decompilator.cfr.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "CFR JAR to use instead of the pinned download."
+        },
+        "decompilator.ilspycmd.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "ilspycmd to use instead of the pinned download: the program, its `ilspycmd.dll`, or their folder. Leave empty to use `ilspycmd` on `PATH`, then the download."
+        },
+        "decompilator.dotnet.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "The `dotnet` program (or its folder) that runs ilspycmd where it is not a native program (macOS, Linux on ARM). Needs .NET 10 or newer. Leave empty to use `DOTNET_ROOT`, then `PATH`, then a .NET runtime that Decompilator downloads."
+        },
+        "decompilator.wabt.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "WABT to use instead of the pinned download: `wasm-decompile` or the folder holding it (with `wasm2wat`). Leave empty to use `PATH`, then the download."
         },
         "decompilator.ghidra.path": {
           "type": "string",
           "default": "",
           "scope": "machine",
-          "markdownDescription": "Ghidra install folder, or its `support/analyzeHeadless` script. Leave empty to use `GHIDRA_INSTALL_DIR`, then `PATH`."
+          "markdownDescription": "Ghidra install folder (the one with `ghidraRun`). Leave empty to use `GHIDRA_INSTALL_DIR`, then `PATH`. Ghidra is not downloaded for you; Java for it is, when no suitable JDK is found."
         },
         "decompilator.security.confirmExternalProcess": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Ask before starting an external program (Java decompilers, Ghidra). The prompt names the program and the file and offers \"Always Allow\" per program. Run **Decompilator: Forget Always-Allowed Tools** to be asked again."
+          "scope": "machine",
+          "markdownDescription": "Ask before starting an external program (Java decompilers, ilspycmd, WABT, Ghidra). The prompt names the program and the file and offers \"Always Allow\" per program. Run **Decompilator: Forget Always-Allowed Tools** to be asked again. Only user settings can turn this off, never a workspace."
         },
         "decompilator.cache.maxSizeMB": {
           "type": "number",
@@ -306,6 +370,8 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p test",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:integration": "vitest run --config vitest.integration.config.mjs",
+    "test:exthost": "node test/exthost/build.mjs && vscode-test",
     "lint": "eslint src test --max-warnings=0",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "package": "vsce package --no-dependencies"
@@ -314,6 +380,8 @@
     "@eslint/js": "^9.39.4",
     "@types/node": "^22.10.0",
     "@types/vscode": "^1.120.0",
+    "@vscode/test-cli": "^0.0.16",
+    "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^3.9.0",
     "esbuild": "^0.28.0",
     "eslint": "^9.0.0",

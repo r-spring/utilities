@@ -14,7 +14,6 @@
 //   #DECOMPILE-STATUS,ok,<total>,<failed>,<main file relative to the output folder>
 //
 // @category Decompilator
-// @runtime Java
 
 import java.io.IOException;
 import java.io.Writer;

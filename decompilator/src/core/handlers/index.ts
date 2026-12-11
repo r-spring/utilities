@@ -5,6 +5,8 @@ import { AsarExtractHandler } from './asar.js';
 import { WebcrackHandler, type WebcrackLoader } from './webcrack.js';
 import { CfrHandler, JadxHandler, VineflowerHandler } from './java.js';
 import { GhidraHandler } from './ghidra.js';
+import { DotnetIlspyHandler } from './dotnet.js';
+import { WasmWabtHandler } from './wasm.js';
 
 export interface DefaultHandlerOptions {
   /** How webcrack is loaded; tests pass a stub. */
@@ -19,10 +21,13 @@ export function createDefaultHandlers(opts: DefaultHandlerOptions = {}): Handler
     new ZipExtractHandler(),
     new AsarExtractHandler(),
     opts.webcrackLoader ? new WebcrackHandler(opts.webcrackLoader) : new WebcrackHandler(),
-    // External tools the user installs.
+    // External tools: found on the machine or downloaded on first use (pinned and checked).
     new JadxHandler(),
     new VineflowerHandler(),
     new CfrHandler(),
+    new DotnetIlspyHandler(),
+    new WasmWabtHandler(),
+    // Ghidra: the user installs it; Java for it can be downloaded.
     new GhidraHandler(),
   ];
 }

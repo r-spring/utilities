@@ -1,7 +1,7 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { type Logger, UserError, nullLogger } from '../types.js';
+import { type Logger, UserError, errorMessage, nullLogger } from '../types.js';
 import { extractZip } from '../archive/zipExtract.js';
 import { extractTar } from '../archive/tarExtract.js';
 import { folderStats } from '../cache.js';
@@ -281,9 +281,20 @@ export class ToolchainManager {
     );
   }
 
-  /** Delete every downloaded version of a tool. */
-  async remove(id: string): Promise<void> {
-    await fs.rm(this.toolDir(id), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  /** Delete every downloaded version of a tool (waits for an install in progress to finish). */
+  async remove(id: string, signal?: AbortSignal): Promise<void> {
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) throw new UserError(`"${id}" is not a tool id.`);
+    await withLock(
+      path.join(this.root, '.locks', `${id}.lock`),
+      async () => {
+        try {
+          await fs.rm(this.toolDir(id), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+        } catch (err) {
+          throw new UserError(`${this.manifest[id]?.name ?? id} could not be removed; it may be in use. Close the programs using it and try again. (${errorMessage(err)})`);
+        }
+      },
+      { signal },
+    );
   }
 
   /** Bytes used by a tool's downloads. */
@@ -302,8 +313,8 @@ export class ToolchainManager {
     }
     const failures: string[] = [];
     for (const name of names) {
-      if (name === '.locks') continue;
-      await fs.rm(path.join(this.root, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => failures.push(name));
+      if (name.startsWith('.')) continue;
+      await this.remove(name).catch(() => failures.push(this.manifest[name]?.name ?? name));
     }
     if (failures.length > 0) {
       throw new UserError(`Some tools could not be removed because they are in use: ${failures.join(', ')}. Close the programs using them and try again.`);

@@ -60,6 +60,11 @@ export function inspectJava(javaExe: string, platform: NodeJS.Platform = process
   return hit;
 }
 
+/** Forget what was learned about Java programs (after the user installs or removes one). */
+export function forgetJavaInfo(): void {
+  cache.clear();
+}
+
 async function inspectUncached(javaExe: string, platform: NodeJS.Platform): Promise<JavaInfo | undefined> {
   let real: string;
   try {

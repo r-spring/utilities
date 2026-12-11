@@ -4,6 +4,7 @@ import { HandlerRegistry } from '../core/registry.js';
 import { Dispatcher, type CandidateInfo, type DecompileOptions, type DecompileOutcome } from '../core/dispatcher.js';
 import { ResultCache } from '../core/cache.js';
 import { Toolbox } from '../core/toolchain/toolbox.js';
+import { ToolchainManager } from '../core/toolchain/manager.js';
 import { createDefaultHandlers } from '../core/handlers/index.js';
 import { renderFailureReport, renderIdentifyReport, renderRunReport } from '../core/report.js';
 import { errorMessage, type HandlerEnvironment, type ProgressUpdate } from '../core/types.js';
@@ -12,7 +13,8 @@ import { readConfig } from './config.js';
 import { CacheFileSystemProvider, SCHEME, outputUri } from './fsProvider.js';
 import { REPORT_SCHEME, ReportProvider } from './reports.js';
 import { ResultNode, ResultsTreeProvider, VIEW_ID } from './resultsView.js';
-import { createConfirm, forgetAllowedTools } from './confirm.js';
+import { createConfirm, createDownloadConfirm, forgetAllowedTools } from './confirm.js';
+import { clearTools, manageTools } from './tools.js';
 
 export function activate(context: vscode.ExtensionContext): void {
   const logger = vscode.window.createOutputChannel('Decompilator', { log: true });
@@ -22,9 +24,14 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const storage = context.globalStorageUri.fsPath;
   const cache = new ResultCache(path.join(storage, 'cache'), { maxBytes: () => readConfig().cacheMaxBytes, logger });
-  const toolbox = new Toolbox(path.join(storage, 'toolchain'), () => {
-    const c = readConfig();
-    return { javaPath: c.javaPath, ghidraPath: c.ghidraPath };
+  // DECOMPILATOR_TOOLCHAIN_DIR lets tests and shared machines keep downloads elsewhere.
+  const toolchainDir = process.env['DECOMPILATOR_TOOLCHAIN_DIR']?.trim() || path.join(storage, 'toolchain');
+  const manager = new ToolchainManager(toolchainDir, { logger });
+  const toolbox = new Toolbox({
+    manager,
+    settings: () => readConfig().tools,
+    confirmDownload: createDownloadConfirm(toolchainDir),
+    logger,
   });
   const env: HandlerEnvironment = {
     logger,
@@ -104,12 +111,14 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     if (outcome.status === 'failed') {
       const first = outcome.message.split('\n')[0] ?? outcome.message;
-      const choice = await vscode.window.showErrorMessage(first, 'Show Details', 'Show Log');
-      if (choice === 'Show Details') {
-        await reports.show(`${name} (failed)`, renderFailureReport(name, outcome.message, outcome.attempts, outcome.report));
-      } else if (choice === 'Show Log') {
-        logger.show(true);
-      }
+      // Not awaited: the command finishes while the message waits for the user.
+      void vscode.window.showErrorMessage(first, 'Show Details', 'Show Log').then((choice) => {
+        if (choice === 'Show Details') {
+          void reports.show(`${name} (failed)`, renderFailureReport(name, outcome.message, outcome.attempts, outcome.report));
+        } else if (choice === 'Show Log') {
+          logger.show(true);
+        }
+      });
       return;
     }
     const { entry, fromCache } = outcome;
@@ -249,6 +258,10 @@ export function activate(context: vscode.ExtensionContext): void {
     );
   });
 
+  register('decompilator.manageTools', () => manageTools(toolbox, manager, logger));
+
+  register('decompilator.clearTools', () => clearTools(manager));
+
   register('decompilator.results.refresh', () => tree.refresh());
 
   const asResult = (node: unknown): ResultNode | undefined => (node instanceof ResultNode ? node : undefined);
@@ -320,6 +333,7 @@ export function activate(context: vscode.ExtensionContext): void {
   );
   const startup = setTimeout(() => {
     void cache.evict().catch((err: unknown) => logger.warn(`cache cleanup failed: ${errorMessage(err)}`));
+    void manager.cleanStaging().catch((err: unknown) => logger.warn(`toolchain cleanup failed: ${errorMessage(err)}`));
   }, 10_000);
   context.subscriptions.push({ dispose: () => clearTimeout(startup) });
 }

@@ -34,6 +34,13 @@ const DETAIL_NAMES: Record<string, string> = {
   entries: 'Entries',
   offset: 'Starts at offset',
   appendedTo: 'Appended to',
+  readyToRun: 'ReadyToRun (precompiled native code)',
+  appName: 'Application',
+  files: 'Files in the bundle',
+  assemblies: '.NET assemblies in the bundle',
+  selfContained: 'Includes the .NET runtime',
+  compressed: 'Compressed entries',
+  bundleVersion: 'Bundle format version',
 };
 
 function formatDetails(m: FormatMatch): string[] {
@@ -81,9 +88,14 @@ export function renderIdentifyReport(result: IdentifyResult): string {
     out.push('Tried in this order by **Decompile**:', '');
     out.push('| Handler | For | Status |', '|---|---|---|');
     for (const c of result.candidates) {
-      const status = c.availability.available
-        ? `Ready${c.availability.tool ? `: ${c.availability.tool.name}${c.availability.tool.version ? ` ${c.availability.tool.version}` : ''}` : ''}`
-        : `Not available: ${c.availability.reason}`;
+      const a = c.availability;
+      const status = a.available
+        ? `Ready${a.tool ? `: ${a.tool.name}${a.tool.version ? ` ${a.tool.version}` : ''}` : ''}${
+            a.downloads && a.downloads.length > 0
+              ? ` (downloads ${a.downloads.map((d) => `${d.name} ${d.version}, ${formatBytes(d.size)} from ${d.host}`).join('; ')} on first use)`
+              : ''
+          }`
+        : `Not available: ${a.reason}`;
       out.push(`| ${cell(c.handler.displayName)} | ${cell(c.format.label)} | ${cell(status)} |`);
     }
     out.push('');
