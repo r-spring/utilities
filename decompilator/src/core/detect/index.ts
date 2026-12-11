@@ -23,6 +23,7 @@ import { readZipDirectory, type ZipDirectory } from '../archive/zipReader.js';
 import { classifyZip } from './zipFamily.js';
 import { pythonVersionFromMagic } from './pyc.js';
 import { JS_EXTENSIONS, classifyJavaScript } from './javascript.js';
+import { readDotnetHost } from './dotnetBundle.js';
 
 export { ZIP_FAMILY } from './zipFamily.js';
 export { JS_FORMATS } from './javascript.js';
@@ -167,12 +168,22 @@ async function probePe(ctx: Ctx): Promise<void> {
 
   if (pe.clr) {
     const platform = dotnetPlatform(pe);
-    out.add('dotnet-assembly', `.NET assembly (${platform}, ${pe.isDll ? 'DLL' : 'EXE'})`, 0.98, 'PE has a CLR runtime header (data directory 14)', {
+    const r2r = pe.clr.readyToRun ? ', ReadyToRun' : '';
+    out.add('dotnet-assembly', `.NET assembly (${platform}, ${pe.isDll ? 'DLL' : 'EXE'}${r2r})`, 0.98, 'PE has a CLR runtime header (data directory 14)', {
       platform,
       clrHeader: pe.clr.headerVersion,
       runtime: pe.clr.runtimeVersion ?? 'unknown',
       ilOnly: pe.clr.ilOnly,
+      readyToRun: pe.clr.readyToRun,
     });
+    if (pe.clr.readyToRun) {
+      out.note('ReadyToRun: the assembly also carries precompiled native code. The IL is still complete, so the C# comes back in full; the native code is ignored.');
+    }
+    if (!pe.clr.ilOnly) {
+      out.warn('Mixed-mode assembly (C++/CLI): the managed part decompiles to C#, the native C++ part does not. Use "Decompile With…" and Ghidra for the native code.');
+    }
+  } else if (pe.overlaySize > 0 || src.size < 2 * 1024 * 1024) {
+    await probeDotnetHost(ctx, pe.overlaySize > 0 ? pe.imageEnd : src.size);
   }
 
   if (pe.packer === 'UPX') {
@@ -271,6 +282,9 @@ async function probeElf({ head, src, out }: Ctx): Promise<void> {
     details,
   );
   if (elf.packer === 'UPX') out.warn('Packed with UPX: unpack it with "upx -d" before decompiling.');
+  if (elf.dataEnd < src.size || src.size < 2 * 1024 * 1024) {
+    await probeDotnetHost({ src, out }, elf.dataEnd < src.size ? elf.dataEnd : src.size);
+  }
   const pydata = elf.sections.find((s) => s.name === 'pydata');
   if (pydata && pydata.size > 24) {
     const end = pydata.offset + pydata.size;
@@ -295,6 +309,39 @@ async function probeMachO({ head, src, out }: Ctx): Promise<void> {
   );
   if (m.encrypted) {
     out.warn('The code is encrypted (App Store FairPlay). It must be decrypted on a device before it can be decompiled.');
+  }
+  // A .NET host keeps its marker in its data segment, well inside the first 16 MB.
+  await probeDotnetHost({ src, out }, 16 * 1024 * 1024);
+}
+
+/** .NET app hosts: a single-file bundle is a format of its own; a plain launcher gets a note. */
+async function probeDotnetHost({ src, out }: Pick<Ctx, 'src' | 'out'>, limit: number): Promise<void> {
+  const host = await readDotnetHost(src, Math.min(limit, 64 * 1024 * 1024));
+  if (!host) return;
+  if (!host.bundle) {
+    out.note('This is a .NET application host (a launcher). The program itself is the .dll with the same name next to it; decompile that file.');
+    return;
+  }
+  const entries = host.entries ?? [];
+  const assemblies = entries.filter((e) => e.type === 'assembly').length;
+  const traits = [host.selfContained ? 'self-contained' : 'needs the .NET runtime', host.compressed ? 'compressed' : ''].filter(Boolean);
+  out.add(
+    'dotnet-bundle',
+    `.NET single-file app${host.appName ? ` "${host.appName}"` : ''} (${assemblies} assemblies, ${traits.join(', ')})`,
+    0.99,
+    `.NET bundle marker and manifest (bundle format ${host.version ?? '?'})`,
+    {
+      ...(host.appName ? { appName: host.appName } : {}),
+      files: entries.length,
+      assemblies,
+      selfContained: host.selfContained === true,
+      compressed: host.compressed === true,
+      bundleVersion: host.version ?? 'unknown',
+    },
+  );
+  const native = entries.filter((e) => e.type === 'native').length;
+  if (native > 0) {
+    out.note(`The bundle holds ${native} native librar${native === 1 ? 'y' : 'ies'}; they are extracted but not decompiled to C#.`);
   }
 }
 

@@ -1,7 +1,30 @@
 import * as fs from 'node:fs/promises';
 import { constants as fsConstants, type Dirent } from 'node:fs';
 import * as path from 'node:path';
-import type { HandlerContext } from '../types.js';
+import type { Availability, HandlerContext, ToolInfo } from '../types.js';
+import { Toolbox, type Lookup, type ResolvedTool } from '../toolchain/toolbox.js';
+
+/** A handler's availability from the lookups of everything it needs. */
+export function availabilityOf(lookups: readonly Lookup[], tool: ToolInfo | undefined): Availability {
+  for (const l of lookups) if (!l.found && !l.download) return { available: false, reason: l.reason };
+  const downloads = Toolbox.pendingDownloads(lookups);
+  return downloads.length > 0 ? { available: true, tool, downloads } : { available: true, tool };
+}
+
+export function toolInfo(t: ResolvedTool | undefined, fallbackName: string): ToolInfo {
+  return t ? { name: t.name, version: t.version, path: t.path } : { name: fallbackName };
+}
+
+/** Calls `onLine` for each complete line of a process's output. */
+export function lineSplitter(onLine: (line: string) => void): (text: string) => void {
+  let buffered = '';
+  return (text: string) => {
+    buffered += text;
+    const lines = buffered.split(/\r?\n/);
+    buffered = lines.pop() ?? '';
+    for (const line of lines) onLine(line);
+  };
+}
 
 /**
  * Copy the input into the run's temp folder under a plain ASCII name

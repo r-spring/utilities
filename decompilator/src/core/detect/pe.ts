@@ -18,6 +18,8 @@ export interface ClrInfo {
   prefers32Bit: boolean;
   /** Metadata version string, e.g. "v4.0.30319". */
   runtimeVersion?: string | undefined;
+  /** Precompiled native code (ReadyToRun) next to the IL. */
+  readyToRun: boolean;
 }
 
 export interface PeInfo {
@@ -173,7 +175,12 @@ export async function parsePe(src: ByteSource, head: Uint8Array): Promise<PeInfo
           ilOnly: (flags & 0x1) !== 0,
           requires32Bit: (flags & 0x2) !== 0,
           prefers32Bit: (flags & 0x20000) !== 0,
+          readyToRun: false,
         };
+        // ManagedNativeHeader (CLR header +0x40) points at a READYTORUN_HEADER starting with "RTR".
+        const nativeRva = u32le(c, 0x40);
+        const nativeOff = nativeRva !== 0 && u32le(c, 0x44) >= 4 ? rvaToOffset(nativeRva) : undefined;
+        if (nativeOff !== undefined) clr.readyToRun = matchAt(await src.read(nativeOff, 4), 0, [0x52, 0x54, 0x52, 0x00]);
         const mdOff = rvaToOffset(u32le(c, 8));
         if (mdOff !== undefined) {
           const md = await src.read(mdOff, 16 + 256);
