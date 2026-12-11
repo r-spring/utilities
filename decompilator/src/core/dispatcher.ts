@@ -1,0 +1,355 @@
+import * as fs from 'node:fs/promises';
+import type { Stats } from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import type {
+  Attempt,
+  Availability,
+  DetectionReport,
+  ExternalTool,
+  FormatMatch,
+  Handler,
+  HandlerEnvironment,
+  HandlerOutcome,
+  ProgressReporter,
+} from './types.js';
+import { UserError, errorMessage, nullProgress } from './types.js';
+import { detectFile } from './detect/index.js';
+import type { HandlerRegistry } from './registry.js';
+import { folderStats, type CacheEntry, type ResultCache, type ResultRecord } from './cache.js';
+
+export interface ConfirmRequest {
+  tool: ExternalTool;
+  handler: Handler;
+  filePath: string;
+}
+
+export interface DispatcherDeps {
+  registry: HandlerRegistry;
+  env: HandlerEnvironment;
+  cache: ResultCache;
+  /** Asked before a handler starts an external program. Resolve false to skip it. */
+  confirmExternal?: ((req: ConfirmRequest) => Promise<boolean>) | undefined;
+  /** Parent folder for per-run scratch folders. Defaults to the OS temp folder. */
+  tempRoot?: string | undefined;
+  extensionVersion?: string | undefined;
+}
+
+export interface CandidateInfo {
+  handler: Handler;
+  format: FormatMatch;
+  availability: Availability;
+}
+
+export interface IdentifyResult {
+  report: DetectionReport;
+  /** Handlers for the detected formats, in the order they would be tried. */
+  candidates: CandidateInfo[];
+  /** Detected formats no handler takes yet. */
+  unhandled: FormatMatch[];
+  /** Every other handler (can be forced with "Decompile with…"). */
+  others: CandidateInfo[];
+}
+
+export interface DecompileOptions {
+  /** Run this handler only, even if detection did not pick it. */
+  handlerId?: string | undefined;
+  /** Run again even when a cached result exists. */
+  ignoreCache?: boolean | undefined;
+  signal?: AbortSignal | undefined;
+  progress?: ProgressReporter | undefined;
+}
+
+export type DecompileOutcome =
+  | {
+      status: 'ok';
+      entry: CacheEntry;
+      fromCache: boolean;
+      attempts: Attempt[];
+      report: DetectionReport;
+    }
+  | { status: 'failed'; message: string; attempts: Attempt[]; report?: DetectionReport | undefined }
+  | { status: 'cancelled'; attempts: Attempt[] };
+
+interface Candidate {
+  handler: Handler;
+  format: FormatMatch;
+}
+
+export class Dispatcher {
+  constructor(private readonly deps: DispatcherDeps) {}
+
+  /** Detection plus which handlers would run, and whether each can. */
+  async identify(filePath: string): Promise<IdentifyResult> {
+    await this.requireFile(filePath);
+    const report = await detectFile(filePath);
+    const candidates = await this.withAvailability(this.candidates(report));
+    const used = new Set(candidates.map((c) => c.handler.id));
+    const unhandled = report.matches.filter((m) => !this.deps.registry.hasHandlerFor(m.id));
+    const others = await this.withAvailability(
+      this.deps.registry
+        .all()
+        .filter((h) => !used.has(h.id))
+        .map((h) => ({ handler: h, format: forcedFormat(h) })),
+    );
+    return { report, candidates, unhandled, others };
+  }
+
+  async decompile(filePath: string, opts: DecompileOptions = {}): Promise<DecompileOutcome> {
+    const { registry, env, cache } = this.deps;
+    const logger = env.logger;
+    const progress = opts.progress ?? nullProgress;
+    const signal = opts.signal ?? new AbortController().signal;
+    const attempts: Attempt[] = [];
+    const startedAt = new Date();
+    const name = path.basename(filePath);
+
+    let stat: Stats;
+    try {
+      stat = await this.requireFile(filePath);
+    } catch (err) {
+      return { status: 'failed', message: errorMessage(err), attempts };
+    }
+
+    progress.report({ message: 'reading the file…' });
+    const tHash = Date.now();
+    let sha256: string;
+    try {
+      sha256 = (await cache.hashFile(filePath, stat, signal)).sha256;
+    } catch (err) {
+      if (signal.aborted) return { status: 'cancelled', attempts };
+      return { status: 'failed', message: `Could not read "${name}": ${errorMessage(err)}`, attempts };
+    }
+    const hashMs = Date.now() - tHash;
+
+    progress.report({ message: 'identifying the format…' });
+    const tDetect = Date.now();
+    let report: DetectionReport;
+    try {
+      report = await detectFile(filePath);
+    } catch (err) {
+      return { status: 'failed', message: `Could not read "${name}": ${errorMessage(err)}`, attempts };
+    }
+    const detectMs = Date.now() - tDetect;
+    logger.info(`${name}: ${report.matches.map((m) => `${m.id} (${Math.round(m.confidence * 100)}%)`).join(', ') || 'no format detected'}`);
+
+    let candidates: Candidate[];
+    if (opts.handlerId) {
+      const handler = registry.get(opts.handlerId);
+      if (!handler) return { status: 'failed', message: `There is no handler "${opts.handlerId}".`, attempts, report };
+      candidates = [{ handler, format: report.matches.find((m) => handler.formats.includes(m.id)) ?? forcedFormat(handler) }];
+    } else {
+      candidates = this.candidates(report);
+    }
+    if (candidates.length === 0) {
+      return { status: 'failed', message: noHandlerMessage(report), attempts, report };
+    }
+
+    if (!opts.ignoreCache) {
+      for (const c of candidates) {
+        const hit = await cache.get(sha256, c.handler.id);
+        if (hit) {
+          await cache.touch(hit);
+          logger.info(`${name}: using the cached result of ${c.handler.id}`);
+          attempts.push({ handlerId: c.handler.id, handlerName: c.handler.displayName, formatId: hit.record.format.id, outcome: 'cached' });
+          return { status: 'ok', entry: hit, fromCache: true, attempts, report };
+        }
+      }
+    }
+
+    let declinedExternal = false;
+    const tempRoot = this.deps.tempRoot ?? os.tmpdir();
+    for (const c of candidates) {
+      if (signal.aborted) return { status: 'cancelled', attempts };
+      const h = c.handler;
+      const base = { handlerId: h.id, handlerName: h.displayName, formatId: c.format.id };
+
+      let availability: Availability;
+      try {
+        availability = await h.available(env);
+      } catch (err) {
+        availability = { available: false, reason: errorMessage(err) };
+      }
+      if (!availability.available) {
+        logger.info(`${h.id}: not available: ${availability.reason}`);
+        attempts.push({ ...base, outcome: 'unavailable', reason: availability.reason });
+        continue;
+      }
+      if (h.externalTool && this.deps.confirmExternal) {
+        if (declinedExternal) {
+          attempts.push({ ...base, outcome: 'skipped', reason: 'You chose not to run external programs for this file.' });
+          continue;
+        }
+        if (!(await this.deps.confirmExternal({ tool: h.externalTool, handler: h, filePath }))) {
+          declinedExternal = true;
+          attempts.push({ ...base, outcome: 'declined', reason: `You chose not to run ${h.externalTool.name}.` });
+          continue;
+        }
+      }
+
+      logger.info(`${name}: running ${h.id} for format ${c.format.id}`);
+      progress.report({ message: `${h.displayName}…` });
+      const pending = await cache.begin(sha256, h.id);
+      const tempDir = await fs.mkdtemp(path.join(tempRoot, 'decompilator-'));
+      const tRun = Date.now();
+      let outcome: HandlerOutcome;
+      try {
+        outcome = await h.run({
+          input: { path: filePath, name, size: stat.size, sha256 },
+          format: c.format,
+          report,
+          outDir: pending.outputDir,
+          tempDir,
+          signal,
+          progress,
+          env,
+        });
+      } catch (err) {
+        if (!(err instanceof UserError)) logger.error(`${h.id} threw: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
+        outcome = { ok: false, message: errorMessage(err) };
+      } finally {
+        await fs.rm(tempDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch(() => undefined);
+      }
+      const runMs = Date.now() - tRun;
+
+      if (signal.aborted) {
+        await pending.discard();
+        attempts.push({ ...base, outcome: 'failed', reason: 'Cancelled.', durationMs: runMs });
+        return { status: 'cancelled', attempts };
+      }
+      if (!outcome.ok) {
+        await pending.discard();
+        logger.warn(`${h.id} failed: ${outcome.message}`);
+        attempts.push({ ...base, outcome: 'failed', reason: outcome.message, durationMs: runMs });
+        continue;
+      }
+
+      const warnings = [...this.skippedFormatWarnings(report, c.format), ...report.warnings, ...(outcome.warnings ?? [])];
+      let primary = outcome.primary?.replace(/\\/g, '/');
+      if (primary && !(await fileExists(path.join(pending.outputDir, ...primary.split('/'))))) {
+        warnings.push(`The handler named "${primary}" as the main file, but it was not written.`);
+        primary = undefined;
+      }
+      attempts.push({ ...base, outcome: 'ok', durationMs: runMs });
+      const stats = await folderStats(pending.outputDir);
+      const record: ResultRecord = {
+        schema: 1,
+        source: { path: filePath, name, size: stat.size, sha256, mtimeMs: stat.mtimeMs },
+        format: c.format,
+        handler: { id: h.id, displayName: h.displayName },
+        tool: outcome.tool ?? (availability.tool ? availability.tool : null),
+        primary: primary ?? null,
+        language: primary ? (outcome.language ?? null) : null,
+        warnings,
+        attempts,
+        timings: { startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(), hashMs, detectMs, runMs },
+        stats,
+        extensionVersion: this.deps.extensionVersion ?? 'dev',
+      };
+      let entry: CacheEntry;
+      try {
+        entry = await pending.commit(record);
+      } catch (err) {
+        await pending.discard();
+        return { status: 'failed', message: `The result could not be saved: ${errorMessage(err)}`, attempts, report };
+      }
+      void cache.evict({ sha256, handlerId: h.id }).catch((err: unknown) => logger.warn(`cache eviction failed: ${errorMessage(err)}`));
+      return { status: 'ok', entry, fromCache: false, attempts, report };
+    }
+
+    return { status: 'failed', message: failureMessage(name, report, attempts), attempts, report };
+  }
+
+  /** Handlers for each detected format in rank order, each handler once, with the best format it takes. */
+  candidates(report: DetectionReport): Candidate[] {
+    const seen = new Set<string>();
+    const out: Candidate[] = [];
+    for (const m of report.matches) {
+      for (const h of this.deps.registry.candidatesFor(m.id)) {
+        if (seen.has(h.id)) continue;
+        seen.add(h.id);
+        out.push({ handler: h, format: m });
+      }
+    }
+    return out;
+  }
+
+  private async withAvailability(list: Candidate[]): Promise<CandidateInfo[]> {
+    return Promise.all(
+      list.map(async (c) => {
+        let availability: Availability;
+        try {
+          availability = await c.handler.available(this.deps.env);
+        } catch (err) {
+          availability = { available: false, reason: errorMessage(err) };
+        }
+        return { ...c, availability };
+      }),
+    );
+  }
+
+  /** Formats ranked above the one we used that no handler can open yet. */
+  private skippedFormatWarnings(report: DetectionReport, used: FormatMatch): string[] {
+    const out: string[] = [];
+    for (const m of report.matches) {
+      if (m.id === used.id) break;
+      if (!this.deps.registry.hasHandlerFor(m.id)) {
+        out.push(`This file is also a ${m.label}, which Decompilator cannot open yet; this result shows it as ${used.label}.`);
+      }
+    }
+    return out;
+  }
+
+  private async requireFile(filePath: string): Promise<Stats> {
+    let stat: Stats;
+    try {
+      stat = await fs.stat(filePath);
+    } catch (err) {
+      throw new UserError(`Cannot open "${filePath}": ${errorMessage(err)}`);
+    }
+    if (stat.isDirectory()) {
+      throw new UserError(`"${path.basename(filePath)}" is a folder. Decompilator works on single files; pick a file inside it.`);
+    }
+    if (!stat.isFile()) throw new UserError(`"${path.basename(filePath)}" is not a regular file.`);
+    return stat;
+  }
+}
+
+/** The format given to a handler the user forced when detection found nothing it takes. */
+export function forcedFormat(handler: Handler): FormatMatch {
+  return {
+    id: handler.formats[0] ?? 'unknown',
+    label: 'not detected (handler chosen by you)',
+    confidence: 0,
+    details: { forced: true },
+    evidence: 'You picked this handler; detection did not find a format it takes.',
+  };
+}
+
+function noHandlerMessage(report: DetectionReport): string {
+  if (report.matches.length === 0) {
+    return report.size === 0
+      ? `"${report.name}" is empty.`
+      : `Decompilator does not recognise the format of "${report.name}". Use "Identify File Format" for details, or "Decompile With…" to try a handler anyway.`;
+  }
+  const labels = report.matches.map((m) => m.label);
+  return `Decompilator cannot open ${labels.join(' / ')} yet.${report.warnings.length ? ` ${report.warnings.join(' ')}` : ''}`;
+}
+
+export function failureMessage(name: string, report: DetectionReport, attempts: Attempt[]): string {
+  const what = report.matches[0]?.label ?? 'unknown format';
+  const lines = attempts.map((a) => `• ${a.handlerName}: ${(a.reason ?? a.outcome).split('\n')[0]}`);
+  const allUnavailable = attempts.length > 0 && attempts.every((a) => a.outcome === 'unavailable');
+  const head = allUnavailable
+    ? `No tool that can open "${name}" (${what}) is set up.`
+    : `Could not decompile "${name}" (${what}).`;
+  return [head, ...lines].join('\n');
+}
+
+async function fileExists(p: string): Promise<boolean> {
+  try {
+    return (await fs.stat(p)).isFile();
+  } catch {
+    return false;
+  }
+}

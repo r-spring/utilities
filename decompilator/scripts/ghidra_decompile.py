@@ -1,73 +1,133 @@
-#!/usr/bin/env python
 # -*- coding: utf-8 -*-
 #
-# Decompile every function in the current Ghidra program and write the C
-# output to the path given as the first script argument.
+# Decompile every function in the current Ghidra program into one C file.
 #
-# Streams progress to stderr as `#DECOMPILE-PROGRESS,<idx>,<total>,<funcname>`
-# lines. The extension parses those for the progress bar.
+# Arguments (after the script name on the analyzeHeadless command line):
+#   1. output path
+#   2. per-function timeout in seconds (optional, default 60)
 #
-# Credits to https://reverseengineering.stackexchange.com/questions/21207 for
-# the original DecompInterface walkthrough; this version is heavily reworked
-# from the script that ships with tintinweb/vscode-decompiler (also MIT).
+# Progress goes to stdout and stderr as
+#   #DECOMPILE-PROGRESS,<index>,<total>,<function name>
+# and a final
+#   #DECOMPILE-STATUS,ok,<total>,<failed>
+# The output file is UTF-8 and ends with a list of functions that failed or timed out.
 #
-# Runs in both Ghidra's Jython (10.x) and PyGhidra (11.3+) CPython.
+# Runs under both Ghidra's Jython (Python 2.7) and PyGhidra (CPython 3).
+# Reworked from the script in tintinweb/vscode-decompiler (MIT).
+
+import io
 import sys
 
 from ghidra.app.decompiler import DecompInterface
-from ghidra.util.task import ConsoleTaskMonitor
+
+try:
+    text_type = unicode  # noqa: F821  (Jython / Python 2)
+except NameError:
+    text_type = str
 
 
-class Unbuffered(object):
-    def __init__(self, stream):
-        self._stream = stream
-
-    def write(self, data):
-        self._stream.write(data)
-        self._stream.flush()
-
-    def writelines(self, lines):
-        self._stream.writelines(lines)
-        self._stream.flush()
-
-    def __getattr__(self, attr):
-        return getattr(self._stream, attr)
+def to_text(value):
+    """Java strings and Python strings both become unicode text."""
+    if value is None:
+        return u""
+    if isinstance(value, text_type):
+        return value
+    try:
+        return text_type(value)
+    except Exception:  # noqa: BLE001
+        return text_type(repr(value))
 
 
-sys.stderr = Unbuffered(sys.stderr)
+def ascii_safe(value):
+    """For progress lines on a console whose encoding is unknown."""
+    try:
+        return to_text(value).encode("ascii", "backslashreplace").decode("ascii")
+    except Exception:  # noqa: BLE001
+        return "?"
+
+
+def emit(line):
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.write(line + "\n")
+            stream.flush()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def comment_safe(value):
+    return to_text(value).replace(u"*/", u"* /")
 
 
 def main():
-    argv = getScriptArgs()  # noqa: F821 — provided by Ghidra
-    if not argv:
-        sys.stderr.write("ERROR: output path argument missing\n")
-        return 1
+    args = list(getScriptArgs())  # noqa: F821  (provided by Ghidra)
+    if not args:
+        emit("#DECOMPILE-ERROR,output path argument missing")
+        return
+    out_path = to_text(args[0])
+    timeout = 60
+    if len(args) > 1:
+        try:
+            timeout = max(1, int(to_text(args[1])))
+        except ValueError:
+            pass
 
-    out_path = str(argv[0])
-    program = currentProgram  # noqa: F821 — provided by Ghidra
+    program = currentProgram  # noqa: F821  (provided by Ghidra)
+    task_monitor = globals().get("monitor")
+    if task_monitor is None:
+        from ghidra.util.task import ConsoleTaskMonitor
+
+        task_monitor = ConsoleTaskMonitor()
+
     iface = DecompInterface()
     iface.openProgram(program)
-
     functions = list(program.getFunctionManager().getFunctions(True))
     total = len(functions)
-    monitor = ConsoleTaskMonitor()
+    failed = []
 
-    with open(out_path, "w") as f:
+    out = io.open(out_path, "w", encoding="utf-8", newline="\n")
+    try:
+        out.write(u"/* Ghidra decompilation of %s (%s), %d functions */\n\n" % (
+            comment_safe(program.getName()),
+            comment_safe(program.getLanguageID()),
+            total,
+        ))
         for idx, fn in enumerate(functions, 1):
-            sys.stderr.write(
-                "#DECOMPILE-PROGRESS,%d,%d,%s\n" % (idx, total, fn.getName()),
-            )
-            f.write("/* ---- Function: %s @ %s ---- */\n" % (fn.getName(), fn.getEntryPoint()))
+            if task_monitor.isCancelled():
+                failed.append((to_text(fn.getName()), to_text(fn.getEntryPoint()), u"cancelled"))
+                break
+            name = to_text(fn.getName())
+            entry = to_text(fn.getEntryPoint())
+            emit("#DECOMPILE-PROGRESS,%d,%d,%s" % (idx, total, ascii_safe(name)))
+            out.write(u"/* ---- Function: %s @ %s ---- */\n" % (comment_safe(name), entry))
             try:
-                result = iface.decompileFunction(fn, 0, monitor)
-                f.write(str(result.getDecompiledFunction().getC()))
+                result = iface.decompileFunction(fn, timeout, task_monitor)
+                decompiled = result.getDecompiledFunction() if result is not None else None
+                if result is not None and result.decompileCompleted() and decompiled is not None:
+                    out.write(to_text(decompiled.getC()))
+                else:
+                    reason = to_text(result.getErrorMessage()) if result is not None else u"no result"
+                    if not reason.strip():
+                        reason = u"timed out after %d s" % timeout if result is not None and result.isTimedOut() else u"failed"
+                    reason = u" ".join(reason.split())
+                    failed.append((name, entry, reason))
+                    out.write(u"/* decompile failed: %s */\n" % comment_safe(reason))
             except Exception as exc:  # noqa: BLE001
-                f.write("/* decompile error: %r */\n" % exc)
-            f.write("\n")
+                reason = u" ".join(to_text(exc).split()) or u"error"
+                failed.append((name, entry, reason))
+                out.write(u"/* decompile error: %s */\n" % comment_safe(reason))
+            out.write(u"\n")
 
-    sys.stderr.write("#DECOMPILE-STATUS,ok\n")
-    return 0
+        if failed:
+            out.write(u"\n/* Decompilator: %d of %d functions failed or timed out:\n" % (len(failed), total))
+            for name, entry, reason in failed:
+                out.write(u" *   %s @ %s: %s\n" % (comment_safe(name), entry, comment_safe(reason)))
+            out.write(u" */\n")
+    finally:
+        out.close()
+        iface.dispose()
+
+    emit("#DECOMPILE-STATUS,ok,%d,%d" % (total, len(failed)))
 
 
-if __name__ == "__main__":
-    sys.exit(main() or 0)
+main()

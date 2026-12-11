@@ -13,8 +13,10 @@ import type { ToolManifest } from './types.js';
  *
  * Entries marked with `sha256: ''` are KNOWN-OUTSTANDING — they require either
  * a self-hosted mirror build (pycdc, unluac) or a manual `curl … && sha256sum`
- * pass (nuitka-extractor, ByteCodeLLM). The toolchain manager refuses to install
- * any entry with an empty sha256 when `toolchain.verifyChecksums` is true.
+ * pass (nuitka-extractor, ByteCodeLLM). The toolchain manager always refuses to
+ * install an entry with an empty sha256; checksum checking cannot be turned off.
+ *
+ * Not wired to any handler in 0.2.0: the downloader arrives in the next milestone.
  */
 export const MANIFEST: ToolManifest = {
   // ─────────────────────────── Tier-1 (JVM tools) ───────────────────────────
