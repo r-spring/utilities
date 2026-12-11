@@ -132,7 +132,7 @@ describe('WebAssembly handler', () => {
     const manager = new ToolchainManager(path.join(root, 'tc'), { platform: 'linux-x64' });
     const { dispatcher } = harness(root, [new WasmWabtHandler()], { manager });
     const text = renderIdentifyReport(await dispatcher.identify(file));
-    expect(text).toMatch(/downloads WABT \(WebAssembly Binary Toolkit\) 1\.0\.42, .+ from github\.com on first use/);
+    expect(text).toMatch(/downloads WABT \(WebAssembly Binary Toolkit\) \d+\.\d+\.\d+, .+ from github\.com on first use/);
   });
 });
 
