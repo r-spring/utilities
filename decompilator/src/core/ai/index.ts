@@ -11,4 +11,5 @@ export { renderOutput, type ToolOutput, type UntrustedPart } from './output.js';
 export { resultId } from './results.js';
 export type { JsonSchema } from './schema.js';
 export { AiService, type AiCall, type AiContext, type AiToolDefinition } from './service.js';
+export { sessionProvider, type ApiSession, type ApiSessions, type SessionProviderOptions } from './sessionAdapter.js';
 export { coreTools, createAiService } from './tools.js';
