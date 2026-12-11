@@ -201,8 +201,9 @@ export async function runLayers(dispatcher: Dispatcher, deps: DispatcherDeps, fi
       const detectMs = Date.now() - tDetect;
       const verdict = judgeReport(report, dispatcher.candidates(report), { allowNative: opts.decompileNativeCode === true || main });
       if (!verdict.follow) {
-        if (main && verdict.reason !== 'readable') ids.push(addNode(parent, p.rel, p.size, { status: 'unavailable', reason: `Not opened: ${SKIP_LABELS[verdict.reason] ?? verdict.reason}.`, report }, p.hint));
-        else skip(verdict.reason, p.rel);
+        // Main files too: one nothing can open (an app's plain entry script) stays in
+        // its parent's output, counted with the rest that was left alone.
+        skip(verdict.reason, p.rel);
         continue;
       }
       if (childDepth > limits.maxDepth) {

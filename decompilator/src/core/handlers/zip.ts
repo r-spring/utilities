@@ -5,7 +5,7 @@ import { errorMessage } from '../types.js';
 import { extractZip, type ExtractResult } from '../archive/zipExtract.js';
 import { decodeAxml, isBinaryXml } from '../archive/axml.js';
 import { ZIP_FAMILY } from '../detect/zipFamily.js';
-import { exists, findFirst, languageFor } from './common.js';
+import { budgetLimits, exists, findFirst, languageFor } from './common.js';
 
 /** Unpacks any ZIP-based format in-process, streaming to disk with limits. */
 export class ZipExtractHandler implements Handler {
@@ -22,6 +22,7 @@ export class ZipExtractHandler implements Handler {
   async run(ctx: HandlerContext): Promise<HandlerOutcome> {
     ctx.progress.report({ message: 'unpacking…' });
     const result = await extractZip(ctx.input.path, ctx.outDir, {
+      limits: budgetLimits(ctx),
       signal: ctx.signal,
       onProgress: (done, total) => ctx.progress.report({ message: `unpacking ${done.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} entries` }),
     });

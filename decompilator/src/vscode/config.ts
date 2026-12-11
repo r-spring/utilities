@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { ToolSettings } from '../core/toolchain/toolbox.js';
+import { DEFAULT_LAYER_LIMITS, type LayerLimits } from '../core/layers.js';
 
 /** Settings, read fresh each time so changes apply without a reload. */
 export interface Config {
@@ -8,6 +9,8 @@ export interface Config {
   autoDownload: boolean;
   cacheMaxBytes: number;
   processTimeoutMs: number;
+  /** Layered runs ("Decompile Deeply", and the main files "Decompile" follows). */
+  deep: { limits: LayerLimits; decompileNativeCode: boolean };
 }
 
 export function readConfig(): Config {
@@ -36,5 +39,21 @@ export function readConfig(): Config {
     autoDownload: c.get<boolean>('toolchain.autoDownload', false),
     cacheMaxBytes: Math.max(50, Number.isFinite(cacheMb) ? cacheMb : 2048) * 1024 * 1024,
     processTimeoutMs: Math.max(1, Number.isFinite(timeoutMin) ? timeoutMin : 30) * 60 * 1000,
+    deep: {
+      limits: {
+        ...DEFAULT_LAYER_LIMITS,
+        maxDepth: num(c, 'deep.maxDepth', DEFAULT_LAYER_LIMITS.maxDepth, 1, 20),
+        maxNodes: num(c, 'deep.maxFiles', DEFAULT_LAYER_LIMITS.maxNodes, 1, 10_000),
+        maxTotalBytes: num(c, 'deep.maxSizeMB', DEFAULT_LAYER_LIMITS.maxTotalBytes / 1024 / 1024, 50, 1024 * 1024) * 1024 * 1024,
+        maxWallMs: num(c, 'deep.maxMinutes', DEFAULT_LAYER_LIMITS.maxWallMs / 60000, 1, 24 * 60) * 60 * 1000,
+        maxNodeMs: num(c, 'deep.maxMinutesPerFile', DEFAULT_LAYER_LIMITS.maxNodeMs / 60000, 1, 24 * 60) * 60 * 1000,
+      },
+      decompileNativeCode: c.get<boolean>('deep.decompileNativeCode', false),
+    },
   };
+}
+
+function num(c: vscode.WorkspaceConfiguration, key: string, fallback: number, min: number, max: number): number {
+  const v = c.get<number>(key, fallback);
+  return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
 }
