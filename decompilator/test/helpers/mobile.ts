@@ -610,3 +610,87 @@ export function cliAssembly(spec: CliAssemblySpec): Uint8Array {
   pe.writeUInt32LE(0x48, 0x80 + 24 + 96 + 14 * 8 + 4);
   return new Uint8Array(pe);
 }
+
+// ---------------------------------------------------------------------------
+// Unity asset bundles (UnityFS)
+// ---------------------------------------------------------------------------
+
+export interface UnityFsSpec {
+  /** 6 (Unity 5.3 to 2018), 7 (2019.4+), 8 (2022+). */
+  format?: number;
+  /** The Unity version in the header; "0.0.0" when stripped. */
+  unity?: string;
+  files: { path: string; data: Uint8Array | string }[];
+  /** The unpacked data cut into blocks (sizes; the last block takes the rest) and their compression: 0 none, 1 LZMA, 2 LZ4, 3 LZ4HC. */
+  blocks?: { size?: number; compression: 0 | 1 | 2 | 3 }[];
+  /** Compression of the file list. */
+  info?: 0 | 1 | 2 | 3;
+  infoAtEnd?: boolean;
+  /** Flag 0x200: the block data starts at a 16-byte boundary. */
+  padding?: boolean;
+}
+
+/**
+ * A UnityFS bundle as Unity writes it: big-endian header, the "blocks info" (hash, blocks,
+ * files) after the header or at the end, then the blocks. LZ4 blocks are literal runs;
+ * an LZMA block is LZMA properties followed by filler (never decoded here).
+ */
+export function unityFs(spec: UnityFsSpec): Uint8Array {
+  const format = spec.format ?? 7;
+  const be32 = (v: number): Buffer => {
+    const b = Buffer.alloc(4);
+    b.writeUInt32BE(v >>> 0, 0);
+    return b;
+  };
+  const be64 = (v: number): Buffer => {
+    const b = Buffer.alloc(8);
+    b.writeBigUInt64BE(BigInt(v), 0);
+    return b;
+  };
+  const pack = (data: Buffer, c: number): Buffer => (c === 0 ? data : c === 1 ? Buffer.concat([Buffer.from([0x5d, 0, 0, 0x20, 0]), Buffer.alloc(8, 0x55)]) : Buffer.from(lz4Literals(data)));
+
+  const datas = spec.files.map((f) => Buffer.from(f.data));
+  const all = Buffer.concat(datas);
+  const blockSpecs = spec.blocks ?? [{ compression: 0 }];
+  const blocks: { raw: Buffer; packed: Buffer; c: number }[] = [];
+  let at = 0;
+  blockSpecs.forEach((b, i) => {
+    const end = i === blockSpecs.length - 1 ? all.length : Math.min(all.length, at + (b.size ?? 0));
+    const raw = all.subarray(at, end);
+    blocks.push({ raw, packed: pack(raw, b.compression), c: b.compression });
+    at = end;
+  });
+  const parts: Buffer[] = [Buffer.alloc(16), be32(blocks.length)];
+  for (const b of blocks) parts.push(be32(b.raw.length), be32(b.packed.length), Buffer.from([0, b.c]));
+  parts.push(be32(spec.files.length));
+  let offset = 0;
+  spec.files.forEach((f, i) => {
+    const size = datas[i]?.length ?? 0;
+    parts.push(be64(offset), be64(size), be32(4), Buffer.from(`${f.path}\0`, 'utf8'));
+    offset += size;
+  });
+  const info = Buffer.concat(parts);
+  const infoCompression = spec.info ?? 3;
+  const infoPacked = pack(info, infoCompression);
+  const flags = infoCompression | 0x40 | (spec.infoAtEnd ? 0x80 : 0) | (spec.padding ? 0x200 : 0);
+
+  const header = (size: number): Buffer => {
+    const h = Buffer.concat([
+      Buffer.from('UnityFS\0', 'latin1'),
+      be32(format),
+      Buffer.from(`5.x.x\0${spec.unity ?? '2022.3.35f1'}\0`, 'latin1'),
+      be64(size),
+      be32(infoPacked.length),
+      be32(info.length),
+      be32(flags),
+    ]);
+    return format >= 7 ? Buffer.concat([h, Buffer.alloc((16 - (h.length % 16)) % 16)]) : h;
+  };
+  const build = (size: number): Buffer => {
+    const head = header(size);
+    const front = spec.infoAtEnd ? head : Buffer.concat([head, infoPacked]);
+    const pad = spec.padding ? Buffer.alloc((16 - (front.length % 16)) % 16) : Buffer.alloc(0);
+    return Buffer.concat([front, pad, ...blocks.map((b) => b.packed), spec.infoAtEnd ? infoPacked : Buffer.alloc(0)]);
+  };
+  return new Uint8Array(build(build(0).length));
+}

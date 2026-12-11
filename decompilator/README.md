@@ -130,6 +130,31 @@ not opened; Decompilator says so. Not tested in CI: RAR, CAB, zstd, ISO, deb,
 rpm, cpio and SquashFS files; UPX on Windows and macOS programs; innoextract on
 installers made with Inno Setup 6.1 or newer.
 
+Mobile apps and game engines (built in, or with tools downloaded on first use):
+
+| Format | Tool | What you get |
+|---|---|---|
+| React Native: Hermes bytecode (`.hbc`, or `index.android.bundle` compiled by Hermes) | built in | A disassembly of every function with its name, strings, literals and jump labels, one file per Metro module, with `strings.txt`, `functions.tsv` and `modules.tsv`. Bytecode versions 59 to 99 (Hermes 0.1 to Hermes V1). A disassembly, not JavaScript. |
+| .NET for Android and MAUI apps (`.apk`) | built in, then ILSpy | The assemblies taken out of the assembly store or `assemblies/` and unpacked (LZ4), then the app's own assemblies decompiled to C#. |
+| Unity IL2CPP games: `global-metadata.dat` next to `GameAssembly.dll` or `libil2cpp.so` | Cpp2IL 2022.1.0-pre-release.21, then ILSpy | The game's assemblies rebuilt from the metadata, shown by ILSpy as C# signatures with empty bodies and each method's native address; `method-addresses.tsv` and `ghidra/ApplyIl2CppNames.java` to name the functions in the native binary; the Unity and metadata versions. |
+| Flutter apps: `libapp.so` (`.apk`), `App.framework/App` (`.ipa`) | built in | The Dart and Flutter engine versions, the snapshot hash and build flags, the app's Dart libraries and packages, and the snapshot's strings. |
+| iOS apps (`.ipa`) | built in, then Ghidra | The app unpacked, binary property lists as XML, the framework recognised (React Native, Flutter, Unity, .NET), the executable sent to Ghidra unless it is encrypted. |
+| Unity asset bundles (UnityFS) | built in | The Unity version and the files inside, unpacked to `files/` when the data is stored or LZ4. |
+
+What does not come back: an App Store executable is encrypted (FairPlay) and
+only an iOS device can decrypt it, so Decompilator says so instead of
+decompiling noise. IL2CPP keeps no method bodies, only native code, and games
+that encrypt or obfuscate `global-metadata.dat` cannot be read. A Flutter
+release build is Dart compiled to machine code without symbols; blutter, the one
+tool that recovers names from it, has to be built for each Dart version, so it
+is not included. Asset bundle objects (textures, meshes, scenes) are not read:
+AssetRipper or AssetStudio, separate programs, do that. Not tested in CI on real
+files (unit tests on synthetic files only): React Native, Unity and .NET apps as
+APK containers other than the .NET for Android test app, AABs, IPAs and .NET iOS
+apps, Unity Mono games, Unity IL2CPP on Android and iOS, Flutter on iOS, FairPlay
+detection, binary property lists and asset bundles. The Ghidra script for IL2CPP
+names has not been run in CI.
+
 Detected, but no handler yet: PyInstaller bundles, Python and Lua bytecode, WiX
 bundles (Burn), other disc and filesystem images, SQLite and more. **Identify
 File Format** shows them with their details; **Decompile** says no handler takes
@@ -283,6 +308,11 @@ C++ toolchain; if that fails, npm skips webcrack and everything else works.
   installer followed to its `app.asar`; a tar.gz holding a 7z holding a JAR;
   a UPX-packed C program; an Inno Setup installer and an MSI built on Windows.
   The fixtures are built in CI; the tests run on Windows, macOS and Linux.
+- Mobile tests (workflow `mobile.yml`): a test bundle compiled by fifteen
+  Hermes compilers from npm (bytecode 59 to 99) and disassembled; two Unity
+  IL2CPP games from Cpp2IL's test files (Unity 2019.4 and 2022.3) read with the
+  real Cpp2IL and ILSpy; a Flutter app and a .NET for Android app built in CI
+  from `test/fixtures/mobile/` and decompiled. Windows, macOS and Linux.
 - Extension-host test (`npm run test:exthost`): a real VS Code runs Decompile on
   a CRX and a JAR and reads the result back from `decompilator:/`, and Decompile
   Deeply on a zip holding a JAR (Linux in CI).

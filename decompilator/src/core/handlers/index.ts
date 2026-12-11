@@ -12,6 +12,7 @@ import { BinaryPlistHandler, XamarinAssemblyHandler } from './mobileFiles.js';
 import { HermesHandler } from './hermes.js';
 import { Il2CppHandler } from './il2cpp.js';
 import { FlutterHandler } from './flutter.js';
+import { UnityBundleHandler } from './unityBundle.js';
 import { SevenZipHandler } from './sevenzip.js';
 import { InnoextractHandler, LessmsiHandler } from './installers.js';
 import { UpxHandler } from './upx.js';
@@ -34,6 +35,7 @@ export function createDefaultHandlers(opts: DefaultHandlerOptions = {}): Handler
     new BinaryPlistHandler(),
     new HermesHandler(),
     new FlutterHandler(),
+    new UnityBundleHandler(),
     new ElectronAppHandler(),
     opts.webcrackLoader ? new WebcrackHandler(opts.webcrackLoader) : new WebcrackHandler(),
     // External tools: found on the machine or downloaded on first use (pinned and checked).

@@ -49,6 +49,36 @@
   **Decompilator: Copy MCP Server Setup** copies the `claude mcp add` or
   `codex mcp add` line for your install; the setting `decompilator.ai.mcpServer`
   (off by default) also offers the MCP server to VS Code.
+- **Mobile apps and game engines.** An APK, AAB or IPA built with React Native,
+  .NET for Android / MAUI, Unity or Flutter is recognised, and **Decompile** takes
+  out what the app is written in and follows it: the Hermes bundle, the .NET
+  assemblies, the Unity IL2CPP metadata and code, the Flutter snapshot, or the
+  executable of any other iOS app (for Ghidra).
+- **Hermes bytecode** (React Native): a built-in disassembler for every Hermes
+  release from 0.1 (React Native 0.60) to Hermes V1, bytecode versions 59 to 99,
+  with function names, strings, literals and jump labels, one file per Metro
+  module. It is a disassembly, not JavaScript. CI compiles a test bundle with
+  fifteen Hermes compilers from npm and disassembles each on three systems.
+- **.NET for Android and MAUI**: assembly stores (`assemblies.blob`,
+  `libassemblies.<abi>.blob.so`) and LZ4-packed assemblies are unpacked in
+  TypeScript and handed to ILSpy. CI builds a .NET for Android app and decompiles it.
+- **Unity IL2CPP** with Cpp2IL 2022.1.0-pre-release.21 (MIT), downloaded on first
+  use like the other tools: **Decompile** a game's `global-metadata.dat` (or its
+  APK or IPA) and Cpp2IL rebuilds the assemblies from the metadata and the native
+  binary; ILSpy shows them as C# signatures, each method with its native address.
+  `method-addresses.tsv` and a Ghidra script name the functions in the native
+  binary. The report gives the Unity and metadata versions; encrypted metadata is
+  refused with a plain message. Unity Mono games go straight to ILSpy.
+- **Unity asset bundles** (UnityFS): the Unity version and the files inside,
+  unpacked when the data is stored or LZ4 (LZMA bundles are listed only).
+- **Flutter**: the Dart AOT snapshot in `libapp.so` or `App.framework` is reported
+  with the Dart and Flutter engine versions, the snapshot hash and build flags, the
+  app's Dart libraries and its strings. Dart AOT code does not turn back into Dart:
+  blutter, which recovers names from it, has to be built for each Dart version
+  and is not included.
+- **iOS apps**: binary property lists become XML; an executable the App Store
+  encrypted (FairPlay) is reported as such, since only an iOS device can decrypt
+  it; unencrypted executables go to Ghidra.
 
 ## 0.3.0 (2026-12-11)
 

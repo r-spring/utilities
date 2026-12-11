@@ -7,9 +7,13 @@ import { Il2CppHandler } from '../src/core/handlers/il2cpp.js';
 import type { HandlerContext } from '../src/core/types.js';
 import { nullProgress } from '../src/core/types.js';
 import { harness } from './helpers/handlers.js';
-import { tempDir, writeFile } from './helpers/tmp.js';
+import { listFiles, tempDir, writeFile } from './helpers/tmp.js';
 import { buildMachO64, buildPe } from './helpers/binaries.js';
-import { cliAssembly, il2cppMetadata, unitySerialized } from './helpers/mobile.js';
+import { cliAssembly, il2cppMetadata, unityFs, unitySerialized } from './helpers/mobile.js';
+import { readUnityBundle } from '../src/core/mobile/unityBundle.js';
+import { createDefaultHandlers } from '../src/core/handlers/index.js';
+import type { DecompileOutcome } from '../src/core/dispatcher.js';
+import type { CacheEntry } from '../src/core/cache.js';
 
 const ADDRESS = { ns: 'Cpp2ILInjected', name: 'AddressAttribute', methods: ['.ctor'] };
 
@@ -160,5 +164,88 @@ describe('Cpp2IL handler: what it refuses, and why', () => {
       'Game.app/Frameworks/UnityFramework.framework/UnityFramework': buildMachO64({ encrypted: true }),
     });
     expect(await run(path.join(root, 'Game.app/Data/Managed/Metadata/global-metadata.dat'))).toMatch(/encrypted with App Store FairPlay.*on an iPhone or iPad/);
+  });
+});
+
+function ok(r: DecompileOutcome): CacheEntry {
+  if (r.status !== 'ok') throw new Error(`expected ok, got ${r.status}: ${r.status === 'failed' ? r.message : ''}`);
+  return r.entry;
+}
+
+describe('Unity asset bundles (UnityFS)', () => {
+  const objects = Buffer.alloc(300, 0x11);
+  const resS = Buffer.alloc(200, 0x22);
+
+  it('lists the files and unpacks them across stored and LZ4 blocks', async () => {
+    const root = await tempDir();
+    const file = await writeFile(root, 'data.unity3d', unityFs({
+      format: 7,
+      files: [
+        { path: 'CAB-4f2a9c', data: objects },
+        { path: 'CAB-4f2a9c.resS', data: resS },
+        { path: 'empty.resource', data: '' },
+      ],
+      blocks: [{ size: 128, compression: 0 }, { size: 256, compression: 2 }, { compression: 3 }],
+    }));
+    const entry = ok(await harness(root, createDefaultHandlers()).dispatcher.decompile(file));
+    expect(entry.handlerId).toBe('mobile-unity-bundle');
+    expect(await listFiles(entry.outputDir)).toEqual(['files/CAB-4f2a9c', 'files/CAB-4f2a9c.resS', 'files/empty.resource', 'index.md']);
+    expect(await fs.readFile(path.join(entry.outputDir, 'files', 'CAB-4f2a9c'))).toEqual(objects);
+    expect(await fs.readFile(path.join(entry.outputDir, 'files', 'CAB-4f2a9c.resS'))).toEqual(resS);
+    const index = await fs.readFile(path.join(entry.outputDir, 'index.md'), 'utf8');
+    expect(index).toContain('Unity asset bundle (UnityFS format 7), built with Unity 2022.3.35f1.');
+    expect(index).toContain('- Files inside: 3 (500 bytes)');
+    expect(index).toContain('- Compression: file list LZ4HC; data none, LZ4, LZ4HC in 3 blocks');
+    expect(index).toContain('- Unpacked to files/');
+    expect(index).toContain('| [CAB-4f2a9c](files/CAB-4f2a9c) | 300 bytes | serialized Unity objects');
+    expect(index).toContain('| [CAB-4f2a9c.resS](files/CAB-4f2a9c.resS) | 200 bytes | streamed data of textures and meshes |');
+    expect(index).toContain('AssetRipper');
+  });
+
+  it('lists an LZMA bundle with its file list at the end, and says why it is not unpacked', async () => {
+    const root = await tempDir();
+    const file = await writeFile(root, 'data.unity3d', unityFs({
+      format: 8,
+      infoAtEnd: true,
+      padding: true,
+      info: 2,
+      files: [{ path: 'CAB-77', data: objects }],
+      blocks: [{ compression: 1 }],
+    }));
+    const entry = ok(await harness(root, createDefaultHandlers()).dispatcher.decompile(file));
+    expect(await listFiles(entry.outputDir)).toEqual(['index.md']);
+    const index = await fs.readFile(path.join(entry.outputDir, 'index.md'), 'utf8');
+    expect(index).toContain('(UnityFS format 8)');
+    expect(index).toContain('- Not unpacked: its data is LZMA-compressed, and Decompilator unpacks only stored and LZ4 data.');
+    expect(index).toContain('| CAB-77 | 300 bytes |');
+  });
+
+  it('format 6 without alignment, a stripped version, and names that would leave the output folder', async () => {
+    const bundle = unityFs({
+      format: 6,
+      unity: '0.0.0',
+      info: 0,
+      files: [
+        { path: 'archive:/CAB-1/CAB-1.resS', data: resS },
+        { path: '../../evil', data: 'x' },
+      ],
+    });
+    const root = await tempDir();
+    const file = await writeFile(root, 'level.unity3d', bundle);
+    const entry = ok(await harness(root, createDefaultHandlers()).dispatcher.decompile(file));
+    expect(await listFiles(entry.outputDir)).toEqual(['files/CAB-1/CAB-1.resS', 'files/file-2', 'index.md']);
+    const index = await fs.readFile(path.join(entry.outputDir, 'index.md'), 'utf8');
+    expect(index).toContain('with its Unity version stripped');
+  });
+
+  it('refuses plainly: an LZMA file list, an old UnityWeb bundle, a damaged file list', async () => {
+    const reader = (b: Uint8Array) => (at: number, n: number): Promise<Uint8Array> => Promise.resolve(b.subarray(at, at + n));
+    const lzma = unityFs({ info: 1, files: [{ path: 'a', data: 'a' }] });
+    await expect(readUnityBundle(reader(lzma), lzma.length)).rejects.toThrow(/LZMA-compressed; Decompilator unpacks only stored and LZ4 file lists/);
+    const web = Buffer.concat([Buffer.from('UnityWeb\0', 'latin1'), Buffer.alloc(64)]);
+    await expect(readUnityBundle(reader(web), web.length)).rejects.toThrow(/Unity 5\.2 and older/);
+    const good = unityFs({ info: 0, files: [{ path: 'CAB-9', data: objects }] });
+    const cut = good.subarray(0, 48 + 20);
+    await expect(readUnityBundle(reader(cut), cut.length)).rejects.toThrow(/damaged/);
   });
 });

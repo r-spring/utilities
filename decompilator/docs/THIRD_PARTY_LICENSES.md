@@ -29,6 +29,10 @@ missing from this table.
 | fast-uri | BSD-3-Clause | https://github.com/fastify/fast-uri | ajv dependency, in `dist/mcp.js` only |
 | json-schema-traverse | MIT | https://github.com/epoberezkin/json-schema-traverse | ajv dependency, in `dist/mcp.js` only |
 
+The Hermes opcode tables in `src/core/mobile/hermes/opcodes.ts` are generated
+from Hermes' `BytecodeList.def` (MIT, Meta Platforms, https://github.com/facebook/hermes)
+at the commit of each release, by `.github/scripts/hermes-opcodes.mjs`.
+
 ## Tools downloaded on first use
 
 | Tool | Version | License | Source | Used for |
@@ -45,6 +49,7 @@ missing from this table.
 | UPX | 5.3.1 | GPL-2.0-or-later with the UPX exception | https://github.com/upx/upx | unpacking programs packed with UPX (`upx -d`); Windows and Linux builds (none is published for macOS) |
 | innoextract | 1.9 | Zlib | https://github.com/dscharrer/innoextract (https://constexpr.org/innoextract/) | Inno Setup installers (up to Inno Setup 6.1); Windows and Linux x64 builds |
 | lessmsi | 2.12.10 | MIT | https://github.com/activescott/lessmsi | MSI packages on Windows, with their real file names |
+| Cpp2IL | 2022.1.0-pre-release.21 | MIT | https://github.com/SamboyCoding/Cpp2IL | Unity IL2CPP games: rebuilds the assemblies from `global-metadata.dat` and the native binary (self-contained builds for Windows x64, macOS x64 and ARM64, Linux x64 and ARM64) |
 
 The Java runtimes are GPL with the Classpath Exception. Decompilator only starts
 them as programs (`java -cp <tool>.jar ...`); it does not link to them, and it
@@ -55,6 +60,17 @@ never ships them.
 | Tool | License | Why user-supplied |
 |---|---|---|
 | Ghidra | Apache-2.0 | about 570 MB; installed from https://github.com/NationalSecurityAgency/ghidra/releases. Decompilator downloads only the JDK it needs |
+
+## Used only by the tests in CI
+
+Never shipped and never committed; each is fetched by a workflow:
+
+| What | License | Used for |
+|---|---|---|
+| Hermes compilers from npm (`hermes-engine`, `react-native`, `hermes-compiler`) | MIT | compiling the Hermes test bundles (`test/fixtures/mobile/hermes.sh`) |
+| Flutter SDK 3.50.3, pinned by SHA-256 | BSD-3-Clause | building the Flutter test app (`test/fixtures/mobile/flutter.sh`) |
+| .NET SDK with the Android workload | MIT | building the .NET for Android test app |
+| Two small Unity games from Cpp2IL's test files, at a pinned commit, checked by size and git blob hash | in Cpp2IL's repository (MIT) | the Cpp2IL integration test (`test/fixtures/mobile/unity.sh`) |
 
 ## How we comply
 
