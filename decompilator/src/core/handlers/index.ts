@@ -7,6 +7,9 @@ import { CfrHandler, JadxHandler, VineflowerHandler } from './java.js';
 import { GhidraHandler } from './ghidra.js';
 import { DotnetIlspyHandler } from './dotnet.js';
 import { WasmWabtHandler } from './wasm.js';
+import { MobileAppHandler } from './mobileApp.js';
+import { BinaryPlistHandler, XamarinAssemblyHandler } from './mobileFiles.js';
+import { HermesHandler } from './hermes.js';
 import { SevenZipHandler } from './sevenzip.js';
 import { InnoextractHandler, LessmsiHandler } from './installers.js';
 import { UpxHandler } from './upx.js';
@@ -25,6 +28,10 @@ export function createDefaultHandlers(opts: DefaultHandlerOptions = {}): Handler
     new CrxExtractHandler(),
     new ZipExtractHandler(),
     new AsarExtractHandler(),
+    new MobileAppHandler(),
+    new XamarinAssemblyHandler(),
+    new BinaryPlistHandler(),
+    new HermesHandler(),
     new ElectronAppHandler(),
     opts.webcrackLoader ? new WebcrackHandler(opts.webcrackLoader) : new WebcrackHandler(),
     // External tools: found on the machine or downloaded on first use (pinned and checked).

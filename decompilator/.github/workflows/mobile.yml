@@ -1,0 +1,74 @@
+name: Mobile
+
+# Mobile and game frameworks with real compilers and tools: Hermes bytecode from every
+# Hermes release the disassembler supports (compiled here from React Native's own npm
+# packages), checked against Hermes' instruction lists; .NET for Android assembly stores
+# from an app built here.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hermes-fixtures:
+    name: hermes fixtures (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # The opcode tables in src/core/mobile/hermes/opcodes.ts must match Hermes' own
+      # BytecodeList.def at the pinned commits.
+      - name: Check the opcode tables against upstream Hermes
+        run: node .github/scripts/hermes-opcodes.mjs --check
+
+      - name: Compile the fixture with every Hermes release
+        run: bash test/fixtures/mobile/hermes.sh build/hermes
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hermes-fixtures
+          path: build/hermes
+          if-no-files-found: error
+
+  hermes:
+    name: hermes (${{ matrix.os }})
+    needs: hermes-fixtures
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      DECOMPILATOR_IT_HERMES: ${{ github.workspace }}/build/hermes
+      DECOMPILATOR_IT_TOOLCHAIN: ${{ github.workspace }}/build/toolchain
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: hermes-fixtures
+          path: build/hermes
+
+      - name: Disassemble every version
+        run: npx vitest run --config vitest.integration.config.mjs test/integration/hermes.itest.ts
