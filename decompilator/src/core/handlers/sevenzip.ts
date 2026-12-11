@@ -153,7 +153,6 @@ export class SevenZipHandler implements Handler {
 
     const primary = await pickPrimary(ctx.outDir, formatId, written);
     if (formatId === 'msi') warnings.push('7-Zip unpacks an MSI with the internal names of its files and cabinets; lessmsi (Windows) restores the real names and folders.');
-    if (formatId === 'nsis-installer' && !written.some((w) => /\.nsi$/i.test(w))) warnings.push('The installer script could not be rebuilt; the files it installs are shown as stored.');
     const main = mainFiles(written);
     return {
       ok: true,
@@ -226,8 +225,9 @@ function singleFileName(ctx: HandlerContext, current: string): string {
 }
 
 async function pickPrimary(outDir: string, formatId: string, written: readonly string[]): Promise<string | undefined> {
+  // 7-Zip 26.06 does not rebuild an NSIS installer's script; one shipped inside still opens first.
   if (formatId === 'nsis-installer') {
-    const script = written.find((w) => /^\[NSIS\]\.nsi$/i.test(w)) ?? written.find((w) => /\.nsi$/i.test(w));
+    const script = written.find((w) => /\.nsi$/i.test(w));
     if (script) return script;
   }
   for (const rel of ['README.md', 'README.txt', 'readme.txt', 'package.json', 'manifest.json']) if (written.includes(rel)) return rel;

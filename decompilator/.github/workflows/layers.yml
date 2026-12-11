@@ -91,10 +91,19 @@ jobs:
         run: bash test/fixtures/build.sh build/fixtures dotnet
 
       # innoextract 1.9, the pinned build, reads installers made with Inno Setup up to 6.1.
+      # The runner's own, newer Inno Setup builds the installer it cannot read, to check
+      # the message; then Inno Setup 6.1.2 replaces it for the one it can.
+      - name: Build an Inno Setup fixture with the runner's Inno Setup
+        continue-on-error: true
+        shell: bash
+        env:
+          INNO_OUTPUT: setup-inno-new
+        run: bash test/fixtures/layers/build.sh build/fixtures inno
+
       - name: Install Inno Setup 6.1.2
         id: inno
         continue-on-error: true
-        run: choco install innosetup --version 6.1.2 -y --no-progress
+        run: choco install innosetup --version 6.1.2 --allow-downgrade -y --no-progress
 
       - name: Build the Inno Setup fixture
         if: steps.inno.outcome == 'success'

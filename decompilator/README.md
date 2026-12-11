@@ -118,9 +118,9 @@ as its own process):
 
 | Format | Tool | What you get |
 |---|---|---|
-| NSIS installers, 7z, RAR, CAB, gzip, bzip2, xz, zstd, tar, ISO, deb, rpm, cpio, ar, SquashFS | 7-Zip 26.06 | The files inside. For an NSIS installer, also the installer script 7-Zip rebuilds (`[NSIS].nsi`). A single compressed file keeps its own name. |
+| NSIS installers, 7z, RAR, CAB, gzip, bzip2, xz, zstd, tar, ISO, deb, rpm, cpio, ar, SquashFS | 7-Zip 26.06 | The files inside; for an NSIS installer, the files it installs and its plug-ins (`$PLUGINSDIR/…`), not its script. A single compressed file keeps its own name. |
 | Inno Setup installers (made with Inno Setup up to 6.1) | innoextract 1.9 | The files it installs (`app/…`). Windows and Linux x64; on macOS run `brew install innoextract`. For newer installers, point `decompilator.innoextract.path` at a newer innoextract. |
-| MSI packages | lessmsi 2.12.10 on Windows; 7-Zip elsewhere | On Windows, the files with their real names and folders. Elsewhere, 7-Zip gives the internal names (`cab1.cab`, `fil…`); **Decompile Deeply** still finds the programs inside by their headers. |
+| MSI packages | lessmsi 2.12.10 on Windows; 7-Zip elsewhere | On Windows, the files with their real names and folders. Elsewhere, 7-Zip gives the files with the MSI's internal names (`fil…`, no folders); **Decompile Deeply** still finds the programs among them by their headers. |
 | Programs packed with UPX (Windows, Linux, macOS) | UPX 5.3.1 | The program unpacked (`upx -d`), detected again and decompiled as what it really is. UPX publishes no macOS build: there run `brew install upx`. |
 | Electron apps: the program next to `resources/app.asar`, or an electron-builder installer | built in | The app's `app.asar` found and opened at its main script. In an electron-builder installer, **Decompile** follows `$PLUGINSDIR/app-64.7z` to it. |
 

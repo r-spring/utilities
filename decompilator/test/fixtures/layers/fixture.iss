@@ -1,7 +1,7 @@
 ; A small Inno Setup installer for the layer tests, built on Windows by
 ; test/fixtures/layers/build.sh:
 ;
-;   ISCC /Q /DPayload=<folder> /O<output folder> fixture.iss
+;   ISCC /DPayload=<folder> /O<output folder> /F<name> fixture.iss
 
 [Setup]
 AppName=Decompilator Fixture

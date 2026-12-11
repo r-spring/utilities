@@ -127,8 +127,10 @@ describe('installers', () => {
     expect(r.layers.nodes[0]?.handler?.id).toBe('sevenzip');
     const dll = await expectFixtureCSharp(r);
     expect(dll.path).toMatch(/(^|\/)Fixture\.dll$/);
-    // 7-Zip rebuilds the installer script.
-    expect(await exists(path.join(outputOf(r, r.layers.nodes[0] as LayerNode), '[NSIS].nsi'))).toBe(true);
+    // The other installed file is there too, left alone as text.
+    const installed = path.join(outputOf(r, r.layers.nodes[0] as LayerNode), ...path.posix.dirname(dll.path).split('/'), 'readme.txt');
+    expect(await fs.readFile(installed, 'utf8')).toContain('layer fixture');
+    expect(r.layers.nodes[0]?.warnings ?? []).toEqual([]);
   });
 
   it('Electron installer: "Decompile" follows the app inside to its code', async () => {
@@ -157,6 +159,18 @@ describe('installers', () => {
     expect(ok.layers.nodes[0]?.handler?.id).toBe('innoextract');
     const dll = await expectFixtureCSharp(ok);
     expect(dll.path).toMatch(/(^|\/)Fixture\.dll$/);
+  });
+
+  it('Inno Setup newer than innoextract 1.9 reads: a plain message saying what to do', async (t) => {
+    const file = path.join(LAYERS, 'setup-inno-new.exe');
+    if (await skipUnless(t, file, "the Windows fixture runner's own Inno Setup could not build it")) return;
+    const r = await dispatcher.decompileLayers(file, { mode: 'deep' });
+    expect(r.status).toBe('failed');
+    if (r.status !== 'failed') return;
+    const attempt = r.attempts.find((a) => a.handlerId === 'innoextract');
+    logger.info(`innoextract on a newer installer: ${attempt?.outcome}: ${attempt?.reason ?? ''}`);
+    if (os === 'darwin') expect(attempt?.reason).toMatch(/brew install innoextract/);
+    else expect(attempt?.reason).toMatch(/reads installers made with Inno Setup up to 6\.1.*decompilator\.innoextract\.path/s);
   });
 
   it('MSI: lessmsi with real names on Windows, 7-Zip elsewhere, then ILSpy', async (t) => {
