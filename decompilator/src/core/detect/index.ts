@@ -23,6 +23,7 @@ import { OLE_MAGIC, parseOle } from './ole.js';
 import { readZipDirectory, type ZipDirectory } from '../archive/zipReader.js';
 import { classifyZip } from './zipFamily.js';
 import { pythonVersionFromMagic } from './pyc.js';
+import { probePython } from './python.js';
 import { JS_EXTENSIONS, classifyJavaScript } from './javascript.js';
 import { readDotnetHost } from './dotnetBundle.js';
 import { probeBytecode } from './bytecode.js';
@@ -126,6 +127,7 @@ export async function detectSource(src: ByteSource, name: string, displayPath: s
     await probeZip(ctx);
     probeJavaScript(ctx);
     probePyInstallerTail(ctx);
+    await probePython(ctx);
     // Debug information, symbols, RTTI and language runtime of native programs (detect/native.ts).
     await addNativeTraits(src, out);
   }

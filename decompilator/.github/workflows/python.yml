@@ -1,0 +1,132 @@
+name: Python
+
+# Real PyInstaller programs, built here on every OS and Python version, decompiled
+# by the core pipeline with pycdc downloaded from its pin. See
+# test/integration/python.itest.ts for what is checked.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: python-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pyinstaller:
+    name: PyInstaller ${{ matrix.pyinstaller }}, Python ${{ matrix.python }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # Ubuntu 24.04: the newest Ubuntu with a Python 3.8 build for setup-python.
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+        python: ['3.8', '3.11', '3.13']
+        pyinstaller: ['6.11.1']
+        include:
+          # PyInstaller 5 with --key: an encrypted PYZ, decrypted with the key in the archive.
+          - os: ubuntu-latest
+            python: '3.10'
+            pyinstaller: '5.13.2'
+            key: decompilator-fixture
+          # The newest PyInstaller on a Python pycdc cannot read yet: outlines, said plainly.
+          - os: ubuntu-latest
+            python: '3.14'
+            pyinstaller: '6.22.3'
+    env:
+      DECOMPILATOR_IT_PY_FIXTURES: ${{ github.workspace }}/build/pyfixtures
+      DECOMPILATOR_IT_TOOLCHAIN: ${{ github.workspace }}/build/toolchain
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install PyInstaller
+        shell: bash
+        run: |
+          python -m pip install --disable-pip-version-check "pyinstaller==${{ matrix.pyinstaller }}"
+          if [ -n "${{ matrix.key }}" ]; then python -m pip install --disable-pip-version-check "tinyaes==1.1.1"; fi
+
+      - name: Build the Python fixtures
+        shell: bash
+        run: |
+          parts="pyinstaller bytecode"
+          if [ -n "${{ matrix.key }}" ]; then parts="key=${{ matrix.key }} bytecode"; fi
+          if [ "$RUNNER_OS" = "macOS" ]; then parts="$parts app"; fi
+          bash test/fixtures/python/build.sh build/pyfixtures $parts
+
+      - name: Install
+        run: npm ci
+
+      - name: Cache the downloaded tools
+        uses: actions/cache@v6
+        with:
+          path: build/toolchain
+          key: toolchain-python-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/core/toolchain/manifest.ts') }}
+
+      - name: Integration tests
+        run: npx vitest run --config vitest.integration.config.mjs test/integration/python.itest.ts
+
+  # The other ways to ship Python: py2exe (its scripts and library come back), Nuitka
+  # and Cython (machine code: named, with a plain message).
+  others:
+    name: ${{ matrix.parts }}, Python ${{ matrix.python }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            python: '3.12'
+            parts: py2exe
+            pip: py2exe==0.14.3.0
+          - os: ubuntu-24.04
+            python: '3.12'
+            parts: nuitka cython
+            pip: nuitka==4.4.2 zstandard==0.25.0 patchelf==0.17.2.4 cython==3.3.2 setuptools==80.9.0
+    env:
+      DECOMPILATOR_IT_PY_FIXTURES: ${{ github.workspace }}/build/pyfixtures
+      DECOMPILATOR_IT_TOOLCHAIN: ${{ github.workspace }}/build/toolchain
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install the packagers
+        shell: bash
+        run: python -m pip install --disable-pip-version-check ${{ matrix.pip }}
+
+      - name: Build the Python fixtures
+        shell: bash
+        run: bash test/fixtures/python/build.sh build/pyfixtures ${{ matrix.parts }}
+
+      - name: Install
+        run: npm ci
+
+      - name: Cache the downloaded tools
+        uses: actions/cache@v6
+        with:
+          path: build/toolchain
+          key: toolchain-python-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/core/toolchain/manifest.ts') }}
+
+      - name: Integration tests
+        run: npx vitest run --config vitest.integration.config.mjs test/integration/python.itest.ts

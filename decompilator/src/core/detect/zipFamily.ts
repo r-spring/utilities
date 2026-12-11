@@ -123,6 +123,34 @@ const RULES: Rule[] = [
     },
   },
   {
+    id: 'python-egg',
+    ext: ['.egg'],
+    strength: 0.95,
+    test: (n) => (n.has('EGG-INFO/PKG-INFO') ? { label: 'Python egg', evidence: 'contains EGG-INFO/PKG-INFO' } : undefined),
+  },
+  {
+    id: 'python-zipapp',
+    ext: ['.pyz', '.pyzw'],
+    strength: 0.92,
+    test: (n) => {
+      const main = n.has('__main__.py') ? '__main__.py' : n.has('__main__.pyc') ? '__main__.pyc' : undefined;
+      return main ? { label: 'Python zip application', evidence: `contains ${main} at the top level` } : undefined;
+    },
+  },
+  {
+    id: 'python-pyc-zip',
+    ext: ['.zip'],
+    strength: 0.9,
+    test: (n) => {
+      const pyc = n.count(/\.py[co]$/);
+      const files = n.count(/[^/]$/);
+      if (pyc === 0 || pyc * 2 < files) return undefined;
+      const cxFreeze = n.has('BUILD_CONSTANTS.pyc') || n.has('__startup__.pyc') || n.find(/^[^/]+__main__\.pyc$/);
+      const label = cxFreeze ? 'cx_Freeze library (Python bytecode)' : 'ZIP of Python bytecode';
+      return { label, evidence: `${pyc} of ${files} files are .pyc`, details: { pycFiles: pyc, ...(cxFreeze ? { builder: 'cx_Freeze' } : {}) } };
+    },
+  },
+  {
     id: 'ooxml',
     ext: ['.docx', '.docm', '.xlsx', '.xlsm', '.pptx', '.pptm', '.vsdx'],
     strength: 0.95,

@@ -54,6 +54,7 @@ missing from this table.
 | UPX | 5.3.1 | GPL-2.0-or-later with the UPX exception | https://github.com/upx/upx | unpacking programs packed with UPX (`upx -d`); Windows and Linux builds (none is published for macOS) |
 | innoextract | 1.9 | Zlib | https://github.com/dscharrer/innoextract (https://constexpr.org/innoextract/) | Inno Setup installers (up to Inno Setup 6.1); Windows and Linux x64 builds |
 | lessmsi | 2.12.10 | MIT | https://github.com/activescott/lessmsi | MSI packages on Windows, with their real file names |
+| pycdc and pycdas (Decompyle++) | commit b4289760 | GPL-3.0-only | https://github.com/zrax/pycdc; built by this repository's CI from that commit and published, with the exact source, in the pre-release https://github.com/r-spring/decompilator/releases/tag/tools-pycdc-b4289760 | Python bytecode to source, and its disassembly |
 | Ghidra | 12.2 | Apache-2.0 (its GNU demangler under `GPL/`: GPL-3.0) | https://github.com/NationalSecurityAgency/ghidra | native programs (PE, ELF, Mach-O), when no Ghidra is installed; always asked about, naming its size (about 570 MB) |
 | unluac | 2025.12.23 | MIT | https://sourceforge.net/projects/unluac/ | Lua 5.0 to 5.4 bytecode |
 | LuaJIT Decompiler v2 | 6a8a0ce | MIT | https://github.com/marsinator358/luajit-decompiler-v2; the program is built in this repository's CI (`.github/workflows/tools-bytecode.yml`) from that upstream commit, with a one-line fix described in `BUILD.txt`, and attached to the pre-release `tools-luajit-decompiler-v2-6a8a0ce` | LuaJIT bytecode, Windows only (upstream's own release files are replaced in place, so they cannot be pinned) |
@@ -84,6 +85,11 @@ A Ghidra the user installed (`decompilator.ghidra.path`, `GHIDRA_INSTALL_DIR` or
   releases and run as a separate program (`upx -d`); never linked or shipped.
 - **Zlib (innoextract)**: downloaded unchanged; its licence files are in the
   archive.
+- **GPL-3.0 (pycdc, pycdas)**: upstream publishes no binaries, so this
+  repository's CI builds them from the pinned upstream commit and attaches the
+  binaries, the GPL text and the corresponding source archive to the helper
+  pre-release above. They run as separate programs; the extension never links or
+  ships them.
 - **Ghidra's native helpers**: Ghidra's release carries its decompiler and GNU
   demangler (GPL-3.0) for Windows x64 and Linux x64 only. On macOS and Linux ARM64
   Decompilator compiles both, unchanged, from the sources inside the downloaded
