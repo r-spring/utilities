@@ -86,18 +86,36 @@ gets a message saying so. **Decompilator: Manage Tools** shows where each tool
 was found, its version or what would be downloaded, and installs, updates or
 removes downloads; **Clear Downloaded Tools** deletes them all.
 
-You install Ghidra yourself (it is about 570 MB):
+Native programs use Ghidra. A Ghidra you installed comes first
+(`decompilator.ghidra.path`, `GHIDRA_INSTALL_DIR`, or `ghidraRun` on `PATH`);
+otherwise Decompilator offers to download Ghidra 12.2 (about 570 MB, about
+twice that unpacked). It asks before that download every time and names its
+size, even when `decompilator.toolchain.autoDownload` is on.
 
 | Format | Tool | What you get |
 |---|---|---|
 | PE (EXE, DLL), ELF, Mach-O | Ghidra 11.x or 12.x, headless | One C file per function under `functions/`, `index.md` and `functions.tsv` (name, address, size, decompile status), `strings.txt`, `imports.txt`, `exports.txt`. `main` (or `WinMain`, `DllMain`, else an entry point) opens first. |
 
-Point `decompilator.ghidra.path` at the Ghidra folder, or set
-`GHIDRA_INSTALL_DIR`, or put `ghidraRun` on `PATH`. Ghidra needs a JDK (Ghidra
-12.2 needs JDK 25); when none is found, Decompilator downloads Temurin JDK 25
-the same way as the other tools. Each function gets up to 60 seconds; the ones
-that fail or time out are marked in the index. CI runs Ghidra 12.2 on Linux;
-Ghidra 11.x and other operating systems are not tested.
+Ghidra needs a JDK (Ghidra 12.2 needs JDK 25); when none is found, Decompilator
+downloads Temurin JDK 25 with it. Ghidra's release has its decompiler program
+only for Windows x64 and Linux x64, so on macOS and Linux ARM64 Decompilator
+builds it once from the sources inside the downloaded release (CI tests this on
+macOS; Linux ARM64 is not tested). That needs a C++ compiler: on macOS, Apple's
+command line developer tools (`xcode-select --install`). A Ghidra you installed yourself must have it already (Ghidra's
+`support/buildNatives`).
+
+A PDB next to a Windows program (under the name the program records, or
+`<program>.pdb`) gives Ghidra the function names and types. **Identify File
+Format** shows what a native program carries: a PDB or DWARF debug information,
+a symbol table or none, C++ run-time type information, Go, Rust or Swift. Without
+symbols, functions get placeholder names such as `FUN_140001000`: the logic
+decompiles, the original names do not come back.
+
+Each function gets up to 60 seconds; the ones that fail or time out are marked
+in the index. CI compiles small C and C++ programs and decompiles them with the
+downloaded Ghidra 12.2 on Windows (MSVC, with and without a PDB), macOS (clang)
+and Linux (gcc; the download starts from an empty folder on every run). Ghidra
+11.x is not tested.
 
 Every external program runs with a time limit
 (`decompilator.processTimeoutMinutes`), and cancelling stops it and everything
@@ -167,8 +185,9 @@ C++ toolchain; if that fails, npm skips webcrack and everything else works.
   with a lambda, an inner and a generic class; DEX and APK from it; a .NET
   assembly and single-file app with records, async and LINQ; a WebAssembly
   module), checking class and method names and the absence of decompiler error
-  markers. CI runs them on Windows, macOS and Linux, and Ghidra 12.2 on a C
-  program on Linux.
+  markers. CI runs them on Windows, macOS and Linux. Native programs have their
+  own workflow (`.github/workflows/native.yml`): C and C++ test programs built
+  with MSVC, clang and gcc, decompiled with Ghidra on all three.
 - Extension-host test (`npm run test:exthost`): a real VS Code runs Decompile on
   a CRX and a JAR and reads the result back from `decompilator:/` (Linux in CI).
 

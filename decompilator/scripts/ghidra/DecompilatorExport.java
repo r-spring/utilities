@@ -185,7 +185,6 @@ public class DecompilatorExport extends GhidraScript {
 	private void preferMainNames(Program program) {
 		SymbolTable table = program.getSymbolTable();
 		int tx = program.startTransaction("Decompilator: prefer main names");
-		boolean changed = false;
 		try {
 			FunctionIterator it = program.getFunctionManager().getFunctions(true);
 			while (it.hasNext()) {
@@ -205,7 +204,6 @@ public class DecompilatorExport extends GhidraScript {
 						s.delete();
 						f.setName(name, source);
 					}
-					changed = true;
 					break;
 				}
 			}
@@ -214,7 +212,8 @@ public class DecompilatorExport extends GhidraScript {
 			emit("#DECOMPILE-NOTE,could not rename the entry function: " + ascii(oneLine(String.valueOf(e))));
 		}
 		finally {
-			program.endTransaction(tx, changed);
+			// Always commit: an aborted nested transaction would undo the caller's work too.
+			program.endTransaction(tx, true);
 		}
 	}
 

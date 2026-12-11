@@ -29,16 +29,16 @@ Android binary XML are read by the extension's own code.
 | ilspycmd (ILSpy) | 11.2.0.10050 | MIT | https://github.com/icsharpcode/ILSpy, packages from https://www.nuget.org/packages/ilspycmd | .NET assemblies and single-file bundles |
 | .NET runtime | 10.0.16 | MIT | https://github.com/dotnet/runtime, files from https://builds.dotnet.microsoft.com | runs ilspycmd on macOS and Linux ARM64 when no .NET 10+ is installed |
 | WABT | 1.0.41 | Apache-2.0 | https://github.com/WebAssembly/wabt | WebAssembly (`wasm-decompile`, `wasm2wat`) |
+| Ghidra | 12.2 | Apache-2.0 (its GNU demangler under `GPL/`: GPL-3.0) | https://github.com/NationalSecurityAgency/ghidra | native programs (PE, ELF, Mach-O), when no Ghidra is installed; always asked about, naming its size (about 570 MB) |
 
 The Java runtimes are GPL with the Classpath Exception. Decompilator only starts
 them as programs (`java -cp <tool>.jar ...`); it does not link to them, and it
 never ships them.
 
-## Tools the user installs
+## Tools the user may install instead
 
-| Tool | License | Why user-supplied |
-|---|---|---|
-| Ghidra | Apache-2.0 | about 570 MB; installed from https://github.com/NationalSecurityAgency/ghidra/releases. Decompilator downloads only the JDK it needs |
+A Ghidra the user installed (`decompilator.ghidra.path`, `GHIDRA_INSTALL_DIR` or
+`PATH`) is used before the download.
 
 ## How we comply
 
@@ -47,5 +47,10 @@ never ships them.
   extension.
 - **GPL-2.0 with Classpath Exception (Temurin)**: downloaded unchanged from
   Adoptium's releases and run as a separate program.
+- **Ghidra's native helpers**: Ghidra's release carries its decompiler and GNU
+  demangler (GPL-3.0) for Windows x64 and Linux x64 only. On macOS and Linux ARM64
+  Decompilator compiles both, unchanged, from the sources inside the downloaded
+  release, on the user's machine; they stay in the tool folder, run as separate
+  programs started by Ghidra, and are never shipped.
 
 If you spot a license issue, please open an issue.

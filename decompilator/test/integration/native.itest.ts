@@ -78,7 +78,7 @@ describe('Ghidra on native programs', () => {
     // main opens first (Mach-O symbols keep their leading underscore).
     expect(entry.record.primary).toMatch(/^functions\/.*_main\.c$/);
     const main = await read(entry, entry.record.primary ?? '');
-    expect(main).toMatch(/\bmain\s*\(/);
+    expect(main).toMatch(/(\b|_)main\s*\(/);
     expect(main).toContain('compute_checksum');
     expect(main).not.toMatch(/Decompiling failed/);
 
