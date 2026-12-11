@@ -328,3 +328,148 @@ export function fatOf(slices: readonly { cpu: number; data: Uint8Array }[]): Uin
   header.copy(first);
   return new Uint8Array(Buffer.concat([first, ...body]));
 }
+
+// ---------------------------------------------------------------------------
+// Hermes bytecode
+// ---------------------------------------------------------------------------
+
+export interface HbcSpecFunction {
+  name: number;
+  params?: number;
+  frame?: number;
+  code: Uint8Array;
+  /** Bytes placed right after the code (switch tables), not counted in its size. */
+  tail?: Uint8Array;
+  /** Bytecode <= 96: an exception table at the info offset. */
+  exceptions?: [number, number, number][];
+}
+
+/**
+ * A Hermes bytecode file laid out as BytecodeFileFormat.h describes it for `version`:
+ * 128-byte header, function headers, string kinds, identifier hashes, string table,
+ * long-string table, string storage, literal buffers, then the code. A string with a
+ * character above 0x7f is stored as UTF-16; one of 255 characters or more goes through
+ * the long-string table.
+ */
+export function hbcFile(version: number, spec: { strings: string[]; functions: HbcSpecFunction[]; arrayBuffer?: Uint8Array; literalBuffer?: Uint8Array }): Uint8Array {
+  const small = version >= 98 ? 12 : 16;
+  const wide = spec.strings.map((s) => [...s].some((c) => c.charCodeAt(0) > 0x7f));
+  const storage = Buffer.concat(spec.strings.map((s, i) => Buffer.from(s, wide[i] ? 'utf16le' : 'latin1')));
+  const overflow = spec.strings.filter((s) => s.length >= 255).length;
+  const align = (n: number): number => (n + 3) & ~3;
+  let pos = 128;
+  const fnHeaders = pos;
+  pos = align(pos + spec.functions.length * small);
+  const kinds = pos;
+  pos = align(pos + 4);
+  const table = pos;
+  pos = align(pos + spec.strings.length * 4);
+  const longTable = pos;
+  pos = align(pos + overflow * 8);
+  const store = pos;
+  pos = align(pos + storage.length);
+  const arr = spec.arrayBuffer ?? new Uint8Array(0);
+  const lit = spec.literalBuffer ?? new Uint8Array(0);
+  const arrayAt = pos;
+  pos = align(pos + (version >= 98 ? lit.length : arr.length));
+  // Code, each function 4-aligned, with its tail and exception table after it.
+  const codeAt: number[] = [];
+  const infoAt: number[] = [];
+  for (const f of spec.functions) {
+    pos = align(pos);
+    codeAt.push(pos);
+    pos += f.code.length + (f.tail?.length ?? 0);
+    pos = align(pos);
+    infoAt.push(pos);
+    if (f.exceptions) pos += 4 + f.exceptions.length * 12;
+  }
+  const b = Buffer.alloc(align(pos) + 16);
+  Buffer.from([0xc6, 0x1f, 0xbc, 0x03, 0xc1, 0x03, 0x19, 0x1f]).copy(b, 0);
+  b.writeUInt32LE(version, 8);
+  const fields: number[] = [b.length, 0, spec.functions.length, 1, 0, spec.strings.length, overflow, storage.length];
+  if (version >= 89) fields.push(0, 0); // BigInts
+  fields.push(0, 0); // regular expressions
+  if (version <= 96) fields.push(arr.length, 0, 0); // array, object key and object value buffers
+  else fields.push(lit.length, 0, 0, 0); // literal buffer, key buffer, shapes, string switches
+  fields.push(0, 0); // segment id, CommonJS modules
+  if (version >= 84) fields.push(0); // function sources
+  fields.push(0); // debug info offset
+  fields.forEach((v, i) => b.writeUInt32LE(v, 32 + i * 4));
+  spec.functions.forEach((f, i) => {
+    const o = fnHeaders + i * small;
+    const off = codeAt[i] ?? 0;
+    const flags = f.exceptions ? 0x08 : 0;
+    if (version <= 96) {
+      b.writeUInt32LE((off | ((f.params ?? 1) << 25)) >>> 0, o);
+      b.writeUInt32LE((f.code.length | (f.name << 15)) >>> 0, o + 4);
+      b.writeUInt32LE(((infoAt[i] ?? 0) | ((f.frame ?? 16) << 25)) >>> 0, o + 8);
+      b[o + 15] = flags;
+    } else {
+      b.writeUInt32LE((off | ((f.params ?? 1) << 25)) >>> 0, o);
+      b.writeUInt32LE((f.code.length | (f.name << 14)) >>> 0, o + 4);
+      b[o + 8] = f.frame ?? 16;
+      b[o + 11] = flags;
+    }
+    Buffer.from(f.code).copy(b, off);
+    if (f.tail) Buffer.from(f.tail).copy(b, off + f.code.length);
+    if (f.exceptions) {
+      const at = infoAt[i] ?? 0;
+      b.writeUInt32LE(f.exceptions.length, at);
+      f.exceptions.forEach((e, k) => e.forEach((v, j) => b.writeUInt32LE(v, at + 4 + k * 12 + j * 4)));
+    }
+  });
+  b.writeUInt32LE(spec.strings.length, kinds); // one run of plain strings
+  let so = 0;
+  let long = 0;
+  spec.strings.forEach((s, i) => {
+    const utf16 = wide[i] ? 1 : 0;
+    if (s.length >= 255) {
+      b.writeUInt32LE(((long << 1) | utf16 | (255 << 24)) >>> 0, table + i * 4);
+      b.writeUInt32LE(so, longTable + long * 8);
+      b.writeUInt32LE(s.length, longTable + long * 8 + 4);
+      long++;
+    } else b.writeUInt32LE(((so << 1) | utf16 | (s.length << 24)) >>> 0, table + i * 4);
+    so += s.length * (utf16 ? 2 : 1);
+  });
+  storage.copy(b, store);
+  Buffer.from(version >= 98 ? lit : arr).copy(b, arrayAt);
+  return new Uint8Array(b);
+}
+
+/** Encode one instruction with an opcode table from HERMES_OPCODE_TABLES (operand sizes from the table). */
+export function hbcInst(table: string, name: string, ...operands: number[]): Uint8Array {
+  const ops = table.split(' ');
+  const index = ops.findIndex((o) => o.split(':')[0] === name);
+  if (index < 0) throw new Error(`no opcode ${name}`);
+  const types = ops[index]?.split(':')[1] ?? '';
+  const out = Buffer.alloc(64);
+  out[0] = index;
+  let p = 1;
+  [...types].forEach((t, i) => {
+    const v = operands[i] ?? 0;
+    switch (t) {
+      case 'r':
+      case 'b':
+        p = out.writeUInt8(v, p);
+        break;
+      case 'a':
+        p = out.writeInt8(v, p);
+        break;
+      case 'h':
+        p = out.writeUInt16LE(v, p);
+        break;
+      case 'w':
+      case 'R':
+        p = out.writeUInt32LE(v >>> 0, p);
+        break;
+      case 'A':
+      case 'i':
+        p = out.writeInt32LE(v, p);
+        break;
+      case 'd':
+        p = out.writeDoubleLE(v, p);
+        break;
+    }
+  });
+  return new Uint8Array(out.subarray(0, p));
+}

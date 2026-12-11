@@ -407,7 +407,7 @@ describe('mobile handlers through the dispatcher', () => {
     expect(entry.record.children?.files).toEqual([
       { path: 'managed/MyApp.Core.dll', main: true, note: "the app's .NET code" },
       { path: 'managed/MyApp.dll', main: true, note: "the app's .NET code" },
-      { path: 'classes.dex', main: false, note: 'Java / Kotlin code' },
+      { path: 'classes.dex', note: 'Java / Kotlin code' },
     ]);
     const md = await fs.readFile(path.join(entry.outputDir, 'index.md'), 'utf8');
     expect(md).toContain('assembly store format 2 (arm64-v8a, in a shared library), 4 assemblies');
@@ -467,7 +467,7 @@ describe('mobile handlers through the dispatcher', () => {
     const enc = ok(await defaults(root).dispatcher.decompile(await writeFile(root, 'enc.ipa', make(true))));
     expect(enc.handlerId).toBe('mobile-app');
     expect(enc.record.warnings.join(' ')).toMatch(/encrypted with App Store FairPlay/);
-    expect(enc.record.children?.files).toEqual([]);
+    expect(enc.record.children?.files ?? []).toEqual([]);
     expect(await fs.readFile(path.join(enc.outputDir, 'Payload/App.app/Info.plist'), 'utf8')).toContain('<key>CFBundleIdentifier</key>');
     const md = await fs.readFile(path.join(enc.outputDir, 'index.md'), 'utf8');
     expect(md).toContain('com.example.app');

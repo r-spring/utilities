@@ -204,7 +204,7 @@ export class MobileAppHandler implements Handler {
       facts.push(`Executable: ${executable.slice(appRoot.length)}: ${text}`);
       if (enc) warnings.push(`The app's executable is encrypted with App Store FairPlay. ${ENCRYPTED_ADVICE}`);
       rows.push({ file: executable, what: 'the iOS executable (native code)', next: enc ? 'not decompiled: encrypted' : fw ? '"Decompile Deeply" with native code on, or Decompile With… Ghidra' : 'Ghidra (native code)' });
-      if (!enc) children.push({ path: executable, main: !fw, note: "the app's executable" });
+      if (!enc) children.push(hint(executable, !fw, "the app's executable"));
     }
 
     // 5. The frameworks.
@@ -218,7 +218,7 @@ export class MobileAppHandler implements Handler {
         if (!written.has(b)) return;
         const v = hermes.get(b);
         rows.push({ file: b, what: v !== undefined ? `JavaScript compiled to Hermes bytecode (version ${v})` : 'JavaScript bundle', next: v !== undefined ? 'Hermes disassembler' : 'JavaScript step' });
-        children.push({ path: b, main: i === 0, note: i === 0 ? 'the app\'s JavaScript' : 'another JavaScript bundle' });
+        children.push(hint(b, i === 0, i === 0 ? "the app's JavaScript" : 'another JavaScript bundle'));
       });
     }
     if (fw?.dotnet) {
@@ -301,7 +301,7 @@ export class MobileAppHandler implements Handler {
     for (const d of dex) {
       if (!written.has(d)) continue;
       rows.push({ file: d, what: 'Java / Kotlin code (Android side)', next: fw ? '"Decompile Deeply", or Decompile With… Jadx for the whole app' : 'Jadx' });
-      children.push({ path: d, main: false, note: 'Java / Kotlin code' });
+      children.push(hint(d, false, 'Java / Kotlin code'));
     }
     if (fullIpa && !executable) notes.push('Info.plist does not name an executable that is in the package.');
 
@@ -338,6 +338,11 @@ export class MobileAppHandler implements Handler {
 const ENCRYPTED_ADVICE =
   'Encrypted code can only be decrypted on an iPhone or iPad that has the app installed (with a jailbreak or a debugging tool); a copy from the App Store or from a backup stays encrypted. Decompiling it as it is would only show ciphertext.';
 
+/** A child file; `main` only when set (results store it that way). */
+export function hint(rel: string, main: boolean, note: string): ChildHint {
+  return main ? { path: rel, main: true, note } : { path: rel, note };
+}
+
 function cell(s: string): string {
   return s.replace(/\|/g, '\\|');
 }
@@ -347,7 +352,7 @@ function addAssemblies(rels: string[], unity: boolean, rows: Row[], children: Ch
   const ownSet = new Set(own);
   own.forEach((rel, i) => {
     rows.push({ file: rel, what: 'the app\'s own .NET code', next: i < MAX_MAIN ? 'ILSpy (C#)' : 'ILSpy, with "Decompile Deeply"' });
-    children.push({ path: rel, main: i < MAX_MAIN, note: 'the app\'s .NET code' });
+    children.push(hint(rel, i < MAX_MAIN, "the app's .NET code"));
   });
   const others = rels.filter((r) => !ownSet.has(r));
   if (others.length > 0) rows.push({ file: `${others.length} more assemblies`, what: '.NET runtime, platform bindings and libraries', next: 'not decompiled (open one to decompile it)' });

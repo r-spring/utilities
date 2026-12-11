@@ -9,6 +9,7 @@ import { DotnetIlspyHandler } from './dotnet.js';
 import { WasmWabtHandler } from './wasm.js';
 import { MobileAppHandler } from './mobileApp.js';
 import { BinaryPlistHandler, XamarinAssemblyHandler } from './mobileFiles.js';
+import { HermesHandler } from './hermes.js';
 
 export interface DefaultHandlerOptions {
   /** How webcrack is loaded; tests pass a stub. */
@@ -25,6 +26,7 @@ export function createDefaultHandlers(opts: DefaultHandlerOptions = {}): Handler
     new MobileAppHandler(),
     new XamarinAssemblyHandler(),
     new BinaryPlistHandler(),
+    new HermesHandler(),
     opts.webcrackLoader ? new WebcrackHandler(opts.webcrackLoader) : new WebcrackHandler(),
     // External tools: found on the machine or downloaded on first use (pinned and checked).
     new JadxHandler(),

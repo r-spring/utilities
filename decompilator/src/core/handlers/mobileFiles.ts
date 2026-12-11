@@ -7,6 +7,7 @@ import { rankAssemblies } from '../mobile/frameworks.js';
 import { parseBinaryPlist, plistToXml } from '../mobile/plist.js';
 import { formatBytes } from '../util/bytes.js';
 import { exists } from './common.js';
+import { hint } from './mobileApp.js';
 
 /**
  * Single files from mobile packages: .NET for Android assembly stores and packed
@@ -39,7 +40,7 @@ export class XamarinAssemblyHandler implements Handler {
     const single = rep.assemblies.length === 1 ? rep.assemblies[0] : undefined;
     const files: ChildHint[] = single
       ? [{ path: single.rel, main: true, note: 'the unpacked assembly' }]
-      : own.map((rel, i) => ({ path: rel, main: i < 6, note: "the app's .NET code" }));
+      : own.map((rel, i) => hint(rel, i < 6, "the app's .NET code"));
     const md = [
       `# ${ctx.input.name}`,
       '',
