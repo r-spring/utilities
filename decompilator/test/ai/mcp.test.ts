@@ -41,7 +41,7 @@ describe('MCP server (in memory)', () => {
   it('decompiles and reads back through tool calls, refusing paths outside --allow', async () => {
     const root = await tempDir();
     const allowed = path.join(root, 'allowed');
-    const file = await writeFile(allowed, 'app.jar', jar());
+    await writeFile(allowed, 'app.jar', jar());
     const secret = await writeFile(root, 'secret.jar', jar('secret'));
     const client = await connect(root, [allowed]);
 

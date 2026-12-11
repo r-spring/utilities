@@ -158,7 +158,7 @@ export class PromptPolicy implements AccessPolicy {
     return realFile(abs, input);
   }
 
-  allowsSource(): Promise<boolean> {
+  allowsSource(_sourcePath: string): Promise<boolean> {
     return Promise.resolve(true);
   }
 }
