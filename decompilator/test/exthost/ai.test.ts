@@ -44,7 +44,8 @@ describe('Decompilator AI tools in VS Code', function () {
     const ours = vscode.lm.tools.filter((t) => t.name.startsWith('decompilator_'));
     assert.deepEqual(ours.map((t) => t.name).sort(), [...TOOLS].sort());
     const decompile = ours.find((t) => t.name === 'decompilator_decompile');
-    assert.ok(decompile?.inputSchema, 'decompile has no input schema');
+    assert.ok(decompile, 'decompile is not registered');
+    assert.ok(decompile.inputSchema, 'decompile has no input schema');
     assert.match(decompile.description, /result id/);
   });
 
