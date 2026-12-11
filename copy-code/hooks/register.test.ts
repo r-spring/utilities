@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import { bridgeUri, clipboardArgvs, names, openUriArgvs, parseBridge, shellOf, spans } from './register'
 
-const BRIDGE = { token: 'abcdefghijklmnopqrstuvwxyz012345', scheme: 'vscode' }
+const BRIDGE = { token: 'abcdefghijklmnopqrstuvwxyz012345', scheme: 'vscode', id: 'r-spring.copy-code-buttons' }
 
 test('commands are told apart from other gold text', async () => {
   expect(spans('Run `make build`, then `git status`; see `83932acee` and ```\nx\n```.')).toEqual([
@@ -28,10 +28,10 @@ test('programs added in the options get a run button in the right terminal', asy
 
 test('the bridge link carries the exact command, base64url, and the token', async () => {
   expect(bridgeUri('make build', 'bash', BRIDGE)).toBe(
-    'vscode://r-spring.copy-code/run?shell=bash&cmd=bWFrZSBidWlsZA&token=abcdefghijklmnopqrstuvwxyz012345',
+    'vscode://r-spring.copy-code-buttons/run?shell=bash&cmd=bWFrZSBidWlsZA&token=abcdefghijklmnopqrstuvwxyz012345',
   )
   const uri = bridgeUri("git log -1; Write-Host 'ä'", 'pwsh', { ...BRIDGE, scheme: 'vscodium' })
-  expect(/^vscodium:\/\/r-spring\.copy-code\/run\?shell=pwsh&cmd=[A-Za-z0-9_-]+&token=[A-Za-z0-9_-]+$/.test(uri)).toBe(true)
+  expect(/^vscodium:\/\/r-spring\.copy-code-buttons\/run\?shell=pwsh&cmd=[A-Za-z0-9_-]+&token=[A-Za-z0-9_-]+$/.test(uri)).toBe(true)
   expect(openUriArgvs(uri, 'windows')[0]?.at(-1)).toBe(`Start-Process '${uri}'`)
   expect(openUriArgvs(uri, 'macos')).toEqual([['open', uri]])
   expect(clipboardArgvs('linux')[0]).toEqual(['wl-copy'])
@@ -84,5 +84,8 @@ test('a bridge file that could change the link is refused', async () => {
   expect(parseBridge(JSON.stringify(BRIDGE))).toEqual(BRIDGE)
   expect(parseBridge(JSON.stringify({ ...BRIDGE, token: "x' ; calc" }))).toBe(null)
   expect(parseBridge(JSON.stringify({ ...BRIDGE, scheme: 'VS Code' }))).toBe(null)
+  expect(parseBridge(JSON.stringify({ ...BRIDGE, id: 'evil.example/run?x' }))).toBe(null)
+  // extension 1.0.0 wrote no id: its links go to its own
+  expect(parseBridge(JSON.stringify({ token: BRIDGE.token, scheme: 'vscode' }))?.id).toBe('r-spring.copy-code')
   expect(parseBridge('not json')).toBe(null)
 })

@@ -1,8 +1,8 @@
 {
-  "name": "copy-code",
+  "name": "copy-code-buttons",
   "displayName": "Copy Code for Claude Code",
   "description": "Copy and run buttons under Claude Code's replies: one click copies a piece of inline code, one click runs a command in this window's terminal.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "publisher": "r-spring",
   "license": "MIT",
   "icon": "media/icon.png",

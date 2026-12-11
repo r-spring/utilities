@@ -4,11 +4,12 @@
 // The mod draws a copy button under Claude's reply for each piece of inline code, and a run button for each one that
 // is a command. A run button opens a link that this extension answers:
 //
-//   <scheme>://r-spring.copy-code/run?shell=pwsh|bash|default&cmd=<base64url>[&confirm=1]&token=<secret>
+//   <scheme>://<this extension's id>/run?shell=pwsh|bash|default&cmd=<base64url>[&confirm=1]&token=<secret>
 //
 // and the command is typed into this window's own terminal, started in the first workspace folder.
 //
-// The secret is in <home>/.copy-code/bridge.json, which this extension writes and the mod reads. A link without it is
+// The secret is in <home>/.copy-code/bridge.json, which this extension writes and the mod reads, with the editor's
+// link scheme and this extension's id. A link without it is
 // refused: any web page can open a link, and only a program on this computer can read that file.
 
 const vscode = require("vscode");
@@ -31,9 +32,9 @@ const readText = (file) => {
 	}
 };
 
-/** Makes the bridge file right for this editor: one lasting token, and this editor's link scheme. */
-function writeBridge() {
-	const { text } = bridgeFile(readText(BRIDGE_FILE), vscode.env.uriScheme);
+/** Makes the bridge file right for this editor: one lasting token, this editor's link scheme, this extension's id. */
+function writeBridge(id) {
+	const { text } = bridgeFile(readText(BRIDGE_FILE), vscode.env.uriScheme, id.toLowerCase());
 	if (text === null) return;
 	fs.mkdirSync(BRIDGE_DIR, { recursive: true, mode: 0o700 });
 	fs.writeFileSync(BRIDGE_FILE, text, { mode: 0o600 });
@@ -110,7 +111,7 @@ async function offerMod(context) {
 
 exports.activate = (context) => {
 	try {
-		writeBridge();
+		writeBridge(context.extension.id);
 	} catch (error) {
 		vscode.window.showWarningMessage(`Copy Code: could not write ${BRIDGE_FILE}, so run buttons stay hidden. ${error.message}`);
 	}

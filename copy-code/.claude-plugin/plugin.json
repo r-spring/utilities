@@ -1,6 +1,6 @@
 {
   "name": "copy-code",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Copy and run buttons for the inline code in Claude's replies",
   "author": { "name": "Robert Spring" },
   "homepage": "https://github.com/r-spring/copy-code",

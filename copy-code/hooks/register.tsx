@@ -72,17 +72,22 @@ const utf8 = (s: string) => {
 const base64url = (code: string) => base64(utf8(code)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 
 /** What the Copy Code editor extension leaves in `<home>/.copy-code/bridge.json`: the secret its links must carry,
- * and the link scheme of the editor it runs in (`vscode`, `vscodium`, `cursor`, ...). */
-export type Bridge = { token: string; scheme: string }
+ * the link scheme of the editor it runs in (`vscode`, `vscodium`, `cursor`, ...), and the extension's own id, which
+ * its links are addressed to. */
+export type Bridge = { token: string; scheme: string; id: string }
 
-/** The bridge file's content, or null when it is not one. Both values go into a link unescaped, so both are held to
+// The id of extension 1.0.0, which wrote no id.
+const FIRST_ID = 'r-spring.copy-code'
+
+/** The bridge file's content, or null when it is not one. The values go into a link unescaped, so each is held to
  * characters that need no escaping. */
 export function parseBridge(text: string): Bridge | null {
   try {
-    const { token, scheme } = JSON.parse(text) as Partial<Bridge>
+    const { token, scheme, id = FIRST_ID } = JSON.parse(text) as Partial<Bridge>
     if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{20,200}$/.test(token)) return null
     if (typeof scheme !== 'string' || !/^[a-z][a-z0-9.+-]{0,40}$/.test(scheme)) return null
-    return { token, scheme }
+    if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,60}\.[a-z0-9][a-z0-9-]{0,60}$/.test(id)) return null
+    return { token, scheme, id }
   } catch {
     return null
   }
@@ -93,7 +98,7 @@ export function parseBridge(text: string): Bridge | null {
  * so no quoting can change it, and the extension runs nothing from a link without its token. */
 export function bridgeUri(code: string, shell: Shell, bridge: Bridge): string {
   const confirm = DESTRUCTIVE.test(code) ? '&confirm=1' : ''
-  return `${bridge.scheme}://r-spring.copy-code/run?shell=${shell}&cmd=${base64url(code)}${confirm}&token=${bridge.token}`
+  return `${bridge.scheme}://${bridge.id}/run?shell=${shell}&cmd=${base64url(code)}${confirm}&token=${bridge.token}`
 }
 
 export type Platform = 'macos' | 'windows' | 'wsl' | 'linux' | 'unknown'

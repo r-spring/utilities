@@ -25,13 +25,14 @@ function tokenOf(text) {
 }
 
 /**
- * What the bridge file should hold for an editor with this link scheme, given the file's text now (null: no file).
+ * What the bridge file should hold for this extension (`id`, the name its links are addressed to) in an editor with
+ * this link scheme, given the file's text now (null: no file).
  * The token is kept once made, so every editor window and every Claude session share one. Returns the token and the
  * text to write, or `text: null` when the file is already right.
  */
-function bridgeFile(current, scheme) {
+function bridgeFile(current, scheme, id) {
 	const token = (current && tokenOf(current)) || newToken();
-	const text = `${JSON.stringify({ token, scheme }, null, "\t")}\n`;
+	const text = `${JSON.stringify({ token, scheme, id }, null, "\t")}\n`;
 	return { token, text: text === current ? null : text };
 }
 

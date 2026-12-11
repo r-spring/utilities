@@ -45,7 +45,7 @@ Claude Code draws its own replies, so only a mod can put buttons there. A mod ca
 
 You need Claude Code 2.1.275 or later.
 
-1. Install **Copy Code for Claude Code** (`r-spring.copy-code`) from the Extensions view of VS Code, or from Open VSX in VSCodium, Cursor and other editors.
+1. Install **Copy Code for Claude Code** (`r-spring.copy-code-buttons`) from the Extensions view of VS Code, or from Open VSX in VSCodium, Cursor and other editors.
 2. The extension offers to install the mod. Say yes, or run this yourself in a terminal:
 
    ```
@@ -65,7 +65,7 @@ To get copy buttons alone, with no editor extension, do step 2 only.
 
 ## How a run button stays safe
 
-A run button opens a link (`vscode://r-spring.copy-code/run?...`) that the extension answers. Any web page can open a link like that, so the extension checks three things before it types anything:
+A run button opens a link (`vscode://r-spring.copy-code-buttons/run?...`) that the extension answers. Any web page can open a link like that, so the extension checks three things before it types anything:
 
 - **A secret.** The extension keeps a random token in `.copy-code/bridge.json` in your home folder. The mod reads it and puts it in each link. A link without it is refused, and only a program on your computer can read that file.
 - **One line.** A command that holds a line break is refused, so a link cannot smuggle in a second command.
@@ -90,7 +90,7 @@ The command **Copy Code: Install the Claude Code Mod** runs the install line aga
 ## What it touches on your computer
 
 - It sends nothing over the network.
-- The extension writes `.copy-code/bridge.json` in your home folder: the token and the name of your editor's link scheme.
+- The extension writes `.copy-code/bridge.json` in your home folder: the token, the name of your editor's link scheme, and the extension's id.
 - The extension reads Claude Code's `settings.json` and `plugins/installed_plugins.json` only to see whether the mod is already there, so it does not offer to install it twice.
 - Where a surface has no clipboard of its own, the mod copies with the operating system's tool: PowerShell `Set-Clipboard`, `pbcopy`, `wl-copy` or `xclip`.
 
