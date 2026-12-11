@@ -78,7 +78,12 @@ export interface ToolInfo {
 }
 
 export type Availability =
-  | { available: true; tool?: ToolInfo | undefined }
+  | {
+      available: true;
+      tool?: ToolInfo | undefined;
+      /** Tools that will be downloaded (after asking) on first use. */
+      downloads?: import('./toolchain/manager.js').DownloadInfo[] | undefined;
+    }
   | { available: false; reason: string };
 
 /** An external program a handler starts. Used for the "confirm before running" prompt. */

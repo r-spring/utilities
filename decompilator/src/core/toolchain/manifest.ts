@@ -1,320 +1,330 @@
-import type { ToolManifest } from './types.js';
+import type { Platform, ToolDownload, ToolManifest } from './types.js';
 
 /**
- * Tool download manifest — generated from `docs/plans/manifest-fragments/*.json`.
+ * Every tool Decompilator may download, pinned by URL, SHA-256 and size.
  *
- * Every URL + SHA-256 below was verified live on **2026-05-17** by the five
- * deep-research / validation agents under `docs/plans/`. The verification
- * trail for each entry lives in that tier's plan doc; see:
- *   docs/plans/tier1_native_dotnet_java.md     (Java + Android tools)
- *   docs/plans/tier2_scripting.md              (Python/Lua/Nuitka)
- *   docs/plans/tier3_web_wasm.md               (WASM toolchain)
- *   docs/plans/tier4_firmware_installers.md    (archives + installers + UEFI)
+ * Where each hash comes from is written next to it. Checked on 2026-12-11:
+ * - "GitHub digest": the `digest` field GitHub reports for the release asset
+ *   (`gh api repos/<owner>/<repo>/releases/tags/<tag>`); for Temurin and wabt it was
+ *   also compared with the vendor's own `.sha256.txt` / `.sha256` file next to it.
+ * - "self-hashed": the file was downloaded and hashed, because the vendor publishes no
+ *   SHA-256; the vendor checksum that does exist (Maven SHA-1, NuGet SHA-512, Microsoft
+ *   SHA-512) was checked first.
  *
- * Entries marked with `sha256: ''` are KNOWN-OUTSTANDING — they require either
- * a self-hosted mirror build (pycdc, unluac) or a manual `curl … && sha256sum`
- * pass (nuitka-extractor, ByteCodeLLM). The toolchain manager always refuses to
- * install an entry with an empty sha256; checksum checking cannot be turned off.
- *
- * Not wired to any handler in 0.2.0: the downloader arrives in the next milestone.
+ * The toolchain manager refuses a download whose size or SHA-256 differs. There is no
+ * way to turn checking off. Changing a pin changes the CI cache key (the integration
+ * job hashes this file), so new pins are always downloaded and checked in CI.
  */
+
+const GH = 'https://github.com';
+
+/** The same file for every platform (a JAR). */
+function everywhere(dl: ToolDownload): Partial<Record<Platform, ToolDownload>> {
+  return { 'win32-x64': dl, 'darwin-x64': dl, 'darwin-arm64': dl, 'linux-x64': dl, 'linux-arm64': dl };
+}
+
+const TEMURIN_JRE = `${GH}/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2`;
+const TEMURIN_JDK = `${GH}/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2`;
+const WABT = `${GH}/WebAssembly/wabt/releases/download/1.0.42`;
+const NUGET = 'https://api.nuget.org/v3-flatcontainer';
+const DOTNET = 'https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16';
+
 export const MANIFEST: ToolManifest = {
-  // ─────────────────────────── Tier-1 (JVM tools) ───────────────────────────
+  // ───────────────────────────── Java runtimes ─────────────────────────────
 
-  vineflower: {
-    id: 'vineflower',
-    displayName: 'Vineflower (Java decompiler)',
-    homepage: 'https://github.com/Vineflower/vineflower',
-    license: 'Apache-2.0',
-    versionArg: '--help',
-    downloads: jarEverywhere(
-      'https://github.com/Vineflower/vineflower/releases/download/1.12.0/vineflower-1.12.0.jar',
-      '1dfcfe974395734fa467ce620661c7623d05ba83670de0529b1fbd63ff548b9d',
-      'vineflower-1.12.0.jar',
-    ),
-  },
-
-  cfr: {
-    id: 'cfr',
-    displayName: 'CFR (Java decompiler)',
-    homepage: 'https://github.com/leibnitz27/cfr',
-    license: 'MIT-style',
-    versionArg: '--help',
-    downloads: jarEverywhere(
-      'https://github.com/leibnitz27/cfr/releases/download/0.152/cfr-0.152.jar',
-      'f686e8f3ded377d7bc87d216a90e9e9512df4156e75b06c655a16648ae8765b2',
-      'cfr-0.152.jar',
-    ),
-  },
-
-  jadx: {
-    id: 'jadx',
-    displayName: 'JADX (Android decompiler)',
-    homepage: 'https://github.com/skylot/jadx',
-    license: 'Apache-2.0',
-    versionArg: '--version',
-    downloads: zipEverywhere(
-      'https://github.com/skylot/jadx/releases/download/v1.5.5/jadx-1.5.5.zip',
-      '', // [VERIFY-HASH] — see docs/plans/tier1_native_dotnet_java.md
-      'bin/jadx',
-    ),
-  },
-
-  // ─────────────────────────── Tier-2 (scripting) ───────────────────────────
-
-  'pyinstxtractor-ng': {
-    id: 'pyinstxtractor-ng',
-    displayName: 'pyinstxtractor-ng',
-    homepage: 'https://github.com/pyinstxtractor/pyinstxtractor-ng',
-    license: 'GPL-3.0',
-    versionArg: '--help',
+  // Used by JADX, Vineflower and CFR when no Java 17+ is installed.
+  // Hashes: GitHub digest, equal to Adoptium's .sha256.txt files.
+  'temurin-jre': {
+    id: 'temurin-jre',
+    name: 'Java runtime (Eclipse Temurin JRE)',
+    version: '21.0.13.1+2',
+    purpose: 'Runs JADX, Vineflower and CFR when no Java 17 or newer is installed',
+    homepage: 'https://adoptium.net',
+    license: 'GPL-2.0-only WITH Classpath-exception-2.0',
     downloads: {
       'win32-x64': {
-        url: 'https://github.com/pyinstxtractor/pyinstxtractor-ng/releases/download/2026.04.07/pyinstxtractor-ng.exe',
-        sha256: 'd19488732ff8237f5a1ed47d2a3d36620077975854854102e65837c5aad69ca5',
-        archive: 'none',
-        executable: 'pyinstxtractor-ng.exe',
+        url: `${TEMURIN_JRE}/OpenJDK21U-jre_x64_windows_hotspot_21.0.13.1_2.zip`,
+        sha256: 'e15ee1e54a5a3b38027a09cedfa87bc3348d7dd3ce50866dd3d9671d7fffc6c1',
+        size: 49_108_427,
+        archive: 'zip',
+        strip: 1,
+        entry: 'bin/java.exe',
       },
       'linux-x64': {
-        url: 'https://github.com/pyinstxtractor/pyinstxtractor-ng/releases/download/2026.04.07/pyinstxtractor-ng',
-        sha256: '3bbe30d2996e2003bfce2a189a66a4566a0035326cd21a22d2bd88c0938a13b9',
-        archive: 'none',
-        executable: 'pyinstxtractor-ng',
+        url: `${TEMURIN_JRE}/OpenJDK21U-jre_x64_linux_hotspot_21.0.13.1_2.tar.gz`,
+        sha256: '18f44fab9065217f3ba61d0eef8a7b5f3c3713aa7293001b0d4ac10ede3850f0',
+        size: 52_190_567,
+        archive: 'tar.gz',
+        strip: 1,
+        entry: 'bin/java',
+      },
+      'linux-arm64': {
+        url: `${TEMURIN_JRE}/OpenJDK21U-jre_aarch64_linux_hotspot_21.0.13.1_2.tar.gz`,
+        sha256: '52bc58323d9266538a6361a3cf8365fc1186dd9510d7f33f623681c4aabb7e72',
+        size: 51_283_573,
+        archive: 'tar.gz',
+        strip: 1,
+        entry: 'bin/java',
+      },
+      'darwin-x64': {
+        url: `${TEMURIN_JRE}/OpenJDK21U-jre_x64_mac_hotspot_21.0.13.1_2.tar.gz`,
+        sha256: '10cee6ba4cd83fd4613a3f0bb3ef9dddd68c68d5f3ccfcc7e456707c9e1eafe0',
+        size: 41_907_486,
+        archive: 'tar.gz',
+        strip: 1,
+        entry: 'Contents/Home/bin/java',
+      },
+      'darwin-arm64': {
+        url: `${TEMURIN_JRE}/OpenJDK21U-jre_aarch64_mac_hotspot_21.0.13.1_2.tar.gz`,
+        sha256: '848feb1906c7de79de4f8391636042193fbd46eff86e26299506c4656f62c260',
+        size: 47_946_379,
+        archive: 'tar.gz',
+        strip: 1,
+        entry: 'Contents/Home/bin/java',
       },
     },
   },
 
-  'nuitka-extractor': {
-    id: 'nuitka-extractor',
-    displayName: 'nuitka-extractor',
-    homepage: 'https://github.com/extremecoders-re/nuitka-extractor',
+  // Ghidra compiles its scripts, so it needs a JDK, and Ghidra 12.2 needs Java 25.
+  // Downloaded only for Ghidra, and only when no suitable JDK is installed.
+  // Hashes: GitHub digest, equal to Adoptium's .sha256.txt files.
+  'temurin-jdk': {
+    id: 'temurin-jdk',
+    name: 'Java development kit for Ghidra (Eclipse Temurin JDK)',
+    version: '25.0.5.1+2',
+    purpose: 'Runs Ghidra when no suitable JDK is installed',
+    homepage: 'https://adoptium.net',
+    license: 'GPL-2.0-only WITH Classpath-exception-2.0',
+    downloads: {
+      'win32-x64': {
+        url: `${TEMURIN_JDK}/OpenJDK25U-jdk_x64_windows_hotspot_25.0.5.1_2.zip`,
+        sha256: '849d380ab0a64d9098e7d3a2de28beb73841c3b255c8284f019ccd8748c5eb5b',
+        size: 141_295_462,
+        archive: 'zip',
+        strip: 1,
+        entry: 'bin/java.exe',
+      },
+      'linux-x64': {
+        url: `${TEMURIN_JDK}/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz`,
+        sha256: '760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0',
+        size: 141_362_230,
+        archive: 'tar.gz',
+        strip: 1,
+        entry: 'bin/java',
+      },
+      'linux-arm64': {
+        url: `${TEMURIN_JDK}/OpenJDK25U-jdk_aarch64_linux_hotspot_25.0.5.1_2.tar.gz`,
+        sha256: 'c37879e0d08eeb1baa69fcbb7758cd455b7b1c0ceab1e2a136ccb1713c530984',
+        size: 140_197_557,
+        archive: 'tar.gz',
+        strip: 1,
+        entry: 'bin/java',
+      },
+      'darwin-x64': {
+        url: `${TEMURIN_JDK}/OpenJDK25U-jdk_x64_mac_hotspot_25.0.5.1_2.tar.gz`,
+        sha256: 'b4b96fb7b9babd1b4faab1238e1835d0d7dd77b0690d220643c749a9ac00db36',
+        size: 120_339_006,
+        archive: 'tar.gz',
+        strip: 1,
+        entry: 'Contents/Home/bin/java',
+      },
+      'darwin-arm64': {
+        url: `${TEMURIN_JDK}/OpenJDK25U-jdk_aarch64_mac_hotspot_25.0.5.1_2.tar.gz`,
+        sha256: '248353ea41be39d5d2c1c67c7ce0ae4d1668966aacd0c5308464bc1be42f677b',
+        size: 136_452_381,
+        archive: 'tar.gz',
+        strip: 1,
+        entry: 'Contents/Home/bin/java',
+      },
+    },
+  },
+
+  // ───────────────────────────── Java and Android decompilers ─────────────────────────────
+
+  // Hash: GitHub digest.
+  jadx: {
+    id: 'jadx',
+    name: 'JADX',
+    version: '1.5.7',
+    purpose: 'Decompiles Android apps (APK, AAB, DEX) with their resources, and Java',
+    homepage: 'https://github.com/skylot/jadx',
+    license: 'Apache-2.0',
+    downloads: everywhere({
+      url: `${GH}/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip`,
+      sha256: '1755e4242ade71a077438723689f404079592ec7764a3a0572f98fef94ebcbf3',
+      size: 74_766_896,
+      archive: 'zip',
+      entry: 'lib/jadx-1.5.7-all.jar',
+    }),
+  },
+
+  // Hash: GitHub digest.
+  vineflower: {
+    id: 'vineflower',
+    name: 'Vineflower',
+    version: '1.12.0',
+    purpose: 'Decompiles Java class files and JARs',
+    homepage: 'https://github.com/Vineflower/vineflower',
+    license: 'Apache-2.0',
+    downloads: everywhere({
+      url: `${GH}/Vineflower/vineflower/releases/download/1.12.0/vineflower-1.12.0.jar`,
+      sha256: '1dfcfe974395734fa467ce620661c7623d05ba83670de0529b1fbd63ff548b9d',
+      size: 1_633_863,
+      archive: 'none',
+      entry: 'vineflower-1.12.0.jar',
+    }),
+  },
+
+  // Hash: self-hashed (the 2021 release has no GitHub digest); its SHA-1
+  // 48ef4892cfe8feffddbbd0ff077735140557db74 equals Maven Central's org.benf:cfr:0.152 .sha1.
+  cfr: {
+    id: 'cfr',
+    name: 'CFR',
+    version: '0.152',
+    purpose: 'Decompiles Java class files and JARs (fallback)',
+    homepage: 'https://github.com/leibnitz27/cfr',
+    license: 'MIT',
+    downloads: everywhere({
+      url: `${GH}/leibnitz27/cfr/releases/download/0.152/cfr-0.152.jar`,
+      sha256: 'f686e8f3ded377d7bc87d216a90e9e9512df4156e75b06c655a16648ae8765b2',
+      size: 2_162_315,
+      archive: 'none',
+      entry: 'cfr-0.152.jar',
+    }),
+  },
+
+  // ───────────────────────────── .NET ─────────────────────────────
+
+  // ilspycmd from nuget.org. Windows x64 and Linux x64 get the Native AOT build, which
+  // needs no .NET runtime; other platforms get the framework-dependent build, which
+  // runs on .NET 10 (an installed one, or `dotnet-runtime` below).
+  // Hashes: self-hashed; each package's SHA-512 matched nuget.org's catalog packageHash.
+  ilspycmd: {
+    id: 'ilspycmd',
+    name: 'ILSpy command line (ilspycmd)',
+    version: '11.2.0.10050',
+    purpose: 'Decompiles .NET assemblies to C# projects',
+    homepage: 'https://github.com/icsharpcode/ILSpy',
     license: 'MIT',
     downloads: {
       'win32-x64': {
-        url: 'https://github.com/extremecoders-re/nuitka-extractor/releases/download/2024.01.11/nuitka-extractor.exe',
-        sha256: '', // [VERIFY-HASH] — gh API has no digest for this 2024 release
-        archive: 'none',
-        executable: 'nuitka-extractor.exe',
+        url: `${NUGET}/ilspycmd.win-x64/11.2.0.10050/ilspycmd.win-x64.11.2.0.10050.nupkg`,
+        sha256: 'b67478eb22fedff149c37e7dd4512d716c5e1dbe7425a591ae8cf8eb773da158',
+        size: 9_134_969,
+        archive: 'zip',
+        only: 'tools/any/win-x64/',
+        entry: 'ilspycmd.exe',
       },
       'linux-x64': {
-        url: 'https://github.com/extremecoders-re/nuitka-extractor/releases/download/2024.01.11/nuitka-extractor',
-        sha256: '', // [VERIFY-HASH]
-        archive: 'none',
-        executable: 'nuitka-extractor',
+        url: `${NUGET}/ilspycmd.linux-x64/11.2.0.10050/ilspycmd.linux-x64.11.2.0.10050.nupkg`,
+        sha256: '5be3af86839e93075d103e5b4fec73a637b8d70e49c97eaf043ebe55b7c7800d',
+        size: 10_064_057,
+        archive: 'zip',
+        only: 'tools/any/linux-x64/',
+        entry: 'ilspycmd',
+      },
+      ...anyIlspy(['darwin-x64', 'darwin-arm64', 'linux-arm64']),
+    },
+  },
+
+  // Only for the framework-dependent ilspycmd, and only when no .NET 10 or newer is installed.
+  // Hashes: self-hashed; each file's SHA-512 matched Microsoft's releases.json for 10.0.16.
+  'dotnet-runtime': {
+    id: 'dotnet-runtime',
+    name: '.NET runtime',
+    version: '10.0.16',
+    purpose: 'Runs ilspycmd on macOS and Linux ARM64 when no .NET 10 or newer is installed',
+    homepage: 'https://dotnet.microsoft.com',
+    license: 'MIT',
+    downloads: {
+      'darwin-x64': {
+        url: `${DOTNET}/dotnet-runtime-10.0.16-osx-x64.tar.gz`,
+        sha256: 'd8ff8ec4cf6d5b55f30a144e24b6127a0fcf14ba1a0f88eeee29a6c1fe1288d2',
+        size: 35_621_411,
+        archive: 'tar.gz',
+        entry: 'dotnet',
+      },
+      'darwin-arm64': {
+        url: `${DOTNET}/dotnet-runtime-10.0.16-osx-arm64.tar.gz`,
+        sha256: 'fa832935df78a4fc7888645bc7adf7fa6ec402acb94b3b032e32d74904409b52',
+        size: 33_268_190,
+        archive: 'tar.gz',
+        entry: 'dotnet',
+      },
+      'linux-arm64': {
+        url: `${DOTNET}/dotnet-runtime-10.0.16-linux-arm64.tar.gz`,
+        sha256: '219cce608c7d8d1c80190c6417a7ebb92cd8889fab6c709bab765707fc8c580a',
+        size: 34_444_621,
+        archive: 'tar.gz',
+        entry: 'dotnet',
       },
     },
   },
 
-  // ─────────────────────────── Tier-3 (WASM) ───────────────────────────
+  // ───────────────────────────── WebAssembly ─────────────────────────────
 
+  // No macOS x64 build is published. Hashes: GitHub digest, equal to the .sha256 files.
   wabt: {
     id: 'wabt',
-    displayName: 'WABT — WebAssembly Binary Toolkit',
+    name: 'WABT (WebAssembly Binary Toolkit)',
+    version: '1.0.42',
+    purpose: 'Turns WebAssembly into readable pseudo-code (wasm-decompile) and text format (wasm2wat)',
     homepage: 'https://github.com/WebAssembly/wabt',
     license: 'Apache-2.0',
-    versionArg: '--version',
     downloads: {
       'win32-x64': {
-        url: 'https://github.com/WebAssembly/wabt/releases/download/1.0.41/wabt-1.0.41-windows-x64.tar.gz',
-        sha256: '37285ec7244384ffd382841f93fd23335aae846c92016a132d765c60f27a2f31',
+        url: `${WABT}/wabt-1.0.42-windows-x64.tar.gz`,
+        sha256: '62f1eb2b51aa57cf0f0b8ba333bf2c72a049930aa9c5de01dcad271c4fe48c88',
+        size: 6_519_558,
         archive: 'tar.gz',
-        archivePath: 'wabt-1.0.41/bin',
-        executable: 'wasm-decompile.exe',
-      },
-      'darwin-x64': {
-        url: 'https://github.com/WebAssembly/wabt/releases/download/1.0.41/wabt-1.0.41-macos-arm64.tar.gz',
-        sha256: 'e5269d6bbe05dfeb179e4f21111b3a641d6ccaa38b0b21d472ae5c65f8c4ff5d',
-        archive: 'tar.gz',
-        archivePath: 'wabt-1.0.41/bin',
-        executable: 'wasm-decompile',
-      },
-      'darwin-arm64': {
-        url: 'https://github.com/WebAssembly/wabt/releases/download/1.0.41/wabt-1.0.41-macos-arm64.tar.gz',
-        sha256: 'e5269d6bbe05dfeb179e4f21111b3a641d6ccaa38b0b21d472ae5c65f8c4ff5d',
-        archive: 'tar.gz',
-        archivePath: 'wabt-1.0.41/bin',
-        executable: 'wasm-decompile',
+        strip: 1,
+        entry: 'bin/wasm-decompile.exe',
       },
       'linux-x64': {
-        url: 'https://github.com/WebAssembly/wabt/releases/download/1.0.41/wabt-1.0.41-linux-x64.tar.gz',
-        sha256: '83f8122e924745fcd70636e3594bc01c4c47f2d4c8f3c63b5d70d3f83a482677',
+        url: `${WABT}/wabt-1.0.42-linux-x64.tar.gz`,
+        sha256: '84895407a6bbb80e918f33b16b2fb2206021c150b6bc9ff6f761263a745ab131',
+        size: 4_761_911,
         archive: 'tar.gz',
-        archivePath: 'wabt-1.0.41/bin',
-        executable: 'wasm-decompile',
+        strip: 1,
+        entry: 'bin/wasm-decompile',
+        executables: ['bin/wasm2wat', 'bin/wat2wasm'],
       },
       'linux-arm64': {
-        url: 'https://github.com/WebAssembly/wabt/releases/download/1.0.41/wabt-1.0.41-linux-arm64.tar.gz',
-        sha256: '5e35416ee8725dc7cc0572e4392a8117cbf008b0e34c0db65c75506b0299cdbf',
+        url: `${WABT}/wabt-1.0.42-linux-arm64.tar.gz`,
+        sha256: 'a7632c1cc66f70886441842ecf5a2ffa91a98c79e026059458451234ad013ea8',
+        size: 4_817_547,
         archive: 'tar.gz',
-        archivePath: 'wabt-1.0.41/bin',
-        executable: 'wasm-decompile',
-      },
-    },
-  },
-
-  'wasm-tools': {
-    id: 'wasm-tools',
-    displayName: 'wasm-tools (Bytecode Alliance)',
-    homepage: 'https://github.com/bytecodealliance/wasm-tools',
-    license: 'Apache-2.0 WITH LLVM-exception',
-    versionArg: '--version',
-    downloads: {
-      'win32-x64': {
-        url: 'https://github.com/bytecodealliance/wasm-tools/releases/download/v1.249.0/wasm-tools-1.249.0-x86_64-windows.zip',
-        sha256: '37803b65dccdfe8fb25c3468ce763bbb5676bc4306ca8cb1f4881946fa58bdf4',
-        archive: 'zip',
-        archivePath: 'wasm-tools-1.249.0-x86_64-windows',
-        executable: 'wasm-tools.exe',
-      },
-      'darwin-x64': {
-        url: 'https://github.com/bytecodealliance/wasm-tools/releases/download/v1.249.0/wasm-tools-1.249.0-x86_64-macos.tar.gz',
-        sha256: 'f3da9ded0e7a78d6559cfbc76cca342ff347342930d892c6ece76b76cd023f7b',
-        archive: 'tar.gz',
-        archivePath: 'wasm-tools-1.249.0-x86_64-macos',
-        executable: 'wasm-tools',
+        strip: 1,
+        entry: 'bin/wasm-decompile',
+        executables: ['bin/wasm2wat', 'bin/wat2wasm'],
       },
       'darwin-arm64': {
-        url: 'https://github.com/bytecodealliance/wasm-tools/releases/download/v1.249.0/wasm-tools-1.249.0-aarch64-macos.tar.gz',
-        sha256: '6b8fec94840635e261395883a1cd1b1f7fe6e5c44d364a8cbeac2552567a6117',
+        url: `${WABT}/wabt-1.0.42-macos-arm64.tar.gz`,
+        sha256: '3f654779b436c628db3ca4323c51538815f5fbc887a6d5f3bb1c18d36281e240',
+        size: 3_695_890,
         archive: 'tar.gz',
-        archivePath: 'wasm-tools-1.249.0-aarch64-macos',
-        executable: 'wasm-tools',
-      },
-      'linux-x64': {
-        url: 'https://github.com/bytecodealliance/wasm-tools/releases/download/v1.249.0/wasm-tools-1.249.0-x86_64-linux.tar.gz',
-        sha256: 'd9b2ef3031b009cf2bfa0b0e7a8a159843d4a7d483b65f998d0c52253de2fb23',
-        archive: 'tar.gz',
-        archivePath: 'wasm-tools-1.249.0-x86_64-linux',
-        executable: 'wasm-tools',
-      },
-      'linux-arm64': {
-        url: 'https://github.com/bytecodealliance/wasm-tools/releases/download/v1.249.0/wasm-tools-1.249.0-aarch64-linux.tar.gz',
-        sha256: '8ee09f5fbd18b46232e4cd3c53bb8c86169064b59e5c05e90da96d6129cf5213',
-        archive: 'tar.gz',
-        archivePath: 'wasm-tools-1.249.0-aarch64-linux',
-        executable: 'wasm-tools',
+        strip: 1,
+        entry: 'bin/wasm-decompile',
+        executables: ['bin/wasm2wat', 'bin/wat2wasm'],
       },
     },
   },
-
-  // ─────────────────────────── Tier-4 (installers + archives) ───────────────────────────
-
-  lessmsi: {
-    id: 'lessmsi',
-    displayName: 'lessmsi (MSI extractor)',
-    homepage: 'https://github.com/activescott/lessmsi',
-    license: 'Apache-2.0',
-    versionArg: 'v',
-    downloads: {
-      'win32-x64': {
-        url: 'https://github.com/activescott/lessmsi/releases/download/v2.12.9/lessmsi-v2.12.9.zip',
-        sha256: '5b4e187e74b184ad3a63ccf06c3d17dae2b8c4b6c298a996dbd51a9f6db29d21',
-        archive: 'zip',
-        executable: 'lessmsi.exe',
-      },
-    },
-  },
-
-  innoextract: {
-    id: 'innoextract',
-    displayName: 'innoextract (Inno Setup extractor)',
-    homepage: 'https://constexpr.org/innoextract/',
-    license: 'Zlib',
-    versionArg: '--version',
-    downloads: {
-      'win32-x64': {
-        url: 'https://github.com/dscharrer/innoextract/releases/download/1.9/innoextract-1.9-windows.zip',
-        sha256: '6989342c9b026a00a72a38f23b62a8e6a22cc5de69805cf47d68ac2fec993065',
-        archive: 'zip',
-        executable: 'innoextract.exe',
-      },
-    },
-  },
-
-  uefiextract: {
-    id: 'uefiextract',
-    displayName: 'UEFIExtract',
-    homepage: 'https://github.com/LongSoft/UEFITool',
-    license: 'BSD-2-Clause',
-    versionArg: '--version',
-    downloads: {
-      'win32-x64': {
-        url: 'https://github.com/LongSoft/UEFITool/releases/download/A74/UEFIExtract_NE_A74_win64.zip',
-        sha256: '9a3edcf0daa14787c0eeade7859738e3d7f35aa6b27070e564577758ecd5faa2',
-        archive: 'zip',
-        executable: 'UEFIExtract.exe',
-      },
-      'linux-x64': {
-        url: 'https://github.com/LongSoft/UEFITool/releases/download/A74/UEFIExtract_NE_A74_x64_linux.zip',
-        sha256: '56bf6d8970033673ee4ba337594eb745c3926e5943f7c53ca912b5fd602e8f21',
-        archive: 'zip',
-        executable: 'UEFIExtract',
-      },
-      'darwin-x64': {
-        url: 'https://github.com/LongSoft/UEFITool/releases/download/A74/UEFIExtract_NE_A74_universal_mac.zip',
-        sha256: '7c66b9af4c6692d38f16ced7253340ec4926b168b2506c2a038e75386dcb4314',
-        archive: 'zip',
-        executable: 'UEFIExtract',
-      },
-      'darwin-arm64': {
-        url: 'https://github.com/LongSoft/UEFITool/releases/download/A74/UEFIExtract_NE_A74_universal_mac.zip',
-        sha256: '7c66b9af4c6692d38f16ced7253340ec4926b168b2506c2a038e75386dcb4314',
-        archive: 'zip',
-        executable: 'UEFIExtract',
-      },
-    },
-  },
-
-  // ─────────────────────────── Tools intentionally NOT auto-downloaded ───────────────────────────
-  //
-  // 7-Zip: ships as a Windows installer (`/S` silent install needed) — the
-  //        toolchain manager's archive: 'none' branch doesn't yet handle this.
-  //        Phase-B work-item: add a `post-install: silent-installer` archive type.
-  //        Until then, the seven-zip handler resolves the binary via `which 7z`
-  //        only, with the docs/plans/tier4 fragment as a forward reference.
-  //
-  // pycdc (Tier-2): zero upstream releases → must be built and mirrored under
-  //        r-spring/decompilator-mirror. Phase-E work-item.
-  //
-  // unluac (Tier-2): no upstream JAR releases for the active Jeong-Min-Cho fork
-  //        → same self-hosted-mirror story as pycdc.
-  //
-  // pylingual: PyPI package is wrong; must install via `pip install git+…`. Lives
-  //        inside the PythonSidecarManager spec (Tier-2 plan), not this manifest.
-  //
-  // Ghidra, RetDec, IDA Pro, Binary Ninja, binwalk v3, unblob, qemu-img, dive:
-  //        detected via `which` or user-settings — not auto-downloaded (size,
-  //        license, or no Win prebuilt).
 };
 
-/** Helper: a JAR is a single file usable on every platform. */
-function jarEverywhere(
-  url: string,
-  sha256: string,
-  executable: string,
-): ToolManifest[string]['downloads'] {
-  const dl = { url, sha256, archive: 'none' as const, executable };
-  return {
-    'win32-x64': dl,
-    'darwin-x64': dl,
-    'darwin-arm64': dl,
-    'linux-x64': dl,
-    'linux-arm64': dl,
+/** The framework-dependent ilspycmd (one package for every platform it is used on). */
+function anyIlspy(platforms: readonly Platform[]): Partial<Record<Platform, ToolDownload>> {
+  const dl: ToolDownload = {
+    url: `${NUGET}/ilspycmd.any/11.2.0.10050/ilspycmd.any.11.2.0.10050.nupkg`,
+    sha256: 'd4015f1c63aa2211c1c692321ecc28f3c241ae586d441f50c5ac50383ad00388',
+    size: 3_511_963,
+    archive: 'zip',
+    only: 'tools/net10.0/any/',
+    entry: 'ilspycmd.dll',
   };
+  return Object.fromEntries(platforms.map((p) => [p, dl]));
 }
 
-/** Helper: a single ZIP that contains a platform-specific executable. */
-function zipEverywhere(
-  url: string,
-  sha256: string,
-  executable: string,
-): ToolManifest[string]['downloads'] {
-  const dl = { url, sha256, archive: 'zip' as const, executable };
-  return {
-    'win32-x64': dl,
-    'darwin-x64': dl,
-    'darwin-arm64': dl,
-    'linux-x64': dl,
-    'linux-arm64': dl,
-  };
+/** Tools that need the .NET runtime to run on a platform (the framework-dependent ilspycmd). */
+export function ilspyNeedsDotnet(platform: Platform): boolean {
+  return MANIFEST['ilspycmd']?.downloads[platform]?.entry.endsWith('.dll') ?? false;
 }

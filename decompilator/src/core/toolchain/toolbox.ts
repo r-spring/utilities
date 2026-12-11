@@ -2,181 +2,515 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { isDirectory, isFile, which } from '../process/which.js';
 import { runProcess } from '../process/run.js';
+import { type Logger, type ProgressReporter, UserError, nullLogger } from '../types.js';
+import { formatBytes } from '../util/bytes.js';
+import { ilspyNeedsDotnet } from './manifest.js';
+import { currentPlatform, type DownloadInfo, type InstalledTool, ToolchainManager } from './manager.js';
+import { inspectJava, suitableDotnet, type JavaInfo } from './runtimes.js';
+import type { Platform } from './types.js';
 
 /**
- * Where handlers get their external tools from.
+ * Where handlers get their external tools from. For each tool, in this order:
  *
- * Java and Ghidra: the user's setting, then the conventional environment variable
- * (JAVA_HOME, GHIDRA_INSTALL_DIR), then PATH.
- * Decompiler JARs (JADX, Vineflower, CFR): `<toolchainDir>/<id>/` or its `lib/`,
- * where the downloader will put them in the next milestone; today the user unzips
- * or copies a release there.
+ *   1. its machine-scoped setting (`decompilator.<tool>.path`): used as given, never skipped;
+ *   2. the conventional environment variable (JAVA_HOME, DOTNET_ROOT, GHIDRA_INSTALL_DIR);
+ *   3. PATH;
+ *   4. a copy Decompilator downloaded earlier (`<toolchain>/<id>/<version>/`);
+ *   5. a download, after the user agrees (or `decompilator.toolchain.autoDownload`).
+ *
+ * Automatic sources (2 and 3) that are too old are skipped. Ghidra is never downloaded.
  */
 
 export interface ToolSettings {
   javaPath?: string | undefined;
   ghidraPath?: string | undefined;
+  jadxPath?: string | undefined;
+  vineflowerPath?: string | undefined;
+  cfrPath?: string | undefined;
+  wabtPath?: string | undefined;
+  ilspycmdPath?: string | undefined;
+  dotnetPath?: string | undefined;
 }
 
-export type ToolLookup =
-  | { found: true; path: string; source: string; version?: string | undefined; home?: string | undefined }
-  | { found: false; reason: string };
-
-export interface JarSpec {
+export interface ResolvedTool {
+  /** Logical id: java, jadx, vineflower, cfr, wabt, ilspycmd, dotnet, ghidra. */
   id: string;
   name: string;
-  /** File-name pattern of the JAR inside `<toolchainDir>/<id>/` (searched in the folder and in `lib/`). */
-  pattern: RegExp;
-  releasesUrl: string;
-  /** What the user should unzip or drop into the folder. */
-  howTo: string;
+  /** The file to run or load: java program, JAR, wasm-decompile, ilspycmd (or its .dll), dotnet. */
+  path: string;
+  /** The installation folder (JAVA_HOME, the .NET root, Ghidra's folder, wabt's bin folder). */
+  home?: string | undefined;
+  version?: string | undefined;
+  /** Where it was found, for messages: "setting decompilator.java.path", "PATH", "downloaded"... */
+  source: string;
+  managed: boolean;
+  java?: JavaInfo | undefined;
+  /** Ghidra only: the lowest Java version it accepts. */
+  javaMin?: number | undefined;
 }
 
-export class Toolbox {
-  private readonly env: NodeJS.ProcessEnv;
-  private readonly platform: NodeJS.Platform;
+export type Lookup =
+  | { found: true; tool: ResolvedTool }
+  | { found: false; reason: string; download?: DownloadInfo | undefined };
 
-  constructor(
-    readonly toolchainDir: string,
-    private readonly settings: () => ToolSettings,
-    opts: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform } = {},
-  ) {
+export interface DownloadRequest {
+  downloads: DownloadInfo[];
+  /** What the tools are for, e.g. `decompile "app.apk"`. */
+  purpose: string;
+}
+
+/** Ask before downloading. Resolve false to decline. */
+export type ConfirmDownload = (req: DownloadRequest) => Promise<boolean>;
+
+/** The user declined a download; the dispatcher records this as "declined" and tries the next handler. */
+export class DownloadDeclinedError extends UserError {
+  constructor(readonly downloads: DownloadInfo[]) {
+    super(`You chose not to download ${downloads.map((d) => d.name).join(' and ')}.`);
+    this.name = 'DownloadDeclinedError';
+  }
+}
+
+export interface EnsureOptions {
+  signal?: AbortSignal | undefined;
+  progress?: ProgressReporter | undefined;
+  purpose: string;
+}
+
+export interface ToolboxOptions {
+  /** Where downloads go; without a manager nothing is downloaded. */
+  manager?: ToolchainManager | undefined;
+  settings: () => ToolSettings;
+  confirmDownload?: ConfirmDownload | undefined;
+  env?: NodeJS.ProcessEnv | undefined;
+  platform?: NodeJS.Platform | undefined;
+  logger?: Logger | undefined;
+}
+
+/** Java needed by the Java decompilers. */
+export const DECOMPILER_JAVA_MIN = 17;
+/** The .NET runtime the framework-dependent ilspycmd needs. */
+export const ILSPY_DOTNET_MIN = 10;
+
+export class Toolbox {
+  readonly manager: ToolchainManager | undefined;
+  private readonly env: NodeJS.ProcessEnv;
+  private readonly os: NodeJS.Platform;
+  private readonly logger: Logger;
+
+  constructor(private readonly opts: ToolboxOptions) {
+    this.manager = opts.manager;
     this.env = opts.env ?? process.env;
-    this.platform = opts.platform ?? process.platform;
+    this.os = opts.platform ?? process.platform;
+    this.logger = opts.logger ?? nullLogger;
   }
 
-  toolDir(id: string): string {
-    return path.join(this.toolchainDir, id);
+  get platform(): Platform {
+    return this.manager?.platform ?? currentPlatform(this.os);
   }
 
   private exe(name: string): string {
-    return this.platform === 'win32' ? `${name}.exe` : name;
+    return this.os === 'win32' ? `${name}.exe` : name;
   }
 
-  async findJava(): Promise<ToolLookup> {
+  private settings(): ToolSettings {
+    return this.opts.settings();
+  }
+
+  /** A not-found result that offers the pinned download when there is one for this platform. */
+  private missing(id: string, reason: string): Lookup {
+    const download = this.manager?.downloadInfo(id);
+    if (download) return { found: false, reason, download };
+    const why = this.manager ? ` No download of it exists for ${this.platform}.` : '';
+    return { found: false, reason: `${reason}${why}` };
+  }
+
+  private async managed(id: string): Promise<InstalledTool | undefined> {
+    return this.manager ? this.manager.installed(id) : undefined;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Java
+  // ---------------------------------------------------------------------------
+
+  /**
+   * A Java of at least `min`, and a JDK when `jdk` is set (Ghidra compiles its scripts).
+   * The managed download is the Temurin JRE 21, or the Temurin JDK 25 when a JDK is needed.
+   */
+  async lookupJava(min: number = DECOMPILER_JAVA_MIN, jdk = false): Promise<Lookup> {
+    const what = jdk ? `a Java development kit (JDK) ${min} or newer` : `Java ${min} or newer`;
+    const suits = (j: JavaInfo): boolean => j.major >= min && (!jdk || j.isJdk);
+    const describe = (j: JavaInfo): string => `Java ${j.version}${j.isJdk ? ' (JDK)' : ''}`;
+    const tool = (j: JavaInfo, source: string, managed: boolean): Lookup => ({
+      found: true,
+      tool: { id: 'java', name: 'Java', path: j.java, home: j.home, version: j.version, source, managed, java: j },
+    });
+
     const setting = this.settings().javaPath?.trim();
     if (setting) {
       const candidate = (await isDirectory(setting)) ? path.join(setting, 'bin', this.exe('java')) : setting;
-      if (await isFile(candidate)) return { found: true, path: candidate, source: 'setting decompilator.java.path' };
-      return { found: false, reason: `"decompilator.java.path" is set to "${setting}", but no Java program was found there.` };
+      const info = (await isFile(candidate)) ? await inspectJava(candidate, this.os) : undefined;
+      if (!info) {
+        return { found: false, reason: `"decompilator.java.path" is set to "${setting}", but no working Java program was found there.` };
+      }
+      if (!suits(info)) {
+        return {
+          found: false,
+          reason: `"decompilator.java.path" points at ${describe(info)}, but this needs ${what}. Point the setting at a newer one, or clear it to let Decompilator use or download one.`,
+        };
+      }
+      return tool(info, 'setting decompilator.java.path', false);
     }
+
+    const skipped: string[] = [];
+    const tryCandidate = async (exe: string | undefined, source: string): Promise<Lookup | undefined> => {
+      if (!exe || !(await isFile(exe))) return undefined;
+      const info = await inspectJava(exe, this.os);
+      if (!info) return undefined;
+      if (suits(info)) return tool(info, source, false);
+      skipped.push(`${describe(info)} from ${source}`);
+      return undefined;
+    };
+
     const javaHome = this.env['JAVA_HOME'];
-    if (javaHome) {
-      const candidate = path.join(javaHome, 'bin', this.exe('java'));
-      if (await isFile(candidate)) return { found: true, path: candidate, source: 'JAVA_HOME' };
+    const fromHome = javaHome ? await tryCandidate(path.join(javaHome, 'bin', this.exe('java')), 'JAVA_HOME') : undefined;
+    if (fromHome) return fromHome;
+    const fromPath = await tryCandidate(await this.javaOnPath(), 'PATH');
+    if (fromPath) return fromPath;
+
+    for (const id of jdk ? ['temurin-jdk'] : ['temurin-jre', 'temurin-jdk']) {
+      const m = await this.managed(id);
+      const found = m ? await tryCandidate(m.entry, 'downloaded') : undefined;
+      if (found && found.found) return { found: true, tool: { ...found.tool, managed: true } };
     }
-    const onPath = await which('java', this.env, this.platform);
-    if (onPath) {
-      // macOS ships a /usr/bin/java stub that only asks you to install Java.
-      if (this.platform === 'darwin' && onPath === '/usr/bin/java') {
-        const probe = await runProcess('/usr/libexec/java_home', { timeoutMs: 10_000 });
-        if (!probe.ok) {
-          return { found: false, reason: 'Java is not installed (macOS has only its placeholder /usr/bin/java). Install Java 17 or newer, for example Eclipse Temurin.' };
-        }
-      }
-      return { found: true, path: onPath, source: 'PATH' };
-    }
-    return {
-      found: false,
-      reason: 'Java was not found. Install Java 17 or newer (for example Eclipse Temurin), or set "decompilator.java.path".',
-    };
+    const tooOld = skipped.length > 0 ? ` Found only ${skipped.join(', ')}.` : '';
+    const reason = `${what[0]?.toUpperCase()}${what.slice(1)} was not found.${tooOld} Install one (for example Eclipse Temurin) or set "decompilator.java.path".`;
+    const managedId = jdk ? 'temurin-jdk' : 'temurin-jre';
+    const pinnedMajor = Number(this.manager?.entry(managedId)?.version.split('.')[0] ?? 0);
+    if (pinnedMajor < min) return { found: false, reason };
+    return this.missing(managedId, reason);
   }
 
-  async findJar(spec: JarSpec): Promise<ToolLookup> {
-    const dir = this.toolDir(spec.id);
-    for (const sub of ['', 'lib']) {
-      const folder = path.join(dir, sub);
-      let names: string[];
-      try {
-        names = await fs.readdir(folder);
-      } catch {
-        continue;
+  private async javaOnPath(): Promise<string | undefined> {
+    const onPath = await which('java', this.env, this.os);
+    if (!onPath) return undefined;
+    // macOS ships a /usr/bin/java stub that only offers to install Java; ask java_home instead.
+    if (this.os === 'darwin' && onPath === '/usr/bin/java') {
+      const probe = await runProcess('/usr/libexec/java_home', { timeoutMs: 10_000 });
+      const home = probe.ok ? probe.stdout.trim() : '';
+      return home ? path.join(home, 'bin', 'java') : undefined;
+    }
+    return onPath;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Decompiler JARs
+  // ---------------------------------------------------------------------------
+
+  async lookupJar(id: 'jadx' | 'vineflower' | 'cfr'): Promise<Lookup> {
+    const spec = JARS[id];
+    const settingKey = `${id}Path` as const;
+    const setting = this.settings()[settingKey]?.trim();
+    if (setting) {
+      const jar = (await isDirectory(setting)) ? await findJarIn(setting, spec.pattern) : (await isFile(setting)) ? setting : undefined;
+      if (!jar) {
+        return { found: false, reason: `"decompilator.${id}.path" is set to "${setting}", but no ${spec.name} JAR was found there.` };
       }
-      const jars = names.filter((n) => spec.pattern.test(n)).sort().reverse();
-      for (const jar of jars) {
-        const full = path.join(folder, jar);
-        if (await isFile(full)) {
-          return { found: true, path: full, source: folder, version: /-(\d+(?:\.\d+)+)/.exec(jar)?.[1] };
+      return { found: true, tool: { id, name: spec.name, path: jar, version: jarVersion(jar), source: `setting decompilator.${id}.path`, managed: false } };
+    }
+    if (id === 'jadx') {
+      // A JADX installed with a package manager: bin/jadx next to lib/jadx-<version>-all.jar.
+      const launcher = await which('jadx', this.env, this.os);
+      if (launcher) {
+        const binDir = path.dirname(await fs.realpath(launcher).catch(() => launcher));
+        for (const lib of [path.join(binDir, '..', 'lib'), path.join(binDir, '..', 'libexec', 'lib')]) {
+          const jar = await findJarIn(lib, spec.pattern);
+          if (jar) return { found: true, tool: { id, name: spec.name, path: jar, version: jarVersion(jar), source: 'PATH', managed: false } };
         }
       }
     }
-    return {
-      found: false,
-      reason: `${spec.name} is not installed. ${spec.howTo} from ${spec.releasesUrl} into "${dir}". (Automatic download is planned.)`,
-    };
+    const m = await this.managed(id);
+    if (m) return { found: true, tool: { id, name: spec.name, path: m.entry, version: m.version, source: 'downloaded', managed: true } };
+    return this.missing(id, `${spec.name} is not installed. Decompilator can download it, or set "decompilator.${id}.path" to ${spec.howTo} (${spec.releasesUrl}).`);
   }
 
-  /** Ghidra's analyzeHeadless launcher. */
-  async findGhidra(): Promise<ToolLookup> {
-    const launcher = this.platform === 'win32' ? 'analyzeHeadless.bat' : 'analyzeHeadless';
-    const fromInstallDir = async (dir: string): Promise<string | undefined> => {
-      for (const c of [path.join(dir, 'support', launcher), path.join(dir, launcher)]) {
-        if (await isFile(c)) return c;
+  // ---------------------------------------------------------------------------
+  // wabt
+  // ---------------------------------------------------------------------------
+
+  async lookupWabt(): Promise<Lookup> {
+    const decompile = this.exe('wasm-decompile');
+    const tool = (exe: string, source: string, managed: boolean, version?: string): Lookup => ({
+      found: true,
+      tool: { id: 'wabt', name: 'WABT', path: exe, home: path.dirname(exe), version, source, managed },
+    });
+    const setting = this.settings().wabtPath?.trim();
+    if (setting) {
+      const candidates = (await isDirectory(setting)) ? [path.join(setting, decompile), path.join(setting, 'bin', decompile)] : [setting];
+      for (const c of candidates) if (await isFile(c)) return tool(c, 'setting decompilator.wabt.path', false);
+      return { found: false, reason: `"decompilator.wabt.path" is set to "${setting}", but ${decompile} was not found there.` };
+    }
+    const onPath = await which('wasm-decompile', this.env, this.os);
+    if (onPath) return tool(onPath, 'PATH', false);
+    const m = await this.managed('wabt');
+    if (m) return tool(m.entry, 'downloaded', true, m.version);
+    return this.missing('wabt', 'WABT (wasm-decompile) is not installed. Decompilator can download it, or set "decompilator.wabt.path" to its folder.');
+  }
+
+  // ---------------------------------------------------------------------------
+  // .NET
+  // ---------------------------------------------------------------------------
+
+  async lookupIlspy(): Promise<Lookup> {
+    const tool = (file: string, source: string, managed: boolean, version?: string): Lookup => ({
+      found: true,
+      tool: { id: 'ilspycmd', name: 'ilspycmd', path: file, version, source, managed },
+    });
+    const setting = this.settings().ilspycmdPath?.trim();
+    if (setting) {
+      const candidates = (await isDirectory(setting))
+        ? [path.join(setting, this.exe('ilspycmd')), path.join(setting, 'ilspycmd.dll')]
+        : [setting];
+      for (const c of candidates) if (await isFile(c)) return tool(c, 'setting decompilator.ilspycmd.path', false);
+      return { found: false, reason: `"decompilator.ilspycmd.path" is set to "${setting}", but ilspycmd was not found there.` };
+    }
+    const onPath = await which('ilspycmd', this.env, this.os);
+    if (onPath) return tool(onPath, 'PATH', false);
+    const m = await this.managed('ilspycmd');
+    if (m) return tool(m.entry, 'downloaded', true, m.version);
+    return this.missing('ilspycmd', 'ilspycmd is not installed. Decompilator can download it, or set "decompilator.ilspycmd.path".');
+  }
+
+  /** Whether the ilspycmd that was found (or would be downloaded) runs on the .NET runtime. */
+  ilspyNeedsDotnet(ilspy: Lookup): boolean {
+    return ilspy.found ? ilspy.tool.path.toLowerCase().endsWith('.dll') : ilspyNeedsDotnet(this.platform);
+  }
+
+  /** A `dotnet` host with a Microsoft.NETCore.App runtime of at least `min`. */
+  async lookupDotnet(min: number = ILSPY_DOTNET_MIN): Promise<Lookup> {
+    const exeName = this.exe('dotnet');
+    const check = async (exe: string, source: string, managed: boolean): Promise<Lookup | undefined> => {
+      if (!(await isFile(exe))) return undefined;
+      const root = path.dirname(await fs.realpath(exe).catch(() => exe));
+      const version = await suitableDotnet(root, min);
+      if (!version) return undefined;
+      return { found: true, tool: { id: 'dotnet', name: '.NET runtime', path: exe, home: root, version, source, managed } };
+    };
+    const setting = this.settings().dotnetPath?.trim();
+    if (setting) {
+      const exe = (await isDirectory(setting)) ? path.join(setting, exeName) : setting;
+      const found = await check(exe, 'setting decompilator.dotnet.path', false);
+      if (found) return found;
+      return { found: false, reason: `"decompilator.dotnet.path" is set to "${setting}", but no .NET ${min} runtime was found there.` };
+    }
+    const root = this.env['DOTNET_ROOT'];
+    const fromEnv = root ? await check(path.join(root, exeName), 'DOTNET_ROOT', false) : undefined;
+    if (fromEnv) return fromEnv;
+    const onPath = await which('dotnet', this.env, this.os);
+    const fromPath = onPath ? await check(onPath, 'PATH', false) : undefined;
+    if (fromPath) return fromPath;
+    const m = await this.managed('dotnet-runtime');
+    const fromManaged = m ? await check(m.entry, 'downloaded', true) : undefined;
+    if (fromManaged) return fromManaged;
+    return this.missing('dotnet-runtime', `The .NET ${min} runtime was not found. Decompilator can download it, or install .NET ${min} or newer.`);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Ghidra (user-installed; never downloaded)
+  // ---------------------------------------------------------------------------
+
+  async lookupGhidra(): Promise<Lookup> {
+    const describe = async (home: string, source: string): Promise<Lookup | undefined> => {
+      const props = await readGhidraProperties(home);
+      if (!props) return undefined;
+      return {
+        found: true,
+        tool: {
+          id: 'ghidra',
+          name: 'Ghidra',
+          path: home,
+          home,
+          version: props.version,
+          source,
+          managed: false,
+          javaMin: props.javaMin,
+        },
+      };
+    };
+    const homeFrom = async (p: string): Promise<string | undefined> => {
+      // The install folder, its support/ folder, or a launcher inside either.
+      const start = (await isFile(p)) ? path.dirname(p) : p;
+      for (const c of [start, path.dirname(start)]) {
+        if (await isFile(path.join(c, 'Ghidra', 'application.properties'))) return c;
       }
       return undefined;
     };
-    const describe = async (p: string, source: string): Promise<ToolLookup> => {
-      const home = path.basename(path.dirname(p)).toLowerCase() === 'support' ? path.dirname(path.dirname(p)) : path.dirname(p);
-      return { found: true, path: p, source, home, version: await ghidraVersion(home) };
-    };
-
     const setting = this.settings().ghidraPath?.trim();
     if (setting) {
-      const found = (await isDirectory(setting)) ? await fromInstallDir(setting) : (await isFile(setting)) ? setting : undefined;
-      if (found) return describe(found, 'setting decompilator.ghidra.path');
+      const home = await homeFrom(setting);
+      const found = home ? await describe(home, 'setting decompilator.ghidra.path') : undefined;
+      if (found) return found;
       return {
         found: false,
-        reason: `"decompilator.ghidra.path" is set to "${setting}", but ${launcher} was not found there. Point it at your Ghidra folder or at support/${launcher}.`,
+        reason: `"decompilator.ghidra.path" is set to "${setting}", but no Ghidra installation was found there. Point it at the folder that contains "ghidraRun".`,
       };
     }
     const envDir = this.env['GHIDRA_INSTALL_DIR'];
     if (envDir) {
-      const found = await fromInstallDir(envDir);
-      if (found) return describe(found, 'GHIDRA_INSTALL_DIR');
+      const home = await homeFrom(envDir);
+      const found = home ? await describe(home, 'GHIDRA_INSTALL_DIR') : undefined;
+      if (found) return found;
     }
-    const direct = await which('analyzeHeadless', this.env, this.platform);
-    if (direct) return describe(direct, 'PATH');
-    const ghidraRun = await which('ghidraRun', this.env, this.platform);
-    if (ghidraRun) {
-      const found = await fromInstallDir(path.dirname(await fs.realpath(ghidraRun).catch(() => ghidraRun)));
-      if (found) return describe(found, 'PATH (ghidraRun)');
+    for (const launcher of ['ghidraRun', 'analyzeHeadless']) {
+      const onPath = await which(launcher, this.env, this.os);
+      if (!onPath) continue;
+      const home = await homeFrom(await fs.realpath(onPath).catch(() => onPath));
+      const found = home ? await describe(home, 'PATH') : undefined;
+      if (found) return found;
     }
     return {
       found: false,
-      reason: `Ghidra was not found. Install it from https://ghidra-sre.org, then set "decompilator.ghidra.path" to its folder (or set GHIDRA_INSTALL_DIR).`,
+      reason:
+        'Ghidra was not found. Install it from https://ghidra-sre.org (it is large, so Decompilator does not download it), then set "decompilator.ghidra.path" to its folder or set GHIDRA_INSTALL_DIR.',
     };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Getting what is missing
+  // ---------------------------------------------------------------------------
+
+  /** True when every lookup is found or can be downloaded. */
+  static ready(lookups: readonly Lookup[]): boolean {
+    return lookups.every((l) => l.found || l.download !== undefined);
+  }
+
+  /** Downloads the lookups would need, without duplicates. */
+  static pendingDownloads(lookups: readonly Lookup[]): DownloadInfo[] {
+    const out: DownloadInfo[] = [];
+    for (const l of lookups) if (!l.found && l.download && !out.some((d) => d.id === l.download?.id)) out.push(l.download);
+    return out;
+  }
+
+  static describeDownloads(downloads: readonly DownloadInfo[]): string {
+    return downloads.map((d) => `${d.name} ${d.version} (${formatBytes(d.size)})`).join(' and ');
+  }
+
+  /**
+   * Turn lookups into tools, downloading what is missing after one confirmation for
+   * all of them. Throws a UserError when something can be neither found nor downloaded,
+   * and DownloadDeclinedError when the user says no.
+   */
+  async ensure(lookups: readonly Lookup[], opts: EnsureOptions): Promise<ResolvedTool[]> {
+    for (const l of lookups) if (!l.found && !l.download) throw new UserError(l.reason);
+    const pending = Toolbox.pendingDownloads(lookups);
+    if (pending.length > 0) {
+      if (!this.manager) throw new UserError('Downloading tools is not available here.');
+      const confirm = this.opts.confirmDownload;
+      if (!confirm || !(await confirm({ downloads: pending, purpose: opts.purpose }))) throw new DownloadDeclinedError(pending);
+      for (const d of pending) {
+        opts.progress?.report({ message: `downloading ${d.name} ${d.version}…` });
+        await this.manager.install(d.id, { signal: opts.signal, onProgress: (message) => opts.progress?.report({ message }) });
+      }
+    }
+    const out: ResolvedTool[] = [];
+    for (const l of lookups) {
+      if (l.found) {
+        out.push(l.tool);
+        continue;
+      }
+      const id = l.download?.id ?? '';
+      const resolved = await this.fromManaged(id);
+      if (!resolved) throw new UserError(`${l.download?.name ?? id} was downloaded but cannot be used.`);
+      out.push(resolved);
+    }
+    return out;
+  }
+
+  /** The tool a managed install provides. */
+  private async fromManaged(id: string): Promise<ResolvedTool | undefined> {
+    const m = await this.managed(id);
+    if (!m) return undefined;
+    switch (id) {
+      case 'temurin-jre':
+      case 'temurin-jdk': {
+        const info = await inspectJava(m.entry, this.os);
+        if (!info) return undefined;
+        return { id: 'java', name: 'Java', path: info.java, home: info.home, version: info.version, source: 'downloaded', managed: true, java: info };
+      }
+      case 'dotnet-runtime':
+        return { id: 'dotnet', name: '.NET runtime', path: m.entry, home: m.dir, version: m.version, source: 'downloaded', managed: true };
+      case 'wabt':
+        return { id: 'wabt', name: 'WABT', path: m.entry, home: path.dirname(m.entry), version: m.version, source: 'downloaded', managed: true };
+      default: {
+        const name = id in JARS ? JARS[id as keyof typeof JARS].name : id;
+        return { id, name, path: m.entry, version: m.version, source: 'downloaded', managed: true };
+      }
+    }
+  }
+
+  log(message: string): void {
+    this.logger.debug(message);
   }
 }
 
-async function ghidraVersion(home: string): Promise<string | undefined> {
+interface JarSpec {
+  name: string;
+  pattern: RegExp;
+  releasesUrl: string;
+  howTo: string;
+}
+
+const JARS: Record<'jadx' | 'vineflower' | 'cfr', JarSpec> = {
+  jadx: {
+    name: 'JADX',
+    pattern: /^jadx-\d[\w.-]*-all\.jar$|^jadx-\d[\w.-]*\.jar$/i,
+    releasesUrl: 'https://github.com/skylot/jadx/releases',
+    howTo: 'an unzipped jadx-<version>.zip release folder',
+  },
+  vineflower: {
+    name: 'Vineflower',
+    pattern: /^vineflower(?!.*-(sources|javadoc)\.jar$).*\.jar$/i,
+    releasesUrl: 'https://github.com/Vineflower/vineflower/releases',
+    howTo: 'a vineflower-<version>.jar',
+  },
+  cfr: {
+    name: 'CFR',
+    pattern: /^cfr(?!.*-(sources|javadoc)\.jar$).*\.jar$/i,
+    releasesUrl: 'https://github.com/leibnitz27/cfr/releases',
+    howTo: 'a cfr-<version>.jar',
+  },
+};
+
+async function findJarIn(dir: string, pattern: RegExp): Promise<string | undefined> {
+  for (const sub of ['', 'lib']) {
+    const folder = path.join(dir, sub);
+    let names: string[];
+    try {
+      names = await fs.readdir(folder);
+    } catch {
+      continue;
+    }
+    const jars = names.filter((n) => pattern.test(n) && !/gui/i.test(n)).sort().reverse();
+    for (const jar of jars) {
+      const full = path.join(folder, jar);
+      if (await isFile(full)) return full;
+    }
+  }
+  return undefined;
+}
+
+function jarVersion(jar: string): string | undefined {
+  return /-(\d+(?:\.\d+)+)/.exec(path.basename(jar))?.[1];
+}
+
+/** Ghidra's version and the lowest Java it accepts, from Ghidra/application.properties. */
+export async function readGhidraProperties(home: string): Promise<{ version: string | undefined; javaMin: number } | undefined> {
+  let text: string;
   try {
-    const props = await fs.readFile(path.join(home, 'Ghidra', 'application.properties'), 'utf8');
-    return /^application\.version=(.+)$/m.exec(props)?.[1]?.trim();
+    text = await fs.readFile(path.join(home, 'Ghidra', 'application.properties'), 'utf8');
   } catch {
     return undefined;
   }
+  const version = /^application\.version=(.+)$/m.exec(text)?.[1]?.trim();
+  const javaMin = Number(/^application\.java\.min=(\d+)/m.exec(text)?.[1] ?? 21);
+  return { version, javaMin: Number.isFinite(javaMin) && javaMin > 0 ? javaMin : 21 };
 }
-
-export const JADX: JarSpec = {
-  id: 'jadx',
-  name: 'JADX',
-  pattern: /^jadx(?!-gui).*\.jar$/i,
-  releasesUrl: 'https://github.com/skylot/jadx/releases',
-  howTo: 'Unzip a jadx-<version>.zip release',
-};
-
-export const VINEFLOWER: JarSpec = {
-  id: 'vineflower',
-  name: 'Vineflower',
-  pattern: /^vineflower.*\.jar$/i,
-  releasesUrl: 'https://github.com/Vineflower/vineflower/releases',
-  howTo: 'Put vineflower-<version>.jar',
-};
-
-export const CFR: JarSpec = {
-  id: 'cfr',
-  name: 'CFR',
-  pattern: /^cfr.*\.jar$/i,
-  releasesUrl: 'https://github.com/leibnitz27/cfr/releases',
-  howTo: 'Put cfr-<version>.jar',
-};

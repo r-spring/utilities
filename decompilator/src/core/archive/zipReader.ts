@@ -20,6 +20,8 @@ export interface ZipEntry {
   isDirectory: boolean;
   encrypted: boolean;
   isSymlink: boolean;
+  /** Unix permission bits when the archive was made on Unix, else 0. */
+  unixMode: number;
 }
 
 export interface ZipDirectory {
@@ -173,6 +175,7 @@ export async function readZipDirectory(src: ByteSource, opts: ReadZipOptions = {
       isDirectory: name.endsWith('/') || name.endsWith('\\'),
       encrypted: (flags & 0x1) !== 0,
       isSymlink: (unixMode & 0o170000) === 0o120000,
+      unixMode,
     });
     o += 46 + nameLen + extraLen + commentLen;
   }

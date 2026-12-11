@@ -16,6 +16,7 @@ import type {
 import { UserError, errorMessage, nullProgress } from './types.js';
 import { detectFile } from './detect/index.js';
 import type { HandlerRegistry } from './registry.js';
+import { DownloadDeclinedError } from './toolchain/toolbox.js';
 import { folderStats, type CacheEntry, type ResultCache, type ResultRecord } from './cache.js';
 
 export interface ConfirmRequest {
@@ -193,6 +194,7 @@ export class Dispatcher {
       const tempDir = await fs.mkdtemp(path.join(tempRoot, 'decompilator-'));
       const tRun = Date.now();
       let outcome: HandlerOutcome;
+      let declinedDownload: string | undefined;
       try {
         outcome = await h.run({
           input: { path: filePath, name, size: stat.size, sha256 },
@@ -205,7 +207,8 @@ export class Dispatcher {
           env,
         });
       } catch (err) {
-        if (!(err instanceof UserError)) logger.error(`${h.id} threw: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
+        if (err instanceof DownloadDeclinedError) declinedDownload = err.message;
+        else if (!(err instanceof UserError)) logger.error(`${h.id} threw: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
         outcome = { ok: false, message: errorMessage(err) };
       } finally {
         await fs.rm(tempDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch(() => undefined);
@@ -216,6 +219,11 @@ export class Dispatcher {
         await pending.discard();
         attempts.push({ ...base, outcome: 'failed', reason: 'Cancelled.', durationMs: runMs });
         return { status: 'cancelled', attempts };
+      }
+      if (declinedDownload !== undefined) {
+        await pending.discard();
+        attempts.push({ ...base, outcome: 'declined', reason: declinedDownload, durationMs: runMs });
+        continue;
       }
       if (!outcome.ok) {
         await pending.discard();

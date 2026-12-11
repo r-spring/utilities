@@ -14,6 +14,10 @@ export interface ExtractOptions {
   limits?: Partial<ExtractLimits> | undefined;
   signal?: AbortSignal | undefined;
   onProgress?: ((done: number, total: number) => void) | undefined;
+  /** Rename or drop entries before they are checked: return undefined to skip one. */
+  mapName?: ((name: string) => string | undefined) | undefined;
+  /** Keep the executable bit of entries made on Unix (POSIX only): they become 0o755. */
+  keepExecutable?: boolean | undefined;
 }
 
 export interface ExtractResult {
@@ -71,11 +75,15 @@ export async function extractZip(file: string, outDir: string, opts: ExtractOpti
     const tree = new OutputTree(outDir);
     const total = dir.entries.length;
     let done = 0;
-    for (const entry of dir.entries) {
+    const keepExec = opts.keepExecutable === true && process.platform !== 'win32';
+    for (const original of dir.entries) {
       if (opts.signal?.aborted) throw abortError();
       tracker.countEntry();
       done++;
       if (done % 200 === 0) opts.onProgress?.(done, total);
+      const mapped = opts.mapName ? opts.mapName(original.name) : original.name;
+      if (mapped === undefined || mapped.replace(/[/\\]+$/, '') === '') continue;
+      const entry: ZipEntry = mapped === original.name ? original : { ...original, name: mapped };
 
       if (entry.isDirectory) {
         const t = await tree.directory(entry.name).catch((err: unknown) => ({ ok: false as const, reason: errorMessage(err) }));
@@ -125,6 +133,7 @@ export async function extractZip(file: string, outDir: string, opts: ExtractOpti
         await fsp.rm(target.abs, { force: true }).catch(() => undefined);
         continue;
       }
+      if (keepExec && (entry.unixMode & 0o111) !== 0) await fsp.chmod(target.abs, 0o755);
       result.files++;
       if (result.written.length < 50_000) result.written.push(target.rel);
     }

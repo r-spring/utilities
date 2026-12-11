@@ -1,33 +1,43 @@
 /**
- * The toolchain manager downloads + caches third-party tool binaries on first use.
- * The manifest below is the source of truth. Tools that require a user-supplied
- * install (Ghidra, IDA Pro, Binary Ninja, JDK, Python interpreter) are NOT here;
- * those are resolved via settings + `which`.
+ * Tools Decompilator can download on demand. Every download is pinned: URL, SHA-256
+ * and size. Tools that stay user-installed (Ghidra) are not in the manifest; they
+ * are found through settings, environment variables and PATH.
  */
 
 export type Platform = 'win32-x64' | 'darwin-x64' | 'darwin-arm64' | 'linux-x64' | 'linux-arm64';
 
+export const PLATFORMS: readonly Platform[] = ['win32-x64', 'darwin-x64', 'darwin-arm64', 'linux-x64', 'linux-arm64'];
+
 export interface ToolDownload {
   url: string;
+  /** Lower-case hex SHA-256 of the downloaded file. Always checked. */
   sha256: string;
-  /** Optional: path inside the archive to extract (relative). */
-  archivePath?: string;
-  /** Archive type for extraction. */
-  archive: 'zip' | 'tar.gz' | 'tar.xz' | 'none';
-  /** Relative path to the executable inside the extracted tree. */
-  executable: string;
+  /** Exact size in bytes. A download that is larger or smaller is refused. */
+  size: number;
+  /** `none`: the file is used as is (a JAR). Archives are unpacked with the built-in readers. */
+  archive: 'zip' | 'tar.gz' | 'none';
+  /** Leading folders to drop when unpacking (like `tar --strip-components`). */
+  strip?: number | undefined;
+  /** Only unpack entries under this folder (after `strip`), e.g. `tools/any/win-x64/`. */
+  only?: string | undefined;
+  /** The main file, relative to the install folder, "/" separated. Marked executable on POSIX. */
+  entry: string;
+  /** More files to mark executable on POSIX (relative, "/" separated). Mode bits from tar are kept anyway. */
+  executables?: readonly string[] | undefined;
 }
 
 export interface ToolManifestEntry {
   id: string;
-  displayName: string;
-  /** Per-platform download. */
-  downloads: Partial<Record<Platform, ToolDownload>>;
-  /** Optional: command-line marker we can run with `--version` to verify a successful install. */
-  versionArg?: string;
-  /** Upstream homepage / repo for attribution. */
+  /** Short name for messages, e.g. "JADX". */
+  name: string;
+  /** Version that is pinned, e.g. "1.5.7". */
+  version: string;
+  /** One line: what Decompilator uses it for. */
+  purpose: string;
   homepage: string;
+  /** SPDX expression. */
   license: string;
+  downloads: Partial<Record<Platform, ToolDownload>>;
 }
 
-export type ToolManifest = Record<string, ToolManifestEntry>;
+export type ToolManifest = Readonly<Record<string, ToolManifestEntry>>;
