@@ -49,7 +49,6 @@ import ghidra.program.model.symbol.Symbol;
 import ghidra.program.model.symbol.SymbolIterator;
 import ghidra.program.model.symbol.SymbolTable;
 import ghidra.program.model.symbol.SymbolType;
-import ghidra.util.exception.DuplicateNameException;
 
 public class DecompilatorAnalysed extends GhidraScript {
 
@@ -433,48 +432,70 @@ public class DecompilatorAnalysed extends GhidraScript {
 
 	private int cleanRustNames(Program program) {
 		SymbolTable table = program.getSymbolTable();
-		List<Symbol> todo = new ArrayList<>();
 		boolean rust = false;
+		// Function and label names ("..::<std[2a3a..]::alloc::..>").
+		List<Symbol> names = new ArrayList<>();
 		SymbolIterator it = table.getAllSymbols(false);
 		while (it.hasNext()) {
 			Symbol s = it.next();
-			String name = s.getName();
-			if (name.indexOf('[') < 0 || !RUST_DISAMBIGUATOR.matcher(name).find()) {
-				continue;
+			if (s.getName().indexOf('[') >= 0 && RUST_DISAMBIGUATOR.matcher(s.getName()).find()) {
+				names.add(s);
+				rust |= RUST_CRATE.matcher(s.getName()).matches();
 			}
-			todo.add(s);
-			if (RUST_CRATE.matcher(name).matches()) {
-				rust = true;
+		}
+		// The namespaces the functions sit in ("hello[7b3d..]", "<hello[7b3d..]::Counter>"):
+		// found through the functions, deepest first.
+		Map<Long, Namespace> spaces = new HashMap<>();
+		FunctionIterator fi = program.getFunctionManager().getFunctions(true);
+		while (fi.hasNext()) {
+			for (Namespace ns = fi.next().getParentNamespace(); ns != null && ns.getID() != Namespace.GLOBAL_NAMESPACE_ID; ns = ns.getParentNamespace()) {
+				if (ns.getName().indexOf('[') >= 0 && RUST_DISAMBIGUATOR.matcher(ns.getName()).find()) {
+					spaces.put(ns.getID(), ns);
+					rust |= RUST_CRATE.matcher(ns.getName()).matches();
+				}
 			}
 		}
 		if (!rust) {
 			return 0;
 		}
+		List<Namespace> deepestFirst = new ArrayList<>(spaces.values());
+		deepestFirst.sort((x, y) -> Integer.compare(depth(y), depth(x)));
 		int done = 0;
 		int failed = 0;
-		for (Symbol s : todo) {
+		for (Symbol s : names) {
 			try {
+				String clean = RUST_DISAMBIGUATOR.matcher(s.getName()).replaceAll("");
+				if (!clean.isEmpty() && !clean.equals(s.getName())) {
+					s.setName(clean, s.getSource());
+					done++;
+				}
+			}
+			catch (Exception e) {
+				// a placeholder or a name not allowed: keep it
+			}
+		}
+		for (Namespace ns : deepestFirst) {
+			try {
+				Symbol s = ns.getSymbol();
+				if (s == null) {
+					continue;
+				}
 				String clean = RUST_DISAMBIGUATOR.matcher(s.getName()).replaceAll("");
 				if (clean.isEmpty() || clean.equals(s.getName())) {
 					continue;
 				}
-				try {
+				Namespace same = table.getNamespace(clean, ns.getParentNamespace());
+				if (same == null) {
 					s.setName(clean, s.getSource());
-					done++;
 				}
-				catch (DuplicateNameException e) {
-					// "hello[7b3d...]" next to a "hello" that legacy-mangled names made: its
-					// contents move into that one.
-					if (mergeNamespace(program, s, clean)) {
-						done++;
-					}
-					else if (failed++ < 5) {
-						emit("Decompilator: Rust name kept: " + s.getName() + " (" + s.getSymbolType() + "): " + e.getMessage());
-					}
+				else {
+					// "hello[7b3d..]" next to a "hello" that legacy-mangled names made: what
+					// is in it moves into that one, namespace by namespace.
+					moveInto(table, s, same);
 				}
+				done++;
 			}
 			catch (Exception e) {
-				// a placeholder, a name not allowed, or a namespace already merged: keep it
 				if (failed++ < 5) {
 					emit("Decompilator: Rust name kept: " + oneLine(String.valueOf(e)));
 				}
@@ -483,38 +504,41 @@ public class DecompilatorAnalysed extends GhidraScript {
 		return done;
 	}
 
-	/** Moves what is in the namespace "from" into its sibling called "name"; true if anything moved. */
-	private static boolean mergeNamespace(Program program, Symbol from, String name) {
-		SymbolType type = from.getSymbolType();
-		if (type != SymbolType.NAMESPACE && type != SymbolType.CLASS) {
-			return false;
+	private static int depth(Namespace ns) {
+		int d = 0;
+		for (Namespace p = ns.getParentNamespace(); p != null && p.getID() != Namespace.GLOBAL_NAMESPACE_ID; p = p.getParentNamespace()) {
+			d++;
 		}
-		SymbolTable table = program.getSymbolTable();
-		Namespace target = table.getNamespace(name, from.getParentNamespace());
-		if (target == null) {
-			return false;
-		}
+		return d;
+	}
+
+	/** Moves the contents of the namespace "from" into "target", merging namespaces of the same name; deletes "from" when it is empty. */
+	private static void moveInto(SymbolTable table, Symbol from, Namespace target) {
 		List<Symbol> children = new ArrayList<>();
 		SymbolIterator it = table.getChildren(from);
 		while (it.hasNext()) {
 			children.add(it.next());
 		}
-		int moved = 0;
 		for (Symbol c : children) {
+			SymbolType type = c.getSymbolType();
+			Namespace same = type == SymbolType.NAMESPACE || type == SymbolType.CLASS
+				? table.getNamespace(c.getName(), target) : null;
 			try {
-				c.setNamespace(target);
-				moved++;
+				if (same != null) {
+					moveInto(table, c, same);
+				}
+				else {
+					c.setNamespace(target);
+				}
 			}
 			catch (Exception e) {
-				// the same name in both: it stays where it is
+				// it stays where it is
 			}
 		}
-		if (moved == children.size()) {
+		if (!table.getChildren(from).hasNext()) {
 			from.delete();
 		}
-		return moved > 0;
 	}
-
 	// ---------------------------------------------------------------------------------
 	// C++: vtable functions into their classes (Itanium ABI: gcc, clang)
 	// ---------------------------------------------------------------------------------
