@@ -290,7 +290,10 @@ describe('child selection', () => {
     const plain = await detectBytes(Buffer.from('function hello(name) {\n  return "hi " + name;\n}\n'), 'hello.js');
     const js = fakeHandler('fake-js', ['javascript'], 100);
     expect(judgeReport(plain, [{ handler: js, format: plain.matches[0] as never }], { allowNative: false })).toEqual({ follow: false, reason: 'readable' });
-    expect(judgeReport(plain, [], { allowNative: false })).toEqual({ follow: false, reason: 'unknown' });
+    // Readable with or without a handler for it: an app's entry script is not "unknown".
+    expect(judgeReport(plain, [], { allowNative: false })).toEqual({ follow: false, reason: 'readable' });
+    const data = await detectBytes(Buffer.from([0x13, 0x37, 0x00, 0x42, 0x99, 0x10, 0x20, 0x30]), 'blob.bin');
+    expect(judgeReport(data, [], { allowNative: false })).toEqual({ follow: false, reason: 'unknown' });
   });
 
   it('opens readable source on the main chain, deepest first', () => {

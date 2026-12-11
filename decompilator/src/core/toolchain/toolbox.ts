@@ -91,7 +91,7 @@ export const PROGRAMS: Readonly<Record<ProgramId, ProgramSpec>> = {
     settingKey: 'lessmsiPath',
     settingName: 'decompilator.lessmsi.path',
     names: ['lessmsi'],
-    install: 'lessmsi runs only on Windows; 7-Zip unpacks MSI files elsewhere.',
+    install: 'Install lessmsi (https://github.com/activescott/lessmsi) or set "decompilator.lessmsi.path". Without it, 7-Zip unpacks MSI files with their internal names.',
   },
   pycdc: {
     id: 'pycdc',

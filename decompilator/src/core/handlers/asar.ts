@@ -2,7 +2,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import type { Availability, Handler, HandlerContext, HandlerOutcome } from '../types.js';
 import { extractAsar } from '../archive/asar.js';
-import { languageFor } from './common.js';
+import { budgetLimits, languageFor } from './common.js';
 
 /** Electron app archives, unpacked in-process with the same limits as ZIP. */
 export class AsarExtractHandler implements Handler {
@@ -18,6 +18,7 @@ export class AsarExtractHandler implements Handler {
   async run(ctx: HandlerContext): Promise<HandlerOutcome> {
     ctx.progress.report({ message: 'unpacking asar…' });
     const result = await extractAsar(ctx.input.path, ctx.outDir, {
+      limits: budgetLimits(ctx),
       signal: ctx.signal,
       onProgress: (done, total) => ctx.progress.report({ message: `unpacking ${done} of ${total} files` }),
     });

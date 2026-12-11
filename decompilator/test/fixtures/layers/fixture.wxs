@@ -1,0 +1,22 @@
+<!--
+  A small MSI for the layer tests, built on Windows by test/fixtures/layers/build.sh
+  with the WiX .NET tool:
+
+    wix build fixture.wxs -d Payload=<folder> -o fixture.msi
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Decompilator Fixture" Manufacturer="Decompilator tests" Version="1.0.0" UpgradeCode="5b7c2f0e-3d1a-4c8e-9f64-2a6d0b9e1c47" Compressed="yes">
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="Decompilator Fixture" />
+    </StandardDirectory>
+    <Feature Id="Main">
+      <Component Directory="INSTALLFOLDER">
+        <File Source="$(var.Payload)\Fixture.dll" />
+      </Component>
+      <Component Directory="INSTALLFOLDER">
+        <File Source="$(var.Payload)\readme.txt" />
+      </Component>
+    </Feature>
+  </Package>
+</Wix>

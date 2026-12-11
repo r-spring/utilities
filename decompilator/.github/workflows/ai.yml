@@ -1,0 +1,93 @@
+name: AI tools
+
+# The tools Decompilator offers AI agents: the MCP server (dist/mcp.js) taken from the
+# packaged .vsix and driven over stdio by the MCP SDK's client, on every OS.
+# Unit tests for the tools (test/ai) and the extension-host test of the VS Code tools
+# (test/exthost/ai.test.ts) run in ci.yml with the rest.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mcp:
+    name: mcp server (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      DECOMPILATOR_IT_FIXTURES: ${{ github.workspace }}/build/fixtures
+      DECOMPILATOR_IT_TOOLCHAIN: ${{ github.workspace }}/build/toolchain
+      DECOMPILATOR_MCP: ${{ github.workspace }}/build/vsix/extension/dist/mcp.js
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      # javac and jar for the JAR fixture.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install
+        run: npm ci
+
+      # webcrack is optional and never shipped; the server must not need it.
+      - name: Remove the optional webcrack dependency
+        shell: bash
+        run: rm -rf node_modules/webcrack
+
+      - name: Build the JAR fixture
+        shell: bash
+        run: bash test/fixtures/build.sh build/fixtures java
+
+      - name: Cache the downloaded tools
+        uses: actions/cache@v6
+        with:
+          path: build/toolchain
+          key: toolchain-ai-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/core/toolchain/manifest.ts') }}
+
+      # vsce runs the production build (vscode:prepublish) first.
+      - name: Package
+        run: npx vsce package --no-dependencies --out decompilator.vsix
+
+      - name: Unpack the package
+        shell: pwsh
+        run: |
+          Copy-Item decompilator.vsix build/decompilator.zip
+          Expand-Archive build/decompilator.zip -DestinationPath build/vsix -Force
+          $vsix = (Get-Item decompilator.vsix).Length
+          $mcp = (Get-Item build/vsix/extension/dist/mcp.js).Length
+          $ext = (Get-Item build/vsix/extension/dist/extension.js).Length
+          "decompilator.vsix: $vsix bytes; dist/mcp.js: $mcp bytes; dist/extension.js: $ext bytes"
+
+      - name: Bundled licences
+        run: node test/ai/bundled-licences.mjs
+
+      - name: The server starts from the package
+        shell: bash
+        run: |
+          node build/vsix/extension/dist/mcp.js --version
+          node build/vsix/extension/dist/mcp.js --help 2>&1 | head -n 5
+          if node build/vsix/extension/dist/mcp.js 2> build/no-allow.txt; then
+            echo "::error::The server started without --allow"; exit 1
+          fi
+          cat build/no-allow.txt
+          grep -q -- '--allow' build/no-allow.txt
+
+      - name: MCP integration test
+        run: npx vitest run --config vitest.integration.config.mjs test/integration/mcp.itest.ts
