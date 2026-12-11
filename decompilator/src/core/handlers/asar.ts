@@ -23,7 +23,8 @@ export class AsarExtractHandler implements Handler {
     });
     if (result.files === 0) return { ok: false, message: 'Nothing could be unpacked from the asar archive.' };
     const primary = await mainScript(ctx.outDir, result.written);
-    return { ok: true, primary, language: primary ? languageFor(primary) : undefined, warnings: result.warnings };
+    const entry = primary && /\.(c|m)?js$/i.test(primary) ? [{ path: primary, main: true, note: "the app's entry script" }] : [];
+    return { ok: true, primary, language: primary ? languageFor(primary) : undefined, warnings: result.warnings, children: { files: entry, scan: true } };
   }
 }
 
