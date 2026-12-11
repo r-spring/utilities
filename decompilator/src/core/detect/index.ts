@@ -56,6 +56,12 @@ class Collector {
     if (existing < 0) this.matches.push(match);
     else if ((this.matches[existing]?.confidence ?? 0) < confidence) this.matches[existing] = match;
   }
+  /** Rank container matches (the native host) below a more specific payload found inside them. */
+  demote(ids: readonly string[], max: number): void {
+    this.matches.forEach((m, i) => {
+      if (ids.includes(m.id) && m.confidence > max) this.matches[i] = { ...m, confidence: max };
+    });
+  }
   note(text: string): void {
     if (!this.notes.includes(text)) this.notes.push(text);
   }
@@ -339,6 +345,8 @@ async function probeDotnetHost({ src, out }: Pick<Ctx, 'src' | 'out'>, limit: nu
       bundleVersion: host.version ?? 'unknown',
     },
   );
+  // The app is .NET code: ILSpy, not a native decompiler, should get it first.
+  out.demote(['pe', 'elf', 'macho', 'macho-universal'], 0.9);
   const native = entries.filter((e) => e.type === 'native').length;
   if (native > 0) {
     out.note(`The bundle holds ${native} native librar${native === 1 ? 'y' : 'ies'}; they are extracted but not decompiled to C#.`);
