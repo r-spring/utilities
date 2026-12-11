@@ -14,6 +14,7 @@ import { SevenZipHandler } from './sevenzip.js';
 import { InnoextractHandler, LessmsiHandler } from './installers.js';
 import { UpxHandler } from './upx.js';
 import { ElectronAppHandler } from './electron.js';
+import { Py2exeHandler, PyInstallerHandler, PycHandler, PythonArchiveHandler } from './python.js';
 
 export interface DefaultHandlerOptions {
   /** The JavaScript worker script; tests point it at a fresh build. Default: dist/jsworker.js. */
@@ -41,6 +42,15 @@ export function createDefaultHandlers(opts: DefaultHandlerOptions = {}): Handler
     new CfrHandler(),
     new DotnetIlspyHandler(),
     new WasmWabtHandler(),
+    new PyInstallerHandler(),
+    new Py2exeHandler(),
+    new PycHandler(),
+    new PythonArchiveHandler(),
+    // Python, built in: unpacks and outlines when pycdc is declined or missing.
+    new PyInstallerHandler(false),
+    new Py2exeHandler(false),
+    new PycHandler(false),
+    new PythonArchiveHandler(false),
     // Archives, installers and packers: external programs, pinned downloads.
     new SevenZipHandler(),
     new InnoextractHandler(),

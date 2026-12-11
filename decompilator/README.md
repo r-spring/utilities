@@ -158,10 +158,47 @@ not opened; Decompilator says so. Not tested in CI: RAR, CAB, zstd, ISO, deb,
 rpm, cpio and SquashFS files; UPX on Windows and macOS programs; innoextract on
 installers made with Inno Setup 6.1 or newer.
 
-Detected, but no handler yet: PyInstaller bundles, Python and Lua bytecode, WiX
-bundles (Burn), other disc and filesystem images, SQLite and more. **Identify
-File Format** shows them with their details; **Decompile** says no handler takes
-them yet.
+Detected, but no handler yet: Lua bytecode, WiX bundles (Burn), other disc and
+filesystem images, SQLite and more. **Identify File Format** shows them with
+their details; **Decompile** says no handler takes them yet.
+
+### Python
+
+No Python is needed: Decompilator reads the archives itself, and pycdc
+(Decompyle++) is downloaded on first use like the other tools (Windows x64,
+macOS, Linux).
+
+| Format | What you get |
+|---|---|
+| PyInstaller programs: Windows, Linux and macOS executables, one-file and one-folder builds, the program inside a macOS `.app` | The program's scripts and modules as `.py`, the main script opened first, each with its exact disassembly (`.dis.txt`, pycdas) beside it. `_bytecode/` holds every module as a `.pyc` with its header rebuilt, `_files/` the libraries and data, `_summary.md` what came back and what did not. Modules encrypted with PyInstaller's `--key` (versions 3 to 5) are decrypted with the key the program carries. Python's own library stays bytecode. |
+| py2exe programs | The same, from the scripts inside the program and the `library.zip` beside it. |
+| `.pyc` files | Source and disassembly. |
+| Zip applications (`.pyz`) | Unpacked; each `.pyc` decompiled next to it (a `__pycache__` file into its package). |
+
+How good the source is depends on the Python version, and each file says so:
+pycdc does well up to Python 3.8, fairly on 3.9 and 3.10, and weakly on 3.11 to
+3.13 (names, classes and signatures, but many function bodies incomplete; the
+disassembly is exact). It cannot read 3.14 yet: those files are outlines of the
+classes, functions, names and strings. Functions pycdc could not finish are
+marked in the file and listed in `_summary.md`; definitions it never reached are
+outlined at the end of the file. Comments and formatting never come back. If you
+decline the download, the built-in unpacker still gives the files and outlines.
+
+Nuitka programs and Cython modules are named, with a plain message: they are
+machine code, so no Python comes back, only Ghidra's C.
+
+CI builds the same program with PyInstaller 6.11.1 on Python 3.8, 3.11 and 3.13
+(Windows, macOS, Linux; one-file, one-folder and `.app`), PyInstaller 5.13.2 with
+`--key` on Python 3.10, PyInstaller 6.22.3 on Python 3.14, py2exe 0.14 on
+Windows, and Nuitka and Cython on Linux, and checks that every class and
+function name comes back, in the source or the disassembly. Not tested in CI:
+PyInstaller 2 to 4 and Python 2 (their formats are unit-tested), eggs, wheels
+and cx_Freeze libraries from real tools, Intel Macs and Linux on ARM.
+
+Only pycdc is used. decompyle3 and uncompyle6 need a Python installation and stop
+at Python 3.8, where pycdc is already good; PyLingual needs Python, PyTorch and
+large model downloads, or sends the code to a web service. None of them is
+zero-setup.
 
 ## Files inside files
 
@@ -314,6 +351,11 @@ no C++ compiler), run `npm install --ignore-scripts` instead.
   installer followed to its `app.asar`; a tar.gz holding a 7z holding a JAR;
   a UPX-packed C program; an Inno Setup installer and an MSI built on Windows.
   The fixtures are built in CI; the tests run on Windows, macOS and Linux.
+- Python integration tests (`.github/workflows/python.yml`): a small program
+  built in CI by `test/fixtures/python/build.sh` with PyInstaller, py2exe,
+  Nuitka and Cython on several Python versions, decompiled with the downloaded
+  pycdc; the job summary lists, for every name, whether it came back as source,
+  outline or disassembly.
 - Extension-host test (`npm run test:exthost`): a real VS Code runs Decompile on
   a CRX and a JAR and reads the result back from `decompilator:/`, and Decompile
   Deeply on a zip holding a JAR (Linux in CI).

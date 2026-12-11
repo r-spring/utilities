@@ -38,3 +38,44 @@ export function pythonVersionFromMagic(magic: number): string | undefined {
   }
   return undefined;
 }
+
+/**
+ * The magic number of each version's final release: what its own .pyc files carry.
+ * Used to rebuild a .pyc header when only the version is known. From CPython's
+ * Include/internal/pycore_magic_number.h (3.14 branch), which lists every value.
+ */
+export const RELEASE_MAGIC: Readonly<Record<string, number>> = {
+  '1.5': 20121,
+  '1.6': 50428,
+  '2.0': 50823,
+  '2.1': 60202,
+  '2.2': 60717,
+  '2.3': 62011,
+  '2.4': 62061,
+  '2.5': 62131,
+  '2.6': 62161,
+  '2.7': 62211,
+  '3.0': 3131,
+  '3.1': 3151,
+  '3.2': 3180,
+  '3.3': 3230,
+  '3.4': 3310,
+  '3.5': 3351,
+  '3.6': 3379,
+  '3.7': 3394,
+  '3.8': 3413,
+  '3.9': 3425,
+  '3.10': 3439,
+  '3.11': 3495,
+  '3.12': 3531,
+  '3.13': 3571,
+  '3.14': 3627,
+};
+
+/** Length of a .pyc header: magic and mtime; then the source size (3.3); then flags (3.7, PEP 552). */
+export function pycHeaderSize(version: string): number {
+  const [major, minor] = version.split('.').map(Number) as [number, number];
+  if (major < 3 || (major === 3 && minor < 3)) return 8;
+  if (major === 3 && minor < 7) return 12;
+  return 16;
+}

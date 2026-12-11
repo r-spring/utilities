@@ -78,6 +78,33 @@
   **Decompilator: Copy MCP Server Setup** copies the `claude mcp add` or
   `codex mcp add` line for your install; the setting `decompilator.ai.mcpServer`
   (off by default) also offers the MCP server to VS Code.
+- **Python: PyInstaller programs** (Windows, Linux and macOS executables, one-file
+  and one-folder builds, the program inside a macOS `.app`; PyInstaller 2.0 to
+  6.x) are unpacked by Decompilator's own reader, with no Python needed. The
+  cookie is checked field by field and also found before a macOS code signature.
+  Modules come back as `.py`, the program's main script opens first, every module
+  is also kept as a `.pyc` with its header rebuilt in `_bytecode/`, the other files
+  go to `_files/`, and `_summary.md` lists what came back and what did not.
+  Encrypted modules (PyInstaller 3 to 5, `--key`) are decrypted with the key the
+  program carries (AES CFB and CTR); when it is missing, the summary says so.
+- **Python: py2exe programs**: the scripts in the `PYTHONSCRIPT` resource and the
+  library (beside the program or appended to it) come back the same way.
+- **Python bytecode** (`.pyc`, `.pyo`), **zip applications** (`.pyz`), **eggs**,
+  **wheels** and the `library.zip` of cx_Freeze: `.pyc` files are decompiled
+  with pycdc (Decompyle++), downloaded on first use like the other tools, and
+  pycdas writes the exact disassembly beside each file. Functions pycdc could not
+  finish are marked in the file and listed in the summary; definitions it never
+  reached are outlined at the end. The result says plainly how good pycdc is for
+  the version: good up to 3.8, fair for 3.9 and 3.10, weak for 3.11 to 3.13, and
+  3.14 gets an outline of classes, functions, names and strings. Declining the
+  download still gives the unpacked files and the outlines.
+- **Nuitka and Cython** binaries are named, with a plain message that they are
+  machine code and only native code can come back, now also in macOS programs;
+  Nuitka's one-file launcher is named as such (the program packed inside it is
+  not unpacked).
+- **Decompile Deeply** on a PyInstaller or py2exe program also looks through the
+  files it carries (`_files/`); a wheel of plain source is looked through like
+  any archive.
 - **Ghidra downloads too.** When no Ghidra is installed, Decompilator offers the
   pinned Ghidra 12.2 release (about 570 MB) with the JDK it needs, and asks every
   time, naming the size, even with `autoDownload` on. A Ghidra you installed still
