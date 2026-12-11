@@ -39,7 +39,8 @@ ties, for example between two ZIP-based formats with equally strong evidence.
 
 ## What works today
 
-Every row below runs in CI on real files (see "Tests" at the end).
+Every row below is checked in CI on real files (see "Tests" at the end), except
+what the "Not tested" line names.
 
 Built in, no other tools needed:
 
@@ -58,10 +59,14 @@ Downloaded on first use, nothing to set up (Windows x64, macOS, Linux):
 | Format | Tool | What you get |
 |---|---|---|
 | `.jar`, `.war`, `.class` | Vineflower; CFR as the fallback; JADX on request | Java sources, opened at the JAR's `Main-Class`. A `.class` file inside its package folders is decompiled with its nested classes. |
-| `.apk`, `.dex` (and `.aab`) | JADX | Java sources, resources and the decoded `AndroidManifest.xml`, which opens first. |
+| `.apk`, `.dex`, `.aab` | JADX | Java sources, resources and the decoded `AndroidManifest.xml`, which opens first. |
 | .NET `.dll` / `.exe` | ILSpy (`ilspycmd`) | A C# project, one file per type, opened at `Main`. ReadyToRun images give full C# from their IL; mixed-mode assemblies say that the native part needs Ghidra. |
 | .NET single-file apps (`PublishSingleFile`) | ILSpy | The bundle unpacked into `files/`, the app's own assemblies decompiled. In a self-contained bundle the framework assemblies are unpacked but not decompiled. |
 | `.wasm` | WABT | `wasm-decompile` pseudo-code, with the exact `wasm2wat` text beside it. Not on Intel Macs: WABT publishes no build for them. |
+
+Not tested in CI: `.war` and `.aab` files; ReadyToRun images, self-contained
+and compressed single-file apps (their detection is unit-tested); mixed-mode
+assemblies; Intel Macs and Linux on ARM.
 
 The first time a tool is needed, Decompilator asks once: "Download JADX 1.5.7
 (71 MB) from github.com?", naming the licence and the URL. Each download is
