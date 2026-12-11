@@ -602,6 +602,250 @@
           "properties": {},
           "additionalProperties": false
         }
+      },
+      {
+        "name": "decompilator_list_functions",
+        "displayName": "List functions of a native program",
+        "toolReferenceName": "decompilatorListFunctions",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(symbol-method)",
+        "tags": ["decompilator", "reverse-engineering"],
+        "when": "isWorkspaceTrusted",
+        "userDescription": "List the functions of a native program (EXE, DLL, ELF, Mach-O) with Ghidra.",
+        "modelDescription": "List the functions of a native program (address, size in bytes, name, signature), paged and optionally filtered by name. The first call on a file analyses it, which can take minutes; later calls on the same file are quick.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "The native program or library (EXE, DLL, ELF, Mach-O, .so): an absolute path, or relative to the first allowed or workspace folder.",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "result": {
+              "type": "string",
+              "description": "With \"file\": a saved result holding the program (e.g. an unpacked APK or installer).",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "file": {
+              "type": "string",
+              "description": "With \"result\": the program inside the result, as list_files shows it.",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "filter": {
+              "type": "string",
+              "description": "Only entries whose name (or text) contains this, ignoring case.",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "offset": {
+              "type": "integer",
+              "description": "Skip this many entries (default 0).",
+              "minimum": 0,
+              "default": 0
+            },
+            "limit": {
+              "type": "integer",
+              "description": "Entries to return (default 200, at most 1000).",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 200
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "decompilator_decompile_function",
+        "displayName": "Decompile one native function",
+        "toolReferenceName": "decompilatorDecompileFunction",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(symbol-function)",
+        "tags": ["decompilator", "reverse-engineering"],
+        "when": "isWorkspaceTrusted",
+        "userDescription": "Decompile one function of a native program to C with Ghidra.",
+        "modelDescription": "Decompile one function of a native program to C-like pseudo-code. The first call on a file analyses it, which can take minutes; later calls on the same file are quick.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "The native program or library (EXE, DLL, ELF, Mach-O, .so): an absolute path, or relative to the first allowed or workspace folder.",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "result": {
+              "type": "string",
+              "description": "With \"file\": a saved result holding the program (e.g. an unpacked APK or installer).",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "file": {
+              "type": "string",
+              "description": "With \"result\": the program inside the result, as list_files shows it.",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "function": {
+              "type": "string",
+              "description": "A function name (\"main\", \"FUN_00401000\") or address (\"0x401000\"), as list_functions shows it.",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          },
+          "required": ["function"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "decompilator_function_xrefs",
+        "displayName": "Callers and callees of a native function",
+        "toolReferenceName": "decompilatorFunctionXrefs",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(references)",
+        "tags": ["decompilator", "reverse-engineering"],
+        "when": "isWorkspaceTrusted",
+        "userDescription": "List the callers and callees of a function in a native program.",
+        "modelDescription": "List the functions that call a function (callers) and the functions it calls (callees). The first call on a file analyses it, which can take minutes; later calls on the same file are quick.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "The native program or library (EXE, DLL, ELF, Mach-O, .so): an absolute path, or relative to the first allowed or workspace folder.",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "result": {
+              "type": "string",
+              "description": "With \"file\": a saved result holding the program (e.g. an unpacked APK or installer).",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "file": {
+              "type": "string",
+              "description": "With \"result\": the program inside the result, as list_files shows it.",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "function": {
+              "type": "string",
+              "description": "A function name (\"main\", \"FUN_00401000\") or address (\"0x401000\"), as list_functions shows it.",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "direction": {
+              "type": "string",
+              "enum": ["callers", "callees", "both"],
+              "description": "Which references to list (default both).",
+              "default": "both"
+            }
+          },
+          "required": ["function"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "decompilator_list_strings",
+        "displayName": "List strings of a native program",
+        "toolReferenceName": "decompilatorListStrings",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(symbol-string)",
+        "tags": ["decompilator", "reverse-engineering"],
+        "when": "isWorkspaceTrusted",
+        "userDescription": "List the strings defined in a native program.",
+        "modelDescription": "List the strings defined in a native program (address, references, text), paged and optionally filtered. The first call on a file analyses it, which can take minutes; later calls on the same file are quick.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "The native program or library (EXE, DLL, ELF, Mach-O, .so): an absolute path, or relative to the first allowed or workspace folder.",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "result": {
+              "type": "string",
+              "description": "With \"file\": a saved result holding the program (e.g. an unpacked APK or installer).",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "file": {
+              "type": "string",
+              "description": "With \"result\": the program inside the result, as list_files shows it.",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "filter": {
+              "type": "string",
+              "description": "Only entries whose name (or text) contains this, ignoring case.",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "offset": {
+              "type": "integer",
+              "description": "Skip this many entries (default 0).",
+              "minimum": 0,
+              "default": 0
+            },
+            "limit": {
+              "type": "integer",
+              "description": "Entries to return (default 200, at most 1000).",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 200
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "decompilator_rename_function",
+        "displayName": "Rename a native function",
+        "icon": "$(edit)",
+        "tags": ["decompilator", "reverse-engineering"],
+        "when": "isWorkspaceTrusted",
+        "userDescription": "Rename a function in Decompilator's saved analysis of a native program (the file is not changed).",
+        "modelDescription": "Give a function a meaningful name in the analysis session (the file on disk is never changed). Later list_functions, decompile_function and xrefs show the new name.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "The native program or library (EXE, DLL, ELF, Mach-O, .so): an absolute path, or relative to the first allowed or workspace folder.",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "result": {
+              "type": "string",
+              "description": "With \"file\": a saved result holding the program (e.g. an unpacked APK or installer).",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "file": {
+              "type": "string",
+              "description": "With \"result\": the program inside the result, as list_files shows it.",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "function": {
+              "type": "string",
+              "description": "A function name (\"main\", \"FUN_00401000\") or address (\"0x401000\"), as list_functions shows it.",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "new_name": {
+              "type": "string",
+              "description": "The new name: letters, digits, _ $ : . @ < > ~, not starting with a digit.",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": ["function", "new_name"],
+          "additionalProperties": false
+        }
       }
     ],
     "mcpServerDefinitionProviders": [

@@ -1,5 +1,8 @@
 import * as path from 'node:path';
-import { RootsPolicy, createAiService, refuseDownloads } from '../core/ai/index.js';
+import { RootsPolicy, createAiService, refuseDownloads, sessionProvider } from '../core/ai/index.js';
+import { ghidraAvailable } from '../core/native/ghidraAvailable.js';
+import { GhidraProjectStore } from '../core/native/ghidraProject.js';
+import { GhidraSessions, NATIVE_FORMATS } from '../core/native/ghidraSession.js';
 import { ResultCache } from '../core/cache.js';
 import { Dispatcher } from '../core/dispatcher.js';
 import { createDefaultHandlers } from '../core/handlers/index.js';
@@ -51,7 +54,18 @@ async function main(): Promise<void> {
     confirmDownload: refuseDownloads(),
     logger,
   });
-  const env: HandlerEnvironment = { logger, toolbox, resourcesDir, processTimeoutMs: cli.timeoutMinutes * 60 * 1000 };
+  // Native programs: one Ghidra process per program, kept open between calls. Analysed
+  // projects go next to the extension's (so each reuses the other's analysis), or next
+  // to a --cache folder, never inside it (clearing the cache empties that folder).
+  const projectsDir = cli.cache ? `${where.cacheDir}-ghidra-projects` : path.join(path.dirname(where.cacheDir), 'ghidra-projects');
+  const nativeSessions = new GhidraSessions({
+    toolbox,
+    resourcesDir,
+    store: new GhidraProjectStore(projectsDir, { logger }),
+    logger,
+    processTimeoutMs: () => cli.timeoutMinutes * 60 * 1000,
+  });
+  const env: HandlerEnvironment = { logger, toolbox, resourcesDir, processTimeoutMs: cli.timeoutMinutes * 60 * 1000, nativeSessions };
   const registry = new HandlerRegistry();
   for (const h of createDefaultHandlers()) registry.register(h);
   const cache = new ResultCache(where.cacheDir, { maxBytes: () => cli.cacheMaxMb * 1024 * 1024, logger });
@@ -65,6 +79,7 @@ async function main(): Promise<void> {
     access,
     downloads: 'never',
     logger,
+    native: sessionProvider(nativeSessions, { formats: [...NATIVE_FORMATS], available: ghidraAvailable(toolbox, false) }),
     setup: () => [...where.notes, `Server version ${version}, extension folder ${resourcesDir}.`],
   });
   const server = await createMcpServer(svc, { version });
@@ -72,8 +87,11 @@ async function main(): Promise<void> {
   const transport = new StdioServerTransport();
 
   const shutdown = (): void => {
+    // Ghidra sessions are asked to stop (they save renamed functions), then killed.
     void svc
       .dispose()
+      .catch(() => undefined)
+      .then(() => nativeSessions.dispose())
       .catch(() => undefined)
       .finally(() => process.exit(0));
   };
@@ -84,6 +102,7 @@ async function main(): Promise<void> {
   await server.connect(transport);
   logger.info(`MCP server ${version} ready: ${access.describe()}.`);
   for (const n of where.notes) logger.info(n);
+  logger.info(`Ghidra's analysed programs: ${projectsDir}.`);
 }
 
 main().catch((err: unknown) => {

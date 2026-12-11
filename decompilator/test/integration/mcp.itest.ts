@@ -20,6 +20,8 @@ import { FIXTURES, REPO, TOOLCHAIN, exists, ok, pipeline } from './setup.js';
  */
 
 const SERVER = process.env['DECOMPILATOR_MCP'] ?? path.join(REPO, 'dist', 'mcp.js');
+/** A small C program (test/fixtures/native/build.sh c), for the native function tools. */
+const NATIVE_FIXTURE = path.join(FIXTURES, 'native', 'c', 'hello');
 const LONG = { timeout: 15 * 60 * 1000 };
 
 const MANIFEST = JSON.stringify({ manifest_version: 3, name: 'Fixture extension', version: '1.2.3', background: { service_worker: 'background.js' } }, null, 2);
@@ -82,6 +84,11 @@ beforeAll(async () => {
   // Java and Vineflower into the shared tool folder, the way the extension gets them.
   const dispatcher = await pipeline(root);
   ok(await dispatcher.decompile(jarFixture, { handlerId: 'java-vineflower' }));
+  // Ghidra and its JDK too, where the native fixture was built (Linux in CI).
+  if (await exists(NATIVE_FIXTURE)) {
+    await fs.copyFile(NATIVE_FIXTURE, path.join(allowed, 'hello'));
+    ok(await dispatcher.decompile(NATIVE_FIXTURE, { handlerId: 'native-ghidra' }));
+  }
 
   const transport = new StdioClientTransport({
     command: process.execPath,
@@ -104,7 +111,20 @@ afterAll(async () => {
 describe('MCP server over stdio (packaged dist/mcp.js)', () => {
   it('lists its tools and says it never downloads', async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['identify', 'decompile', 'list_results', 'list_files', 'read_file', 'search', 'tool_status']);
+    expect(tools.map((t) => t.name)).toEqual([
+      'identify',
+      'decompile',
+      'list_results',
+      'list_files',
+      'read_file',
+      'search',
+      'tool_status',
+      'list_functions',
+      'decompile_function',
+      'function_xrefs',
+      'list_strings',
+      'rename_function',
+    ]);
     for (const t of tools) {
       expect(t.description?.length ?? 0).toBeGreaterThan(20);
       expect(t.inputSchema.type).toBe('object');
@@ -194,4 +214,45 @@ describe('MCP server over stdio (packaged dist/mcp.js)', () => {
     expect(escape.isError).toBe(true);
     expect(escape.text).toContain('goes outside the result');
   });
+
+  it(
+    'lists and decompiles native functions over one kept-open Ghidra session',
+    async (t) => {
+      if (!(await exists(NATIVE_FIXTURE))) {
+        console.warn(`SKIPPED on ${process.platform}: no native fixture (built on Linux in CI).`);
+        t.skip();
+        return;
+      }
+      const status = await call('tool_status', {});
+      expect(status.text).toMatch(/Ghidra 12\.\d/);
+
+      const mains = await call('list_functions', { path: 'hello', filter: 'main' });
+      expect(mains.isError, mains.text).toBe(false);
+      expect(untrusted(mains.text)).toMatch(/\| main( \||$)/m);
+
+      const all = await call('list_functions', { path: 'hello' });
+      expect(untrusted(all.text)).toMatch(/\| compute_checksum( \||$)/m);
+
+      const dec = await call('decompile_function', { path: 'hello', function: 'compute_checksum' });
+      expect(dec.isError, dec.text).toBe(false);
+      const code = untrusted(dec.text);
+      expect(code).toMatch(/compute_checksum\s*\(/);
+      expect(code).toMatch(/strlen/);
+
+      const main = await call('decompile_function', { path: 'hello', function: 'main' });
+      expect(main.isError, main.text).toBe(false);
+      expect(untrusted(main.text)).toMatch(/compute_checksum\s*\(/);
+
+      const xrefs = await call('function_xrefs', { path: 'hello', function: 'compute_checksum', direction: 'callers' });
+      expect(untrusted(xrefs.text)).toMatch(/\| main\b/);
+
+      const strings = await call('list_strings', { path: 'hello', filter: 'checksum(' });
+      expect(untrusted(strings.text)).toContain('checksum(%s)');
+
+      // One analysis and one Ghidra process served every call.
+      expect(stderr.match(/ghidra session open for hello /g)?.length, stderr).toBe(1);
+      expect(stderr).toMatch(/ghidra session open for hello \(pid \d+, analysed now\)/);
+    },
+    LONG.timeout,
+  );
 });

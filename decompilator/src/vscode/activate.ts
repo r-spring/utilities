@@ -403,7 +403,7 @@ export function activate(context: vscode.ExtensionContext): void {
   });
 
   // Tools for AI agents: language model tools, the MCP server offered to VS Code, its setup command.
-  registerAi(context, { dispatcher, registry, cache, toolbox, logger, toolchainDir, version });
+  registerAi(context, { dispatcher, registry, cache, toolbox, logger, toolchainDir, version, nativeSessions });
 
   // ----- housekeeping ----------------------------------------------------------
 

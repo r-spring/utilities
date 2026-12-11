@@ -370,9 +370,9 @@ failures marked in the index. Not done: the call list, and keeping Ghidra runnin
 search over saved results, limited to `--allow` folders, with no network and untrusted output
 marked. The same tools are registered in VS Code as language model tools, each call that reads a
 file confirmed. The function tools (list functions, decompile one, callers and callees, strings,
-rename) are built and tested against the native session API (`src/core/ai/sessionAdapter.ts`); they
-switch on, in VS Code and in the MCP server, once that kept-open Ghidra session is on main. Not done
-yet: that wiring, the clean-up pass.
+rename) run over the kept-open Ghidra session (`src/core/ai/sessionAdapter.ts` over
+`src/core/native/ghidraSession.ts`), in VS Code and in the MCP server; CI drives them through the
+packaged server on a compiled C program (Linux). Not done yet: the clean-up pass.
 
 ## What cannot be decompiled
 

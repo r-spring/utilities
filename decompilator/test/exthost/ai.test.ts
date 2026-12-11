@@ -22,6 +22,12 @@ const TOOLS = [
   'decompilator_read_file',
   'decompilator_search',
   'decompilator_tool_status',
+  // Native function tools over the window's Ghidra sessions.
+  'decompilator_list_functions',
+  'decompilator_decompile_function',
+  'decompilator_function_xrefs',
+  'decompilator_list_strings',
+  'decompilator_rename_function',
 ];
 
 async function invoke(name: string, input: object): Promise<string> {

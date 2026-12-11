@@ -232,6 +232,15 @@ An agent gets seven tools: `identify`, `decompile` (it follows nested layers;
 (paged), `search` (plain text or a regular expression) and `tool_status`.
 `decompile` returns a result id; the other tools take it.
 
+For native programs it also gets `list_functions`, `decompile_function`,
+`function_xrefs` (callers and callees), `list_strings` and `rename_function`.
+They use the same kept-open Ghidra session as the editor (see Native programs):
+the first call on a program analyses it, later calls take seconds, and a rename
+is kept in Decompilator's saved analysis, never in the file. The MCP server
+never downloads, so there they need a Ghidra that is installed (`--ghidra`) or
+was downloaded by the extension before. CI runs them through the packaged MCP
+server on Linux.
+
 ### In VS Code
 
 Agent mode in VS Code chat sees the tools as `decompilator_identify`,

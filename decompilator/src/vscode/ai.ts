@@ -5,8 +5,10 @@ import type { Dispatcher } from '../core/dispatcher.js';
 import type { HandlerRegistry } from '../core/registry.js';
 import type { Toolbox } from '../core/toolchain/toolbox.js';
 import { errorMessage, type Logger } from '../core/types.js';
-import { PromptPolicy, createAiService, describeCall, renderOutput, type AiService, type AiToolDefinition } from '../core/ai/index.js';
+import { PromptPolicy, createAiService, describeCall, renderOutput, sessionProvider, type AiService, type AiToolDefinition } from '../core/ai/index.js';
 import { validateInput } from '../core/ai/schema.js';
+import { ghidraAvailable } from '../core/native/ghidraAvailable.js';
+import { NATIVE_FORMATS, type GhidraSessions } from '../core/native/ghidraSession.js';
 import { serverArgs, setupCommand, type SetupTarget } from '../mcp/cli.js';
 import { readConfig } from './config.js';
 
@@ -31,6 +33,8 @@ export interface AiDeps {
   logger: Logger;
   toolchainDir: string;
   version: string;
+  /** The window's Ghidra sessions; with them the native function tools are offered. */
+  nativeSessions?: GhidraSessions | undefined;
 }
 
 const RESTRICTED =
@@ -49,6 +53,8 @@ export function registerAi(context: vscode.ExtensionContext, deps: AiDeps): void
     access: new PromptPolicy(workspaceFolders),
     downloads: 'ask',
     logger: deps.logger,
+    // Shares the editor's sessions: a function an agent asks for uses the same analysis.
+    native: deps.nativeSessions ? sessionProvider(deps.nativeSessions, { formats: [...NATIVE_FORMATS], available: ghidraAvailable(deps.toolbox, true) }) : undefined,
   });
   context.subscriptions.push({ dispose: () => void svc.dispose() });
 

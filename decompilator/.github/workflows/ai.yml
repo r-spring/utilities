@@ -55,6 +55,14 @@ jobs:
         shell: bash
         run: bash test/fixtures/build.sh build/fixtures java
 
+      # A small C program for the native function tools (list_functions,
+      # decompile_function...). Ghidra and its JDK come from their pinned downloads,
+      # kept in the tool cache below; Linux only, the native workflow covers the rest.
+      - name: Build the native fixture
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash test/fixtures/native/build.sh build/fixtures c
+
       - name: Cache the downloaded tools
         uses: actions/cache@v6
         with:

@@ -1,160 +1,61 @@
+import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { nativeProvider } from '../src/core/native/aiProvider.js';
-import type { NativeFunction, NativeSession, NativeSessions, ProgramInfo } from '../src/core/native/session.js';
-import type { Lookup } from '../src/core/toolchain/toolbox.js';
+import { sessionProvider } from '../src/core/ai/index.js';
+import { ghidraAvailable } from '../src/core/native/ghidraAvailable.js';
+import { GhidraProjectStore } from '../src/core/native/ghidraProject.js';
+import { GhidraSessions, NATIVE_FORMATS } from '../src/core/native/ghidraSession.js';
+import type { Lookup, Toolbox } from '../src/core/toolchain/toolbox.js';
+import { tempDir, writeFile } from './helpers/tmp.js';
 
-/** The AI tools' provider over the native session API, with a fake session. */
+/** The AI tools' native provider over Ghidra sessions (src/core/ai/sessionAdapter.ts + ghidraAvailable). */
 
-const fn = (address: string, fullName: string, extra: Partial<NativeFunction> = {}): NativeFunction => ({
-  address,
-  name: fullName.split('::').pop() ?? fullName,
-  fullName,
-  namespace: fullName.split('::').slice(0, -1),
-  size: 16,
-  signature: '',
-  thunk: false,
-  nameSource: 'imported',
-  file: `functions/${address}.c`,
-  ...extra,
-});
+const download = { id: 'ghidra', name: 'Ghidra', version: '12.2', size: 569_712_708, host: 'github.com', url: 'https://github.com/x', license: 'Apache-2.0' };
+const ghidraFound: Lookup = { found: true, tool: { id: 'ghidra', name: 'Ghidra', path: '/g', version: '12.2', source: 'setting decompilator.ghidra.path', managed: false } };
+const jdkFound: Lookup = { found: true, tool: { id: 'java', name: 'Java', path: '/j/bin/java', version: '25.0.1', source: 'PATH', managed: false } };
 
-function fakeSession(sha256 = 'a'.repeat(64)): NativeSession & { closed: number; listed: number } {
-  const names = new Map<string, string>();
-  const all = [fn('00401000', 'main', { signature: 'int main(int argc, char **argv)' }), fn('00401100', 'Circle::area'), fn('00401200', 'FUN_00401200', { nameSource: 'default' })];
-  const current = (): NativeFunction[] => all.map((f) => (names.has(f.address) ? { ...f, name: names.get(f.address) as string, fullName: names.get(f.address) as string } : f));
-  const find = (t: string): NativeFunction => {
-    const f = current().find((x) => x.fullName === t || x.name === t || x.address === t);
-    if (!f) throw new Error(`no function ${t}`);
-    return f;
-  };
-  const info: ProgramInfo = {
-    sha256,
-    name: 'hello',
-    format: 'Executable and Linking Format (ELF)',
-    language: 'x86:LE:64:default',
-    compiler: 'gcc',
-    imageBase: '00100000',
-    entryPoints: ['00401000'],
-    functionCount: 3,
-    primary: '00401000',
-    analysedNow: false,
-    notes: ['DWARF debug information'],
-    tool: { name: 'Ghidra', version: '12.2' },
-  };
-  const s = {
-    info,
-    open: true,
-    closed: 0,
-    listed: 0,
-    listFunctions: () => {
-      s.listed++;
-      return Promise.resolve(current());
-    },
-    decompileFunction: (t: string) => {
-      const f = find(t);
-      return Promise.resolve(
-        f.nameSource === 'default'
-          ? { function: f, status: 'timeout' as const, error: 'timed out after 60 s', durationMs: 60_000 }
-          : { function: f, status: 'ok' as const, code: `int ${f.name}(void) { return 0; }`, durationMs: 5 },
-      );
-    },
-    xrefs: (t: string) => {
-      const f = find(t);
-      return Promise.resolve({
-        function: { address: f.address, fullName: f.fullName },
-        callers: f.fullName === 'Circle::area' ? [{ address: '00401000', fullName: 'main' }] : [],
-        callees: f.fullName === 'main' ? [{ address: '00401100', fullName: 'Circle::area' }] : [],
-        references: [],
-      });
-    },
-    strings: (q: { contains?: string | undefined; offset?: number | undefined; limit?: number | undefined } = {}) => {
-      const items = [{ address: '00402000', value: 'CHECKSUM(%s)', type: 'string' }].filter((x) => !q.contains || x.value.includes(q.contains));
-      return Promise.resolve({ total: items.length, items });
-    },
-    rename: (t: string, newName: string) => {
-      names.set(find(t).address, newName);
-      return Promise.resolve(find(newName));
-    },
-    close: () => {
-      s.closed++;
-      return Promise.resolve();
-    },
-  };
-  return s;
+function toolbox(ghidra: Lookup, java: Lookup = jdkFound): Pick<Toolbox, 'lookupGhidra' | 'lookupJava' | 'ghidraJavaMin'> {
+  return { lookupGhidra: () => Promise.resolve(ghidra), lookupJava: () => Promise.resolve(java), ghidraJavaMin: () => 25 };
 }
 
-const found = (version: string): Lookup => ({ found: true, tool: { id: 'x', name: 'Java', path: '/x', version, source: 'PATH', managed: false } });
-const ghidraFound: Lookup = { found: true, tool: { id: 'ghidra', name: 'Ghidra', path: '/g', version: '12.2', source: 'setting', managed: false } };
+describe('Ghidra for the AI tools', () => {
+  it('is available when installed, or downloadable where the host asks first', async () => {
+    const installed = await ghidraAvailable(toolbox(ghidraFound), false)();
+    expect(installed).toEqual({ ok: true, detail: 'Ghidra 12.2 (setting decompilator.ghidra.path) with Java 25.0.1' });
 
-function toolbox(ghidra: Lookup, java: Lookup = found('25')) {
-  return {
-    lookupGhidra: () => Promise.resolve(ghidra),
-    lookupJava: () => Promise.resolve(java),
-    ghidraJavaMin: () => 25,
-  };
-}
+    const missing: Lookup = { found: false, reason: 'Ghidra was not found.', download };
+    const ask = await ghidraAvailable(toolbox(missing), true)();
+    expect(ask).toEqual({ ok: true, detail: 'Ghidra 12.2 is downloaded on first use, after asking' });
 
-function sessions(s: NativeSession): NativeSessions & { opened: string[] } {
-  const opened: string[] = [];
-  return {
-    opened,
-    open: (p: string) => {
-      opened.push(p);
-      return Promise.resolve(s);
-    },
-    find: () => undefined,
-    list: () => [],
-    closeAll: () => Promise.resolve(),
-  };
-}
+    // The MCP server never downloads: it says so and how to get Ghidra.
+    const never = await ghidraAvailable(toolbox(missing), false)();
+    expect(never.ok).toBe(false);
+    if (!never.ok) expect(never.reason).toMatch(/never downloads tools.*Decompile a native program once with Decompilator in VS Code.*--ghidra/);
 
-describe('the AI tools over native sessions', () => {
-  it('says why it is not available, without downloading', async () => {
-    const p = nativeProvider(sessions(fakeSession()), toolbox({ found: false, reason: 'Ghidra is not installed.' }));
-    expect(await p.available()).toEqual({ ok: false, reason: 'Ghidra is not installed.' });
-    const noJava = nativeProvider(sessions(fakeSession()), toolbox(ghidraFound, { found: false, reason: 'No JDK 25.' }));
-    expect(await noJava.available()).toEqual({ ok: false, reason: 'No JDK 25.' });
-    const ok = await nativeProvider(sessions(fakeSession()), toolbox(ghidraFound)).available();
-    expect(ok.ok).toBe(true);
-    expect(p.formats).toEqual(expect.arrayContaining(['pe', 'elf', 'macho']));
-    expect(p.canRename).toBe(true);
+    const wrongSetting: Lookup = { found: false, reason: '"decompilator.ghidra.path" is set to "/nowhere", but no Ghidra installation was found there.' };
+    expect(await ghidraAvailable(toolbox(wrongSetting), true)()).toEqual({ ok: false, reason: wrongSetting.reason });
+
+    const noJdk: Lookup = { found: false, reason: 'No JDK 25 was found.' };
+    expect(await ghidraAvailable(toolbox(ghidraFound, noJdk), false)()).toEqual({ ok: false, reason: 'No JDK 25 was found.' });
+    const jdkDownload: Lookup = { found: false, reason: 'No JDK 25 was found.', download: { ...download, id: 'jdk', name: 'JDK', version: '25' } };
+    expect((await ghidraAvailable(toolbox(ghidraFound, jdkDownload), true)()).ok).toBe(true);
+    expect((await ghidraAvailable(toolbox(ghidraFound, jdkDownload), false)()).ok).toBe(false);
   });
 
-  it('lists, pages, decompiles, follows calls, finds strings and renames', async () => {
-    const fake = fakeSession();
-    const all = sessions(fake);
-    const p = nativeProvider(all, toolbox(ghidraFound));
-    const s = await p.open({ path: '/chosen/hello', name: 'hello', sha256: 'a'.repeat(64) }, {});
-    expect(all.opened).toEqual(['/chosen/hello']);
-
-    expect((await s.info()).main).toBe('00401000');
-    const first = await s.listFunctions({ offset: 0, limit: 2 });
-    expect(first.total).toBe(3);
-    expect(first.items.map((f) => f.name)).toEqual(['main', 'Circle::area']);
-    expect((await s.listFunctions({ filter: 'circle', offset: 0, limit: 10 })).items.map((f) => f.address)).toEqual(['00401100']);
-    expect(fake.listed).toBe(1);
-
-    const main = await s.decompileFunction('main');
-    expect(main.code).toContain('int main(void)');
-    expect(main.warnings).toEqual([]);
-    const slow = await s.decompileFunction('FUN_00401200');
-    expect(slow.warnings[0]).toMatch(/^timeout: timed out/);
-
-    expect(await s.callees('main')).toEqual([{ name: 'Circle::area', address: '00401100' }]);
-    expect(await s.callers('Circle::area')).toEqual([{ name: 'main', address: '00401000' }]);
-    expect((await s.strings({ filter: 'CHECK', offset: 0, limit: 10 })).items).toEqual([{ address: '00402000', value: 'CHECKSUM(%s)' }]);
-
-    const renamed = await s.rename?.('FUN_00401200', 'parse_header');
-    expect(renamed?.name).toBe('parse_header');
-    expect((await s.listFunctions({ filter: 'parse', offset: 0, limit: 10 })).total).toBe(1);
-    expect(fake.listed).toBe(2);
-
-    await s.close();
-    expect(fake.closed).toBe(1);
-  });
-
-  it('refuses a file that changed between hashing and opening', async () => {
-    const p = nativeProvider(sessions(fakeSession('b'.repeat(64))), toolbox(ghidraFound));
-    await expect(p.open({ path: '/chosen/hello', name: 'hello', sha256: 'a'.repeat(64) }, {})).rejects.toThrow(/changed while it was being opened/);
+  it('plugs Ghidra sessions into the AI tools, which refuse a file that is not a native program', async () => {
+    const dir = await tempDir('decompilator-native-ai-');
+    const sessions = new GhidraSessions({
+      toolbox: {} as Toolbox,
+      resourcesDir: dir,
+      store: new GhidraProjectStore(path.join(dir, 'projects')),
+      processTimeoutMs: () => 60_000,
+      idleMs: 0,
+    });
+    const provider = sessionProvider(sessions, { formats: [...NATIVE_FORMATS], available: ghidraAvailable(toolbox(ghidraFound), false) });
+    expect(provider.formats).toEqual(expect.arrayContaining(['pe', 'elf', 'macho']));
+    expect(provider.canRename).toBe(true);
+    const text = await writeFile(dir, 'notes.txt', 'just text\n');
+    await expect(provider.open({ path: text, name: 'notes.txt', sha256: '0'.repeat(64) }, {})).rejects.toThrow(/is not a program Ghidra opens here/);
+    expect(sessions.stats).toEqual({ analyses: 0, launches: 0 });
+    await sessions.dispose();
   });
 });

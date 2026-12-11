@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { coreTools } from '../../src/core/ai/index.js';
+import { nativeTools } from '../../src/core/ai/nativeTools.js';
 import { parseArgs, serverArgs, setupCommand, shellWord } from '../../src/mcp/cli.js';
 
 /** package.json declares the VS Code tools; they must say what the core tools are. */
@@ -29,8 +30,11 @@ const pkg = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'package.json'),
 describe('package.json languageModelTools', () => {
   const declared = pkg.contributes.languageModelTools;
 
-  it('declares every core tool, in order, with its description and schema', () => {
-    const tools = coreTools();
+  // The native function tools are offered when Ghidra sessions are wired in (src/vscode/ai.ts).
+  const allTools = () => [...coreTools(), ...nativeTools(true)];
+
+  it('declares every core and native tool, in order, with its description and schema', () => {
+    const tools = allTools();
     expect(declared.map((t) => t.name)).toEqual(tools.map((t) => `decompilator_${t.name}`));
     for (const def of tools) {
       const t = declared.find((d) => d.name === `decompilator_${def.name}`);
@@ -42,7 +46,7 @@ describe('package.json languageModelTools', () => {
   });
 
   it('hides the tools that run programs in Restricted Mode', () => {
-    for (const def of coreTools()) {
+    for (const def of allTools()) {
       const t = declared.find((d) => d.name === `decompilator_${def.name}`);
       expect(t?.when, def.name).toBe(def.runsPrograms ? 'isWorkspaceTrusted' : undefined);
     }

@@ -73,6 +73,9 @@
 - **Better native output**: files in folders by namespace or class, each headed
   by its callers and callees, plus `sections.txt` and `callgraph.txt`. Go's
   `main.main` opens first.
+- **Native function tools for agents**: `list_functions`, `decompile_function`,
+  `function_xrefs`, `list_strings` and `rename_function`, in VS Code and in the
+  MCP server, over the same Ghidra session as the editor.
 
 ## 0.3.0 (2026-12-11)
 
