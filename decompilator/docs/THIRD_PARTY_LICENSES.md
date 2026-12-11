@@ -29,6 +29,7 @@ Android binary XML are read by the extension's own code.
 | ilspycmd (ILSpy) | 11.2.0.10050 | MIT | https://github.com/icsharpcode/ILSpy, packages from https://www.nuget.org/packages/ilspycmd | .NET assemblies and single-file bundles |
 | .NET runtime | 10.0.16 | MIT | https://github.com/dotnet/runtime, files from https://builds.dotnet.microsoft.com | runs ilspycmd on macOS and Linux ARM64 when no .NET 10+ is installed |
 | WABT | 1.0.41 | Apache-2.0 | https://github.com/WebAssembly/wabt | WebAssembly (`wasm-decompile`, `wasm2wat`) |
+| pycdc and pycdas (Decompyle++) | commit b4289760 | GPL-3.0-only | https://github.com/zrax/pycdc; built by this repository's CI from that commit and published, with the exact source, in the pre-release https://github.com/r-spring/decompilator/releases/tag/tools-pycdc-b4289760 | Python bytecode to source, and its disassembly |
 
 The Java runtimes are GPL with the Classpath Exception. Decompilator only starts
 them as programs (`java -cp <tool>.jar ...`); it does not link to them, and it
@@ -47,5 +48,10 @@ never ships them.
   extension.
 - **GPL-2.0 with Classpath Exception (Temurin)**: downloaded unchanged from
   Adoptium's releases and run as a separate program.
+- **GPL-3.0 (pycdc, pycdas)**: upstream publishes no binaries, so this
+  repository's CI builds them from the pinned upstream commit and attaches the
+  binaries, the GPL text and the corresponding source archive to the helper
+  pre-release above. They run as separate programs; the extension never links or
+  ships them.
 
 If you spot a license issue, please open an issue.

@@ -19,7 +19,7 @@ import type { CodeItem, FrozenApp } from './frozen.js';
  *   the library's zip path (NUL-terminated; empty when the library is appended to the exe),
  *   marshal.dumps([code, ...])
  *
- * The first code objects are py2exe's own start-up code ("<bootstrap2>",
+ * The first code objects are py2exe's own start-up code (boot_common.py, "<bootstrap2>",
  * "<install zipextimporter>", "<boot hacks>"); then the program's scripts. The
  * imported modules are .pyc files in a zip: appended to the exe, or library.zip
  * beside it.
@@ -177,9 +177,11 @@ export async function extractPy2exe(filePath: string, opts: Py2exeOptions): Prom
     } catch (err) {
       app.warnings.push(`Script ${i + 1} could not be read: ${errorMessage(err)}.`);
     }
-    const internal = filename.startsWith('<') || filename === '';
     const base = filename.replace(/\\/g, '/').split('/').pop() ?? '';
-    const name = internal ? `${i}_${filename.replace(/[<>]/g, '').trim().replace(/[^\w.-]+/g, '_') || 'start'}` : base.replace(/\.pyw?$/i, '') || `script${i}`;
+    // py2exe's own start-up code: "<bootstrap2>", "<boot hacks>", and its boot_common.py.
+    const internal = filename.startsWith('<') || filename === '' || /^boot_\w+\.py$/i.test(base);
+    // "<boot hacks>" can occur more than once: numbered. Real files keep their name.
+    const name = filename.startsWith('<') || filename === '' ? `${i}_${filename.replace(/[<>]/g, '').trim().replace(/[^\w.-]+/g, '_') || 'start'}` : base.replace(/\.pyw?$/i, '') || `script${i}`;
     items.push({ name, role: internal ? 'internal' : 'entry', isPackage: false, marshal, problem: undefined, origin: 'script' });
   });
   app.items.unshift(...items);

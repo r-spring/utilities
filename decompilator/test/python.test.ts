@@ -16,7 +16,7 @@ import { findCookie, readCArchive, readEntry } from '../src/core/python/carchive
 import { keyFromModule, normalizeKey, pyzKey, readPyz, readPyzEntry } from '../src/core/python/pyz.js';
 import { extractPyInstaller } from '../src/core/python/pyinstaller.js';
 import { writeFrozenApp } from '../src/core/python/frozen.js';
-import { annotateSource, findIncomplete } from '../src/core/python/pycdc.js';
+import { annotateSource, findIncomplete, missingDefsOutline } from '../src/core/python/pycdc.js';
 import { harness } from './helpers/handlers.js';
 import { listFiles, tempDir, writeFile } from './helpers/tmp.js';
 import { buildElf, buildPe, concat } from './helpers/binaries.js';
@@ -340,6 +340,20 @@ describe('pycdc output', () => {
   });
 });
 
+describe('pycdc stopping early', () => {
+  it('outlines the definitions pycdc never reached, in comments', () => {
+    const job = { marshal: sampleModule(PY312), version: PY312 };
+    const partial = 'class Greeter:\n    pass\n# WARNING: Decompyle incomplete\n';
+    const appendix = missingDefsOutline(job, partial);
+    expect(appendix).toMatch(/pycdc stopped before main\./);
+    expect(appendix).toContain('# def main():  # line 9');
+    expect(appendix?.split('\n').every((l) => l === '' || l.startsWith('#'))).toBe(true);
+    // A name that only appears in a comment does not count as decompiled.
+    expect(missingDefsOutline(job, '# class Greeter:\n# def main():\n')).toMatch(/before Greeter, main/);
+    expect(missingDefsOutline(job, 'class Greeter:\n    pass\n\ndef main():\n    pass\n')).toBeUndefined();
+  });
+});
+
 describe('Python detection', () => {
   it('ranks a checked PyInstaller archive above its ELF host', async () => {
     const r = await detectBytes(concat(buildElf(), pyInstaller6().subarray(fakeBootloader().length)), 'myapp');
@@ -422,7 +436,11 @@ const MAGIC_311 = 3495;
 
 /** A py2exe program: the scripts in PYTHONSCRIPT/1, python311.dll imported, the library appended. */
 function py2exeProgram(withLibrary = true): Uint8Array {
-  const scripts = m.list([code(PY311, { name: '<module>', filename: '<bootstrap2>' }), sampleModule(PY311, 'hello')]);
+  const scripts = m.list([
+    code(PY311, { name: '<module>', filename: 'C:\\Python311\\Lib\\site-packages\\py2exe\\boot_common.py' }),
+    code(PY311, { name: '<module>', filename: '<bootstrap2>' }),
+    sampleModule(PY311, 'hello'),
+  ]);
   const rsrc = rsrcSection(
     [
       { type: 'PYTHONSCRIPT', name: 1, data: py2exeScript(scripts) },
@@ -490,7 +508,7 @@ describe('py2exe', () => {
     const app = await extractPy2exe(file, { filesDir: path.join(root, 'files') });
     expect(app.version).toEqual(PY311);
     expect(app.magic).toBe(MAGIC_311);
-    expect(app.items.map((i) => `${i.role}:${i.name}`)).toEqual(['internal:0_bootstrap2', 'entry:hello', 'module:mylib', 'module:helper']);
+    expect(app.items.map((i) => `${i.role}:${i.name}`)).toEqual(['internal:boot_common', 'internal:1_bootstrap2', 'entry:hello', 'module:mylib', 'module:helper']);
     expect(app.items.find((i) => i.name === 'mylib')?.isPackage).toBe(true);
     expect(await listFiles(path.join(root, 'files'))).toEqual(['data/readme.txt']);
   });
@@ -516,7 +534,7 @@ describe('py2exe', () => {
     ]);
     expect(entry.record.primary).toBe('hello.py');
     expect(await fs.readFile(path.join(entry.outputDir, 'hello.py'), 'utf8')).toContain('class Greeter:');
-    expect(await listFiles(entry.outputDir)).toEqual(expect.arrayContaining(['helper.py', 'mylib/__init__.py', '_files/data/readme.txt', '_py2exe/0_bootstrap2.py']));
+    expect(await listFiles(entry.outputDir)).toEqual(expect.arrayContaining(['helper.py', 'mylib/__init__.py', '_files/data/readme.txt', '_py2exe/boot_common.py', '_py2exe/1_bootstrap2.py']));
   });
 });
 

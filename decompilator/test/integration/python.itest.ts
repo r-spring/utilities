@@ -67,12 +67,18 @@ async function expectNames(entry: CacheEntry, label: string, stem: string, outSt
     expect(dis, `${outStem}.dis.txt from pycdas`).not.toBe('');
     if (requireSource) expect(outline, `${outStem}.py is pycdc output`).toBe(false);
   }
+  // Code lines, and the outline Decompilator adds in comments where pycdc stopped early.
+  const lines = source.split(/\r?\n/);
+  const code = lines.filter((l) => !/^\s*#/.test(l)).join('\n');
+  const comments = lines.filter((l) => /^\s*#/.test(l)).join('\n');
   const where: string[] = [];
   for (const name of NAMES[stem] ?? []) {
-    const defined = new RegExp(`\\b(?:def|class)\\s+${name}\\b`).test(source);
-    const inSource = !outline && defined;
+    const def = new RegExp(`\\b(?:def|class)\\s+${name}\\b`);
+    const defined = def.test(source);
+    const inSource = !outline && def.test(code);
     const inDis = new RegExp(`\\b${name}\\b`).test(dis);
-    where.push(`${name}: ${inSource ? 'source' : inDis ? 'disassembly' : outline && defined ? 'outline' : 'MISSING'}`);
+    const outlined = outline ? defined : def.test(comments);
+    where.push(`${name}: ${inSource ? 'source' : outlined ? `outline${inDis ? ' and disassembly' : ''}` : inDis ? 'disassembly' : 'MISSING'}`);
     if (requireSource) expect(inSource, `${name} in ${outStem}.py`).toBe(true);
     else if (q === 'none') expect(defined, `${name} in the outline ${outStem}.py`).toBe(true);
     else expect(inSource || inDis, `${name} in ${outStem}.py or ${outStem}.dis.txt`).toBe(true);

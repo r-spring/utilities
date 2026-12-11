@@ -55,9 +55,9 @@ function strings(consts: readonly PyObject[], out: Set<string>): void {
   }
 }
 
-/** A stub of the code object's classes and functions, then what the code refers to. */
-export function outline(module: PyCode, title: string, why: string): string {
-  const lines: string[] = [`# Outline of ${title} (not the source)`, ...why.split('\n').map((l) => `# ${l}`), ''];
+/** The classes and functions a module defines, as stub lines ("class A:  # line 3"). */
+export function outlineDefs(module: PyCode): string[] {
+  const lines: string[] = [];
   const walk = (c: PyCode, indent: string): void => {
     let wrote = false;
     for (const k of c.consts) {
@@ -80,6 +80,17 @@ export function outline(module: PyCode, title: string, why: string): string {
     if (!wrote && indent === '') lines.push('# (no functions or classes)');
   };
   walk(module, '');
+  return lines;
+}
+
+/** Top-level class and function names a module defines. */
+export function topLevelDefs(module: PyCode): string[] {
+  return module.consts.flatMap((k) => (k.t === 'code' && !isHidden(k.code) ? [k.code.name] : []));
+}
+
+/** A stub of the code object's classes and functions, then what the code refers to. */
+export function outline(module: PyCode, title: string, why: string): string {
+  const lines: string[] = [`# Outline of ${title} (not the source)`, ...why.split('\n').map((l) => `# ${l}`), '', ...outlineDefs(module)];
 
   const names = new Set<string>(module.names);
   const texts = new Set<string>();

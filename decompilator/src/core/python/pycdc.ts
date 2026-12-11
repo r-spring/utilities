@@ -3,9 +3,9 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { type Logger, nullLogger } from '../types.js';
 import { runProcess, type RunResult } from '../process/run.js';
-import { MarshalError, loadCode, type PyVersion } from './marshal.js';
+import { MarshalError, loadCode, type PyCode, type PyVersion } from './marshal.js';
 import { buildPyc, pycdcMagic, pycdcQuality, versionText } from './pyc.js';
-import { outline } from './outline.js';
+import { outline, outlineDefs, topLevelDefs } from './outline.js';
 
 /**
  * Bytecode to source with pycdc, and to a disassembly with pycdas (Decompyle++,
@@ -167,6 +167,32 @@ export function outlineText(job: Pick<BytecodeJob, 'displayName' | 'version' | '
   }
 }
 
+/**
+ * When pycdc stopped before some of the module's classes and functions, their outline
+ * (commented out, so the file stays Python) is added at the end of its output.
+ */
+export function missingDefsOutline(job: Pick<BytecodeJob, 'marshal' | 'version'>, pycdcText: string): string | undefined {
+  let code: PyCode;
+  try {
+    code = loadCode(job.marshal, job.version);
+  } catch (err) {
+    if (err instanceof MarshalError) return undefined;
+    throw err;
+  }
+  const body = pycdcText
+    .split(/\r?\n/)
+    .filter((l) => !/^\s*#/.test(l))
+    .join('\n');
+  const missing = topLevelDefs(code).filter((name) => !new RegExp(`^[ \\t]*(?:async[ \\t]+)?(?:def|class)[ \\t]+${name.replace(/[^\w]/g, '\\$&')}\\b`, 'm').test(body));
+  if (missing.length === 0) return undefined;
+  const lines = [
+    '',
+    ...wrapComment(`Decompilator: pycdc stopped before ${missing.join(', ')}. What the bytecode defines is outlined below (not source); the disassembly beside this file has every instruction.`),
+    ...outlineDefs(code).map((l) => (l.startsWith('#') ? l : `# ${l}`)),
+  ];
+  return `${lines.join('\n')}\n`;
+}
+
 async function writeOutline(job: BytecodeJob, why: string): Promise<'outline' | 'none'> {
   const text = outlineText(job, why);
   await fs.mkdir(path.dirname(job.sourcePath), { recursive: true });
@@ -259,7 +285,8 @@ export async function decompileBatch(jobs: readonly BytecodeJob[], tools: PycdcT
       if (src) {
         const extra = problem ? [`pycdc stopped early (${problem}); what it wrote before that is below.`] : [];
         const { data, incomplete } = annotateSource(src, job, disassembly ? disasmName : undefined, extra);
-        await fs.writeFile(job.sourcePath, data);
+        const appendix = incomplete.length > 0 || problem ? missingDefsOutline(job, data.toString('latin1')) : undefined;
+        await fs.writeFile(job.sourcePath, appendix ? Buffer.concat([data, Buffer.from(appendix, 'utf8')]) : data);
         if (problem && incomplete.length === 0) incomplete.push('<module>');
         return { job, source: 'pycdc', disassembly, incomplete, problem: problem ?? (disassembly ? undefined : disProblem) };
       }
