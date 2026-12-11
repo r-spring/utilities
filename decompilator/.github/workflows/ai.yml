@@ -2,7 +2,8 @@ name: AI tools
 
 # The tools Decompilator offers AI agents: the MCP server (dist/mcp.js) taken from the
 # packaged .vsix and driven over stdio by the MCP SDK's client, on every OS.
-# Unit tests for the tools themselves run in ci.yml with the rest (test/ai).
+# Unit tests for the tools (test/ai) and the extension-host test of the VS Code tools
+# (test/exthost/ai.test.ts) run in ci.yml with the rest.
 
 on:
   push:
@@ -90,29 +91,3 @@ jobs:
 
       - name: MCP integration test
         run: npx vitest run --config vitest.integration.config.mjs test/integration/mcp.itest.ts
-
-  # The language model tools in a real VS Code: registered, and called through
-  # vscode.lm.invokeTool. Only test/exthost/ai.test.ts is built here, so the
-  # extension-host run picks up nothing else.
-  exthost:
-    name: language model tools (ubuntu-latest)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install
-        run: npm ci
-
-      - name: Build
-        run: npm run build
-
-      - name: Extension host test
-        run: |
-          node test/exthost/build-ai.mjs
-          xvfb-run -a npx vscode-test

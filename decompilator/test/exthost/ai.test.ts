@@ -57,7 +57,8 @@ describe('Decompilator AI tools in VS Code', function () {
 
   it('lists a result made by the Decompile command, with its id', async () => {
     const crx = path.join(dir, 'tools.crx');
-    await fs.writeFile(crx, crx3(zipOf(['manifest.json', 'background.js'], { relativeOffsets: true })));
+    // Other files than decompile.test.ts's CRX, so the result is this file's, not a saved one.
+    await fs.writeFile(crx, crx3(zipOf(['manifest.json', 'ai-tools.js'], { relativeOffsets: true })));
     await vscode.commands.executeCommand('decompilator.decompile', vscode.Uri.file(crx));
     const text = await invoke('decompilator_list_results', { limit: 10 });
     assert.match(text, /[0-9a-f]{16}:crx-extract/);
