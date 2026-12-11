@@ -4,6 +4,9 @@
 // - Mach-O programs name the function at LC_MAIN "entry", with the program's own
 //   "_main" as a second label at the same address: the main name becomes the
 //   function's name, so the C code and the file say main.
+// - With the argument "rtti" (a C++ program without debug information), runs Ghidra's
+//   RecoverClassesFromRTTIScript, which names classes, their virtual functions and
+//   vtables from the run-time type information. A failure there is reported, not fatal.
 // - Prints "#DECOMPILATOR-ANALYSED <TAB> <function count>" so Decompilator knows the
 //   import and analysis finished and the project can be reused.
 //
@@ -29,6 +32,9 @@ public class DecompilatorAnalysed extends GhidraScript {
 	protected void run() throws Exception {
 		Program program = currentProgram;
 		preferMainNames(program);
+		if (Arrays.asList(getScriptArgs()).contains("rtti")) {
+			recoverClasses();
+		}
 		int count = 0;
 		FunctionIterator it = program.getFunctionManager().getFunctions(true);
 		while (it.hasNext()) {
@@ -37,6 +43,18 @@ public class DecompilatorAnalysed extends GhidraScript {
 			}
 		}
 		System.out.println("#DECOMPILATOR-ANALYSED\t" + count);
+		System.out.flush();
+	}
+
+	private void recoverClasses() {
+		long t0 = System.currentTimeMillis();
+		try {
+			runScript("RecoverClassesFromRTTIScript.java");
+			System.out.println("#DECOMPILATOR-NOTE\tC++ classes recovered from RTTI in " + (System.currentTimeMillis() - t0) / 1000 + " s");
+		}
+		catch (Exception e) {
+			System.out.println("#DECOMPILATOR-RTTI-FAILED\t" + String.valueOf(e).replaceAll("\\s+", " "));
+		}
 		System.out.flush();
 	}
 

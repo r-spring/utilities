@@ -213,7 +213,19 @@ export async function analyseIntoProject(o: AnalyseOptions): Promise<ProjectStat
   let functionCount = -1 as number;
   let timedOut = false as boolean;
   const errors: string[] = [];
+  const extraNotes: string[] = [];
+  // A C++ program without debug information: name its classes from the run-time type information.
+  const rtti = traits?.cppRtti === true && traits.debugInfo === 'none';
   const onLine = lineHandler((line) => {
+    const rttiFailed = /#DECOMPILATOR-RTTI-FAILED\t(.*)$/.exec(line);
+    if (rttiFailed) {
+      warnings.push(`Recovering C++ classes from their run-time type information failed: ${(rttiFailed[1] ?? '').slice(0, 300)}`);
+      return;
+    }
+    if (line.includes('#DECOMPILATOR-NOTE\tC++ classes recovered')) {
+      extraNotes.push("C++ classes, their virtual functions and vtables were named from the run-time type information (Ghidra's RecoverClassesFromRTTIScript).");
+      return;
+    }
     const done = /#DECOMPILATOR-ANALYSED\t(\d+)/.exec(line);
     if (done) {
       functionCount = Number(done[1]);
@@ -237,6 +249,7 @@ export async function analyseIntoProject(o: AnalyseOptions): Promise<ProjectStat
       launch.scriptsDir,
       '-postScript',
       ANALYSED_SCRIPT,
+      ...(rtti ? ['rtti'] : []),
       '-analysisTimeoutPerFile',
       String(analysisSeconds),
       '-scriptlog',
@@ -275,7 +288,7 @@ export async function analyseIntoProject(o: AnalyseOptions): Promise<ProjectStat
     analysisTimedOut: timedOut,
     functionCount,
     warnings,
-    notes: traits?.notes ?? [],
+    notes: [...(traits?.notes ?? []), ...extraNotes],
   };
   await store.save(state);
   await store.removeOldProjects(state);
