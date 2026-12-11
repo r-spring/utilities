@@ -114,7 +114,7 @@ export function mainFiles(written: readonly string[]): ChildHint[] {
 
 /** A plain file name for a tool's output, from the original name. */
 export function outputName(original: string, fallback: string): string {
-  const base = original.replace(/[\\/]/g, '_');
-  const cleaned = base.replace(/[\u0000-\u001f<>:"|?*]+/g, '_').replace(/^[.\s]+/, '').slice(0, 150);
+  const base = Array.from(original, (c) => (c.charCodeAt(0) < 0x20 ? '_' : c)).join('');
+  const cleaned = base.replace(/[\\/<>:"|?*]+/g, '_').replace(/^[.\s]+/, '').slice(0, 150);
   return cleaned.length > 0 ? cleaned : fallback;
 }
