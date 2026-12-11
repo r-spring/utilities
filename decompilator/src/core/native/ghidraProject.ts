@@ -214,6 +214,7 @@ export async function analyseIntoProject(o: AnalyseOptions): Promise<ProjectStat
   let timedOut = false as boolean;
   const errors: string[] = [];
   const extraNotes: string[] = [];
+  let shown = 0;
   // A C++ program without debug information: name its classes from the run-time type information.
   const rtti = traits?.cppRtti === true && traits.debugInfo === 'none';
   const onLine = lineHandler((line) => {
@@ -225,6 +226,17 @@ export async function analyseIntoProject(o: AnalyseOptions): Promise<ProjectStat
     if (line.includes('#DECOMPILATOR-NOTE\tC++ classes recovered')) {
       extraNotes.push("C++ classes, their virtual functions and vtables were named from the run-time type information (Ghidra's RecoverClassesFromRTTIScript).");
       return;
+    }
+    // What the post-analysis script did (Go names from the pclntab, Rust names...).
+    const note = /#DECOMPILATOR-NOTE\t(.+)$/.exec(line);
+    if (note) {
+      if (extraNotes.length < 10) extraNotes.push((note[1] ?? '').trim().slice(0, 300));
+      return;
+    }
+    // Ghidra's own words on the language-specific analysis, for the log.
+    if (shown < 60 && /\b(Go|golang|Golang|RTTI|Recover\w*|Demangl\w*|Rust|Swift)\b|Untested/.test(line)) {
+      shown++;
+      logger.debug(`ghidra: ${line.trim().slice(0, 400)}`);
     }
     const done = /#DECOMPILATOR-ANALYSED\t(\d+)/.exec(line);
     if (done) {

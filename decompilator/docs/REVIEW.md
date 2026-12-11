@@ -357,8 +357,11 @@ namespace, an index, strings, imports, exports, sections and a call graph; `main
 each function has a 60-second limit, with failures marked in the index. Ghidra analyses a program
 once and keeps the project; one Ghidra process per program stays open while you work, and functions
 past the first 30 seconds are decompiled when opened. C++ classes come back from RTTI when there is
-no debug information, Rust names are demangled, and Go names come back even from a stripped program
-through Ghidra's own Go analysis, so GoReSym is not needed. The AI tools can list, decompile, rename
+no debug information, Rust names are demangled (without crate hashes), and Go names come back even
+from a stripped program: Ghidra's own Go analysis covers Go 1.15 to 1.26, and for anything it leaves
+unnamed (CI builds with Go 1.27) Decompilator reads the names from the program's pclntab itself, so
+GoReSym (archived) is not needed. MSVC's incremental-link stubs are looked through: `main` opens the
+real function, and callers and callees skip the stubs. The AI tools can list, decompile, rename
 and cross-reference functions in the same session.
 
 RetDec 5.0 was tried on the same gcc programs and is not shipped: it finished each in about a second,

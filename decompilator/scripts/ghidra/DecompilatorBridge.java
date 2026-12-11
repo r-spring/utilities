@@ -250,21 +250,31 @@ public class DecompilatorBridge extends GhidraScript {
 		return obj("address", q(g.getEntryPoint().toString()), "fullName", q(g.getName(true)));
 	}
 
-	/** A function by full name, then by name, then by an address at or inside it. */
+	/**
+	 * A function by full name, then by name, then by an address at or inside it. A name
+	 * means the function itself, not a thunk that jumps to it (MSVC's incremental-link
+	 * stubs carry the same name).
+	 */
 	private Function function(String target) {
 		String t = target.trim();
 		if (t.isEmpty()) {
 			throw new IllegalArgumentException("no function was named");
 		}
-		for (Function f : functions) {
-			if (f.getName(true).equals(t)) {
-				return f;
+		Function thunk = null;
+		for (int pass = 0; pass < 2; pass++) {
+			for (Function f : functions) {
+				if ((pass == 0 ? f.getName(true) : f.getName()).equals(t)) {
+					if (!f.isThunk()) {
+						return f;
+					}
+					if (thunk == null) {
+						thunk = f;
+					}
+				}
 			}
 		}
-		for (Function f : functions) {
-			if (f.getName().equals(t)) {
-				return f;
-			}
+		if (thunk != null) {
+			return thunk;
 		}
 		Address a = address(t);
 		if (a != null) {
@@ -289,54 +299,102 @@ public class DecompilatorBridge extends GhidraScript {
 		}
 	}
 
-	/** The program's own main: Go's main.main, else a global main (WinMain, DllMain), else one in any namespace. */
+	/**
+	 * The program's own main: Go's main.main, else a global main (WinMain, DllMain), else
+	 * one in any namespace, else an entry point. Never a thunk: a jump stub named main
+	 * leads to the real one.
+	 */
 	private Function choosePrimary() {
 		for (Function f : functions) {
 			String full = f.getName(true);
-			if (full.equals("main.main") || full.equals("main::main")) {
+			if (!f.isThunk() && (full.equals("main.main") || full.equals("main::main"))) {
 				return f;
 			}
 		}
 		for (String wanted : MAIN_NAMES) {
 			for (Function f : functions) {
-				if (f.getName().equals(wanted) && f.getParentNamespace().isGlobal()) {
+				if (!f.isThunk() && f.getName().equals(wanted) && f.getParentNamespace().isGlobal()) {
 					return f;
 				}
 			}
 		}
 		for (String wanted : MAIN_NAMES) {
 			for (Function f : functions) {
-				if (f.getName().equals(wanted) && !f.getName(true).startsWith("runtime")) {
+				if (!f.isThunk() && f.getName().equals(wanted) && !f.getName(true).startsWith("runtime")) {
 					return f;
 				}
 			}
 		}
 		AddressIterator entries = program.getSymbolTable().getExternalEntryPointIterator();
 		while (entries.hasNext()) {
-			Function f = program.getFunctionManager().getFunctionAt(entries.next());
+			Function f = withoutThunk(program.getFunctionManager().getFunctionAt(entries.next()));
 			if (f != null && !f.isExternal()) {
 				return f;
 			}
 		}
-		return functions.isEmpty() ? null : functions.get(0);
+		return functions.isEmpty() ? null : withoutThunk(functions.get(0));
 	}
 
+	/** The function a thunk jumps to, when it has a body here; else the function itself. */
+	private static Function withoutThunk(Function f) {
+		if (f == null || !f.isThunk()) {
+			return f;
+		}
+		Function target = f.getThunkedFunction(true);
+		return target != null && !target.isExternal() ? target : f;
+	}
+
+	/** The function and the thunks that jump to it (MSVC's incremental-link stubs, PLT entries). */
+	private List<Function> withThunks(Function f) {
+		List<Function> out = new ArrayList<>();
+		out.add(f);
+		try {
+			Address[] thunks = f.getFunctionThunkAddresses(true);
+			if (thunks != null) {
+				for (Address t : thunks) {
+					Function tf = program.getFunctionManager().getFunctionAt(t);
+					if (tf != null && tf != f) {
+						out.add(tf);
+					}
+				}
+			}
+		}
+		catch (Exception e) {
+			// no thunks
+		}
+		return out;
+	}
+
+	/** Functions that call this one, directly or through a thunk; thunks themselves are not callers. */
 	private Set<Function> callers(Function f) {
-		try {
-			return f.getCallingFunctions(monitor);
+		Set<Function> out = new HashSet<>();
+		for (Function target : withThunks(f)) {
+			try {
+				for (Function g : target.getCallingFunctions(monitor)) {
+					if (!g.isThunk()) {
+						out.add(g);
+					}
+				}
+			}
+			catch (Exception e) {
+				// keep what was found
+			}
 		}
-		catch (Exception e) {
-			return Collections.emptySet();
-		}
+		return out;
 	}
 
+	/** Functions this one calls; a call through a thunk counts as a call to the function it jumps to. */
 	private Set<Function> callees(Function f) {
+		Set<Function> out = new HashSet<>();
 		try {
-			return f.getCalledFunctions(monitor);
+			for (Function g : f.getCalledFunctions(monitor)) {
+				out.add(withoutThunk(g));
+			}
 		}
 		catch (Exception e) {
-			return Collections.emptySet();
+			// keep what was found
 		}
+		return out;
 	}
 
 	private static List<Function> sorted(Collection<Function> fs) {
@@ -460,16 +518,28 @@ public class DecompilatorBridge extends GhidraScript {
 				callees.add(ref(g));
 			}
 		}
+		// References to the address, and to the thunks that jump to the function.
+		List<Address> targets = new ArrayList<>();
+		targets.add(at);
+		if (f != null && at.equals(f.getEntryPoint())) {
+			for (Function t : withThunks(f)) {
+				if (t != f) {
+					targets.add(t.getEntryPoint());
+				}
+			}
+		}
 		List<String> refs = new ArrayList<>();
-		ReferenceIterator it = program.getReferenceManager().getReferencesTo(at);
-		while (it.hasNext() && refs.size() < MAX_REFERENCES) {
-			Reference r = it.next();
-			Function from = program.getFunctionManager().getFunctionContaining(r.getFromAddress());
-			refs.add(obj(
-				"from", q(r.getFromAddress().toString()),
-				"to", q(r.getToAddress().toString()),
-				"kind", q(kind(r.getReferenceType())),
-				"fromFunction", from == null ? "null" : ref(from)));
+		for (Address target : targets) {
+			ReferenceIterator it = program.getReferenceManager().getReferencesTo(target);
+			while (it.hasNext() && refs.size() < MAX_REFERENCES) {
+				Reference r = it.next();
+				Function from = program.getFunctionManager().getFunctionContaining(r.getFromAddress());
+				refs.add(obj(
+					"from", q(r.getFromAddress().toString()),
+					"to", q(r.getToAddress().toString()),
+					"kind", q(kind(r.getReferenceType())),
+					"fromFunction", from == null ? "null" : ref(from)));
+			}
 		}
 		return obj("function", f == null ? "null" : ref(f), "callers", arr(callers), "callees", arr(callees),
 			"references", arr(refs));

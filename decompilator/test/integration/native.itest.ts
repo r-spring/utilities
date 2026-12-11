@@ -149,7 +149,9 @@ describe('Ghidra on native programs', () => {
     const entry = ok(await dispatcher.decompile(fixture('rust', 'hello')));
     const index = await read(entry, 'index.md');
     expect(index).toMatch(/hello::compute_checksum/);
-    expect(index).toMatch(/hello::Counter::add_text/);
+    // v0 mangling (rustc's default) demangles an inherent method as <hello::Counter>::add_text.
+    expect(index).toMatch(/<?hello::Counter>?::add_text/);
+    expect(index, 'crate hashes are removed').not.toMatch(/hello\[[0-9a-f]+\]/);
     expect(index).not.toMatch(/_ZN5hello16compute_checksum/);
   });});
 
@@ -184,8 +186,9 @@ describe('Ghidra sessions', () => {
       const pid = s.pid;
 
       const functions = await s.listFunctions();
-      const main = functions.find((f) => /^_?main$/.test(f.name));
-      const checksum = functions.find((f) => /^_?compute_checksum$/.test(f.name));
+      // The functions themselves, not MSVC's incremental-link jump stubs of the same name.
+      const main = functions.find((f) => !f.thunk && /^_?main$/.test(f.name));
+      const checksum = functions.find((f) => !f.thunk && /^_?compute_checksum$/.test(f.name));
       expect(main, 'main').toBeDefined();
       expect(checksum, 'compute_checksum').toBeDefined();
       if (!main || !checksum) return;

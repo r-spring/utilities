@@ -116,7 +116,9 @@ a symbol table or none, C++ run-time type information, Go, Rust or Swift. Withou
 symbols, functions get placeholder names such as `FUN_140001000`: the logic
 decompiles, the original names do not come back. Three exceptions: a C++ program's
 classes come back from its run-time type information, Go programs keep their
-function names even when stripped, and Rust names are demangled.
+function names even when stripped (from Go's own function table, also for Go
+releases newer than Ghidra knows), and Rust names are demangled
+(`hello::compute_checksum`, without crate hashes).
 
 Ghidra analyses a program once. The analysed project is kept in Decompilator's
 storage under the file's SHA-256 (the last 10 programs; **Clear Cache** deletes
