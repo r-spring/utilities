@@ -1,4 +1,5 @@
 import * as fs from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Dispatcher } from '../../src/core/dispatcher.js';
@@ -20,29 +21,29 @@ interface Fixture {
   pkg: string;
 }
 
-let fixtures: Fixture[] = [];
+// Read while the tests are collected, so each compiler gets its own test.
+const fixtures: Fixture[] = readFileSync(path.join(DIR, 'hermes-fixtures.tsv'), 'utf8')
+  .trim()
+  .split('\n')
+  .slice(1)
+  .map((l) => l.split('\t'))
+  .map(([file = '', expected = '0', pkg = '']) => ({ file, expected: Number(expected), pkg }));
 let root: string;
 let dispatcher: Dispatcher;
 
 beforeAll(async () => {
-  const tsv = await fs.readFile(path.join(DIR, 'hermes-fixtures.tsv'), 'utf8');
-  fixtures = tsv
-    .trim()
-    .split('\n')
-    .slice(1)
-    .map((l) => l.split('\t'))
-    .map(([file = '', expected = '0', pkg = '']) => ({ file, expected: Number(expected), pkg }));
   root = await tempDir('decompilator-hermes-');
   dispatcher = await pipeline(root);
 });
 
 describe('Hermes bytecode from real compilers', () => {
   it('covers every supported bytecode version', () => {
-    expect(fixtures.map((f) => f.expected).sort((a, b) => a - b)).toEqual(SUPPORTED_HERMES_VERSIONS);
+    const seen = fixtures.map((f) => readFileSync(path.join(DIR, f.file)).readUInt32LE(8));
+    expect([...new Set(seen)].sort((a, b) => a - b)).toEqual(SUPPORTED_HERMES_VERSIONS);
   });
 
-  it('reads every version: functions, strings, modules, literals, switches, try/catch', async () => {
-    for (const f of fixtures) {
+  for (const f of fixtures) {
+    it(`${f.pkg} (bytecode ${f.expected}): functions, strings, modules, literals, switches, try/catch`, async () => {
       const file = path.join(DIR, f.file);
       const hbc = parseHbc(await fs.readFile(file));
       expect(hbc.version, f.file).toBe(f.expected);
@@ -76,6 +77,6 @@ describe('Hermes bytecode from real compilers', () => {
       const strings = await fs.readFile(path.join(out, 'strings.txt'), 'utf8');
       expect(strings, f.file).toContain('"forty-five"');
       console.log(`${f.file}: ${hbc.functions.length} functions, ${hbc.strings.length} strings, ${(await fs.readFile(path.join(out, 'functions.tsv'), 'utf8')).split('\n').length - 2} listed`);
-    }
-  });
+    });
+  }
 });

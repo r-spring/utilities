@@ -19,13 +19,14 @@ const MAX_OUTPUT = 1024 * 1024 * 1024;
 
 /** Which Hermes and React Native releases write each bytecode version. */
 export const HERMES_RELEASES: Readonly<Record<number, string>> = {
-  59: 'Hermes 0.1',
+  59: 'Hermes 0.1.0',
+  60: 'Hermes 0.1.1',
   62: 'Hermes 0.2',
   71: 'Hermes 0.3',
   74: 'Hermes 0.4 to 0.6',
   76: 'Hermes 0.7 (React Native 0.64)',
-  83: 'Hermes 0.8 (React Native 0.65)',
-  84: 'Hermes 0.9 to 0.11 (React Native 0.66 to 0.68)',
+  83: 'Hermes 0.8.0',
+  84: 'Hermes 0.8.1 to 0.11 (React Native 0.65 to 0.68)',
   85: 'React Native 0.69',
   89: 'Hermes 0.12, React Native 0.70',
   90: 'React Native 0.71',

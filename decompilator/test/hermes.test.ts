@@ -72,7 +72,7 @@ function metroBundle(version: number): Uint8Array {
 
 describe('Hermes bytecode files', () => {
   it('knows every version it has an instruction table for', () => {
-    expect(SUPPORTED_HERMES_VERSIONS).toEqual([59, 62, 71, 74, 76, 83, 84, 85, 89, 90, 94, 96, 98, 99]);
+    expect(SUPPORTED_HERMES_VERSIONS).toEqual([59, 60, 62, 71, 74, 76, 83, 84, 85, 89, 90, 94, 96, 98, 99]);
   });
 
   for (const version of SUPPORTED_HERMES_VERSIONS) {

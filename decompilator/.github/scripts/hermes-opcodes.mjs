@@ -13,6 +13,7 @@ import path from 'node:path';
 /** Bytecode version -> the Hermes commit whose BytecodeList.def defines it. */
 const SOURCES = [
   { version: 59, ref: 'v0.1.0', commit: 'f22a18f67da3f03db59c1ec715d6ec3776b03fbf' },
+  { version: 60, ref: 'v0.1.1', commit: '40e9383bf4ca085442cb1edbe713f4e9fd893f6b' },
   { version: 62, ref: 'v0.2.1', commit: '5b6c59e7d8006bd14abe962e14717c31e723e4c4' },
   { version: 71, ref: 'v0.3.0', commit: 'aa46fee5cec632bdd34f90c36c1952286e1ec903' },
   { version: 74, ref: 'v0.4.0', commit: '3d6080301c693b226756120bca2aae99f163be80' },

@@ -21,6 +21,7 @@ const T99 = 'Unreachable: NewObjectWithBuffer:rhh NewObjectWithBufferLong:rww Ne
 /** Bytecode version -> opcode table. */
 export const HERMES_OPCODE_TABLES: Readonly<Record<number, string>> = {
   59: T59, // v0.1.0 (f22a18f67da3)
+  60: T59, // v0.1.1 (40e9383bf4ca)
   62: T62, // v0.2.1 (5b6c59e7d800)
   71: T62, // v0.3.0 (aa46fee5cec6)
   74: T74, // v0.4.0 (3d6080301c69)

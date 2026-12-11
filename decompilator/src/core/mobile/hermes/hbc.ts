@@ -174,10 +174,10 @@ export function parseHbc(b: Uint8Array): HbcFile {
   const stringTable = segment(get('stringCount'), 4, 'string table');
   const overflowTable = segment(get('overflowStringCount'), 8, 'long string table');
   const storage = segment(get('stringStorageSize'), 1, 'string storage');
-  let arrayBuffer = new Uint8Array(0);
-  let objKeyBuffer = new Uint8Array(0);
-  let objValueBuffer = new Uint8Array(0);
-  let literalValueBuffer = new Uint8Array(0);
+  let arrayBuffer: Uint8Array = new Uint8Array(0);
+  let objKeyBuffer: Uint8Array = new Uint8Array(0);
+  let objValueBuffer: Uint8Array = new Uint8Array(0);
+  let literalValueBuffer: Uint8Array = new Uint8Array(0);
   const shapeTable: { keyBufferOffset: number; numProps: number }[] = [];
   if (version <= 96) {
     const a = segment(get('arrayBufferSize'), 1, 'array buffer');
