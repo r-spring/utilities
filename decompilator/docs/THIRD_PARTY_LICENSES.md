@@ -12,6 +12,13 @@ A download that does not match its pin is deleted and never run.
 
 The extension itself (`dist/extension.js`) bundles no third-party library: ZIP,
 CRX, asar, tar, xz and Android binary XML are read by the extension's own code.
+Lua and LuaJIT bytecode, EVM bytecode, Flash SWF (with its LZMA compression)
+and compiled AutoIt scripts are read by the extension's own code too. The AutoIt
+reader is a TypeScript port of
+[autoit-ripper](https://github.com/nazywam/AutoIt-Ripper) (MIT, Copyright (c)
+2020 Michał Praszmo), including its tables of AutoIt names; its licence notice is
+kept in src/core/bytecode/autoitNames.ts and in the bundled dist/extension.js.
+The LZMA decoder follows the LZMA SDK's reference decoder (public domain).
 The MCP server (`dist/mcp.js`) bundles the MCP TypeScript SDK and the libraries
 it needs, listed below; CI (`.github/workflows/ai.yml`) lists what was bundled
 and fails on a licence outside MIT, ISC, BSD or Apache-2.0, or on a library
@@ -46,7 +53,10 @@ missing from this table.
 | innoextract | 1.9 | Zlib | https://github.com/dscharrer/innoextract (https://constexpr.org/innoextract/) | Inno Setup installers (up to Inno Setup 6.1); Windows and Linux x64 builds |
 | lessmsi | 2.12.10 | MIT | https://github.com/activescott/lessmsi | MSI packages on Windows, with their real file names |
 | Ghidra | 12.2 | Apache-2.0 (its GNU demangler under `GPL/`: GPL-3.0) | https://github.com/NationalSecurityAgency/ghidra | native programs (PE, ELF, Mach-O), when no Ghidra is installed; always asked about, naming its size (about 570 MB) |
-
+| unluac | 2025.12.23 | MIT | https://sourceforge.net/projects/unluac/ | Lua 5.0 to 5.4 bytecode |
+| LuaJIT Decompiler v2 | 6a8a0ce | MIT | https://github.com/marsinator358/luajit-decompiler-v2; the program is built in this repository's CI (.github/workflows/tools-bytecode.yml) from that upstream commit, with a one-line fix described in BUILD.txt, and attached to the pre-release 	ools-luajit-decompiler-v2-6a8a0ce | LuaJIT bytecode, Windows only (upstream's own release files are replaced in place, so they cannot be pinned) |
+| JPEXS FFDec | 26.6.0 | GPL-3.0-or-later (its library fdec_lib: LGPL-3.0-or-later) | https://github.com/jindrapetrik/jpexs-decompiler | Flash SWF: ActionScript 1, 2 and 3 |
+| heimdall | 0.9.3 | MIT | https://github.com/Jon-Becker/heimdall-rs; the Windows program is built unchanged in this repository's CI from the 0.9.3 tag and attached to the pre-release 	ools-heimdall-13ae7cb (upstream publishes no Windows build) | Ethereum (EVM) bytecode |
 The Java runtimes are GPL with the Classpath Exception. Decompilator only starts
 them as programs (`java -cp <tool>.jar ...`); it does not link to them, and it
 never ships them.
@@ -76,5 +86,17 @@ A Ghidra the user installed (`decompilator.ghidra.path`, `GHIDRA_INSTALL_DIR` or
   Decompilator compiles both, unchanged, from the sources inside the downloaded
   release, on the user's machine; they stay in the tool folder, run as separate
   programs started by Ghidra, and are never shipped.
+
+- **GPL-3.0 (JPEXS FFDec)**: downloaded unchanged from the JPEXS release on
+  GitHub and run as a separate Java process (`java -jar ffdec.jar`); never
+  linked or shipped.
+- **MIT, built here (LuaJIT Decompiler v2, heimdall on Windows)**: built in this
+  repository's public CI from the named upstream commit; each zip carries the
+  upstream `LICENSE.txt` and a `BUILD.txt` naming the source and any change.
+
+Used only in CI, never shipped or downloaded by the extension: the Lua and
+LuaJIT interpreters, solc and Haxe that compile the bytecode test files, and
+AutoIt (freeware; its licence allows copying it and freely distributing compiled
+scripts) whose Aut2Exe compiles the AutoIt test programs.
 
 If you spot a license issue, please open an issue.

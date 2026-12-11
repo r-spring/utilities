@@ -148,7 +148,23 @@ not opened; Decompilator says so. Not tested in CI: RAR, CAB, zstd, ISO, deb,
 rpm, cpio and SquashFS files; UPX on Windows and macOS programs; innoextract on
 installers made with Inno Setup 6.1 or newer.
 
-Detected, but no handler yet: PyInstaller bundles, Python and Lua bytecode, WiX
+Bytecode and compiled scripts (the tools are downloaded on first use like the
+others, and always from their pins):
+
+| Format | Tool | What you get |
+|---|---|---|
+| Lua 5.1 to 5.4 bytecode (`.luac`) | unluac 2025.12.23 (runs on Java) | Lua source, with a listing of every function's instructions, constants and upvalues beside it. Stripped bytecode is named as such: local names and line numbers are not in the file, so they cannot come back. If unluac fails, the listing opens instead. |
+| LuaJIT 2.0 and 2.1 bytecode | LuaJIT Decompiler v2 on Windows; a listing elsewhere | Lua source on Windows. On macOS and Linux, the listing: the LuaJIT decompiler used here is a Windows program. |
+| Ethereum (EVM) bytecode: raw (`.bin`, `.evm`) or hex text, with or without `0x` | heimdall 0.9.3 | Solidity-like source (`.sol`), and always a listing: creation code split from runtime code, the compiler metadata decoded (solc version, IPFS or Swarm hash), the disassembly, and the function selectors with the names of well-known ones. |
+| Flash `.swf`: uncompressed, zlib or LZMA | JPEXS FFDec 26.6.0 (runs on Java) | ActionScript 1, 2 and 3 under `scripts/`, opened at the document class; a listing of the movie (stage, classes, symbols, tags, which tool made it); its images, sounds and binary data under `assets/`. A Flash movie hidden in binary data (a loader) is offered as the next layer. Without FFDec, the listing and the assets. |
+| Compiled AutoIt scripts: programs made with Aut2Exe (32- and 64-bit), `.a3x` | built in (a port of autoit-ripper) | The `.au3` script and every file it embeds with `FileInstall`, under `files/` and offered as the next layer, with a listing of the archive. AutoIt 3.2.6 and later store the script as tokens: code, names and strings come back, comments and layout do not. Programs from AutoIt 3.2.0 to 3.2.5 hold the script text itself. |
+
+Not tested in CI: Lua 5.0; big-endian LuaJIT; Scaleform GFx movies (detected and
+listed, unit-tested only); AutoIt programs packed with UPX (UPX unpacks them
+first) or made with a modified AutoIt; heimdall and LuaJIT on Intel Macs and
+Linux on ARM.
+
+Detected, but no handler yet: PyInstaller bundles, Python bytecode, WiX
 bundles (Burn), other disc and filesystem images, SQLite and more. **Identify
 File Format** shows them with their details; **Decompile** says no handler takes
 them yet.
@@ -302,6 +318,12 @@ C++ toolchain; if that fails, npm skips webcrack and everything else works.
   installer followed to its `app.asar`; a tar.gz holding a 7z holding a JAR;
   a UPX-packed C program; an Inno Setup installer and an MSI built on Windows.
   The fixtures are built in CI; the tests run on Windows, macOS and Linux.
+- Bytecode tests (`test/integration/bytecode.itest.ts`, workflow `bytecode.yml`):
+  Lua 5.1 to 5.4 and LuaJIT compiled from the same script, plain and stripped;
+  a Solidity contract compiled with solc; Flash movies compiled with Haxe in all
+  three compressions; AutoIt scripts compiled with AutoIt's own Aut2Exe (3.3 and
+  3.2) on Windows. Each is decompiled with the downloaded tool on Windows, macOS
+  and Linux and checked for the original names and strings.
 - Extension-host test (`npm run test:exthost`): a real VS Code runs Decompile on
   a CRX and a JAR and reads the result back from `decompilator:/`, and Decompile
   Deeply on a zip holding a JAR (Linux in CI).

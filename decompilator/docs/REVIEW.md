@@ -335,6 +335,13 @@ deb, rpm and more; MSI outside Windows), innoextract 1.9 (Inno Setup up to 6.1; 
 lessmsi 2.12.10 (MSI on Windows) and UPX 5.3.1 (`upx -d`), all downloaded on first use. Not built:
 WiX Burn bundles; innoextract has no macOS build and reads no installer newer than Inno Setup 6.1.
 
+**Status (unreleased):** item 8 is done: Lua 5.1 to 5.4 with unluac, LuaJIT with LuaJIT Decompiler
+v2 (Windows only; a bytecode listing elsewhere), Flash SWF with JPEXS FFDec, Ethereum bytecode with
+heimdall on all three systems (its Windows build made in this repository's CI), and, beyond the
+table, compiled AutoIt scripts with a built-in port of autoit-ripper. Each is tested in
+`bytecode.yml` on files compiled in CI by the real compilers. ljd, the other LuaJIT decompiler, was
+left out because it is Python.
+
 ## Phase 5. Native code: quality, not just coverage
 
 Native binaries are the hard case and where the output is weakest. One big `.c` file is not enough.

@@ -41,6 +41,7 @@ export async function lookupManagedTool(toolbox: Toolbox, tool: BytecodeTool): P
 /** Rows for "Manage Tools". */
 export function bytecodeToolSpecs(toolbox: Toolbox): { key: string; label: string; usedFor: string; managedId: string; lookup: () => Promise<Lookup> }[] {
   return Object.values(BYTECODE_TOOLS)
-    .filter((t) => toolbox.manager?.entry(t.id) !== undefined)
+    // Only the tools with a download for this platform (LuaJIT Decompiler v2 is Windows-only).
+    .filter((t) => toolbox.manager?.downloadInfo(t.id) !== undefined)
     .map((t) => ({ key: t.id, label: t.name, usedFor: t.usedFor, managedId: t.id, lookup: () => lookupManagedTool(toolbox, t) }));
 }

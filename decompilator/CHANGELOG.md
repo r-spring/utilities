@@ -61,6 +61,28 @@
   `entry`.
 - **Native tests on three systems**: a new workflow compiles C and C++ programs with
   MSVC (with and without a PDB), clang and gcc and decompiles them with Ghidra.
+- **Lua and LuaJIT bytecode.** Lua 5.1 to 5.4 decompile with unluac 2025.12.23
+  (on Java), LuaJIT with LuaJIT Decompiler v2 on Windows. Every chunk also gets a
+  listing of its functions, instructions and constants, which opens when no
+  decompiler can run (LuaJIT on macOS and Linux) or the decompiler fails.
+  Identify File Format names the version, the format and whether the file is
+  stripped (its local names and line numbers gone for good).
+- **Ethereum (EVM) bytecode**, raw or as hex text: heimdall 0.9.3 gives
+  Solidity-like source on Windows, macOS and Linux; the listing splits creation
+  from runtime code, decodes the compiler metadata (solc version, IPFS hash) and
+  lists the function selectors, naming well-known ones. heimdall publishes no
+  Windows build, so this repository's CI builds one from its 0.9.3 tag.
+- **Flash SWF** (uncompressed, zlib and LZMA): JPEXS FFDec 26.6.0 decompiles
+  ActionScript 1, 2 and 3; Decompilator itself lists the movie (stage, classes,
+  symbols, tags), saves its images, sounds and binary data, and offers a Flash
+  movie hidden in binary data as the next layer. Scaleform GFx files are
+  recognised.
+- **Compiled AutoIt scripts** (programs made with Aut2Exe, `.a3x` files): the
+  script and the files it embeds with `FileInstall` come back, built in (a port
+  of autoit-ripper). AutoIt 3.2.6 and later store tokens, so comments and layout
+  are lost; code, names and strings are the original ones.
+- **Manage Tools** lists unluac, LuaJIT Decompiler v2 (Windows), JPEXS FFDec and
+  heimdall.
 
 ## 0.3.0 (2026-12-11)
 
