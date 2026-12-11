@@ -30,7 +30,7 @@ Real tools, zero setup.
   ignored); mixed-mode assemblies get a warning. A plain app host is named as
   such, pointing at its `.dll`.
 - **WebAssembly:** `wasm-decompile` pseudo-code opens, with the `wasm2wat` text
-  format beside it.
+  format beside it. WABT is pinned at 1.0.41: 1.0.42 removed `wasm-decompile`.
 - **Java:** JADX runs from the official release with the JVM options of its own
   launcher; Vineflower is the default for JAR and class files, CFR the fallback.
   A `.class` file inside its package folders is decompiled with its nested

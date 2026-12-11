@@ -25,7 +25,7 @@ function everywhere(dl: ToolDownload): Partial<Record<Platform, ToolDownload>> {
 
 const TEMURIN_JRE = `${GH}/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2`;
 const TEMURIN_JDK = `${GH}/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2`;
-const WABT = `${GH}/WebAssembly/wabt/releases/download/1.0.42`;
+const WABT = `${GH}/WebAssembly/wabt/releases/download/1.0.41`;
 const NUGET = 'https://api.nuget.org/v3-flatcontainer';
 const DOTNET = 'https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16';
 
@@ -263,45 +263,46 @@ export const MANIFEST: ToolManifest = {
 
   // ───────────────────────────── WebAssembly ─────────────────────────────
 
+  // 1.0.41 is the last release with wasm-decompile: 1.0.42 removed it (WebAssembly/wabt#2769).
   // No macOS x64 build is published. Hashes: GitHub digest, equal to the .sha256 files.
   wabt: {
     id: 'wabt',
     name: 'WABT (WebAssembly Binary Toolkit)',
-    version: '1.0.42',
+    version: '1.0.41',
     purpose: 'Turns WebAssembly into readable pseudo-code (wasm-decompile) and text format (wasm2wat)',
     homepage: 'https://github.com/WebAssembly/wabt',
     license: 'Apache-2.0',
     downloads: {
       'win32-x64': {
-        url: `${WABT}/wabt-1.0.42-windows-x64.tar.gz`,
-        sha256: '62f1eb2b51aa57cf0f0b8ba333bf2c72a049930aa9c5de01dcad271c4fe48c88',
-        size: 6_519_558,
+        url: `${WABT}/wabt-1.0.41-windows-x64.tar.gz`,
+        sha256: '37285ec7244384ffd382841f93fd23335aae846c92016a132d765c60f27a2f31',
+        size: 5_410_214,
         archive: 'tar.gz',
         strip: 1,
         entry: 'bin/wasm-decompile.exe',
       },
       'linux-x64': {
-        url: `${WABT}/wabt-1.0.42-linux-x64.tar.gz`,
-        sha256: '84895407a6bbb80e918f33b16b2fb2206021c150b6bc9ff6f761263a745ab131',
-        size: 4_761_911,
+        url: `${WABT}/wabt-1.0.41-linux-x64.tar.gz`,
+        sha256: '83f8122e924745fcd70636e3594bc01c4c47f2d4c8f3c63b5d70d3f83a482677',
+        size: 5_076_269,
         archive: 'tar.gz',
         strip: 1,
         entry: 'bin/wasm-decompile',
         executables: ['bin/wasm2wat', 'bin/wat2wasm'],
       },
       'linux-arm64': {
-        url: `${WABT}/wabt-1.0.42-linux-arm64.tar.gz`,
-        sha256: 'a7632c1cc66f70886441842ecf5a2ffa91a98c79e026059458451234ad013ea8',
-        size: 4_817_547,
+        url: `${WABT}/wabt-1.0.41-linux-arm64.tar.gz`,
+        sha256: '5e35416ee8725dc7cc0572e4392a8117cbf008b0e34c0db65c75506b0299cdbf',
+        size: 5_133_857,
         archive: 'tar.gz',
         strip: 1,
         entry: 'bin/wasm-decompile',
         executables: ['bin/wasm2wat', 'bin/wat2wasm'],
       },
       'darwin-arm64': {
-        url: `${WABT}/wabt-1.0.42-macos-arm64.tar.gz`,
-        sha256: '3f654779b436c628db3ca4323c51538815f5fbc887a6d5f3bb1c18d36281e240',
-        size: 3_695_890,
+        url: `${WABT}/wabt-1.0.41-macos-arm64.tar.gz`,
+        sha256: 'e5269d6bbe05dfeb179e4f21111b3a641d6ccaa38b0b21d472ae5c65f8c4ff5d',
+        size: 3_871_425,
         archive: 'tar.gz',
         strip: 1,
         entry: 'bin/wasm-decompile',

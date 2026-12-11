@@ -49,6 +49,10 @@ cmd.exe would still expand (`"`, `%`, `!`, `^`, a line break) is refused with a 
 staged under a safe ASCII name first. Spawn errors are returned and shown. Checked on Windows CI with
 a real batch file; not run against a real Ghidra installation.
 
+**Status (0.3.0):** the batch file is no longer used on any system. Decompilator runs `java` with
+Ghidra's own launcher class and the VM options Ghidra's `LaunchSupport` reports, the way the scripts
+do. Checked in CI with Ghidra 12.2 on Linux; Windows and macOS were not run against a real Ghidra.
+
 ### 2. Java `.class` files are never recognised
 
 `detect.ts:79-84` marks every file that starts with `CAFEBABE` as a Mach-O universal binary. The Java
@@ -155,14 +159,19 @@ grandchild processes; the Ghidra script was not run.
 - asar, JavaScript, .NET: detection fixed in eb907c6, so the asar and webcrack handlers are now chosen.
   .NET is detected and ranked above plain PE, but there is no .NET decompiler yet, so Decompile still
   falls back to Ghidra and says the file is a .NET assembly it cannot open yet.
+  **0.3.0:** .NET assemblies and single-file apps are decompiled to C# by ilspycmd 11.2.0.10050,
+  checked in CI on Windows, macOS and Linux.
 - ZIP: fixed in eb907c6. Streamed to disk with limits on total size, file count, file size and ratio;
   `..`, absolute paths, drive letters and device names never leave the output folder.
 - Binary `AndroidManifest.xml`: fixed in eb907c6 and aa5e79a; decoded to `AndroidManifest.decoded.xml`
   and opened.
 - Non-zero exit: fixed in aa5e79a. Output is kept with a warning when the tool wrote files. Not checked
-  against a real JADX run.
+  against a real JADX run. **0.3.0:** tested with fake tools; none of the CI fixtures makes a real
+  tool exit non-zero, so that path is still not seen with a real one.
 - JADX layout: fixed in aa5e79a. Any `jadx-*.jar` in `toolchain/jadx/` or its `lib/` is used with
-  `jadx.cli.JadxCLI`. Not checked against a real JADX release.
+  `jadx.cli.JadxCLI`. Not checked against a real JADX release. **0.3.0:** checked: the pinned JADX
+  1.5.7 release zip (`lib/jadx-1.5.7-all.jar`) decompiles a JAR, a DEX and an APK in CI on three
+  systems.
 - webcrack: not fixed, by design for now. It stays an optional dependency, is never bundled, and the
   handler says honestly that it is unavailable in a packaged extension. Running it in its own Node
   process is the roadmap item (Phase 4, item 3).
@@ -185,6 +194,10 @@ Until they are built, remove them from `package.json`. Add each back with the co
 
 **Status (0.2.0):** the confirm prompt is built (97c75e4); everything else in this table was removed
 from `package.json` and the description and keywords were rewritten (66eea28).
+
+**Status (0.3.0):** the toolchain command is back as **Manage Tools** and **Clear Downloaded Tools**,
+with a working `ToolchainManager` behind them; `toolchain.autoDownload` came back with the code that
+reads it; .NET and WebAssembly came back to the description and keywords with their handlers.
 
 ## Security
 
@@ -209,6 +222,13 @@ downloader always verifies, aa5e79a); the confirm prompt exists (97c75e4); unpac
 and ratio limits (eb907c6; nesting depth comes with nested unpacking); the AI tools were removed;
 unit tests and CI on three operating systems were added (99eb9a7).
 
+**Status (0.3.0):** every download is checked against its pinned size and SHA-256 while it streams,
+also when `toolchain.autoDownload` skips the question, and nothing is run before that. Every tool path
+setting, `toolchain.autoDownload` and `security.confirmExternalProcess` are machine-scoped. A unit
+test keeps every pinned URL on github.com, api.nuget.org or builds.dotnet.microsoft.com. Tool archives
+are unpacked by the built-in streaming readers, with their size limits and name checks, and links
+in them become copies.
+
 ---
 
 # Roadmap: better at decompiling everything
@@ -223,6 +243,8 @@ knowing exactly what a file is, unpacking in layers, and keeping the native deco
 2. **Wire the tool downloader.** `ToolchainManager` and the manifest are written; they need archive
    extraction and one call from each handler. After this, right-click on a `.jar` works with nothing
    to set up. Download a Java runtime the same way, so Java is not a prerequisite either.
+   **Status (0.3.0): done.** Each handler asks the toolbox, which downloads, verifies and installs on
+   first use; Temurin JRE 21 comes down only when no Java 17 or newer is found.
 3. **Output on disk, not in memory.** Write results to a cache folder keyed by the file's SHA-256.
    Serve them through a read-only provider, shown in the extension's own tree view. Opening the same
    file again is then instant, reloads lose nothing, and no workspace folder is needed. Offer "Add to
@@ -289,6 +311,10 @@ Useful chains:
 | 9 | Deobfuscation | de4dot (.NET), a Java deobfuscator, JADX `--deobf` | Turns unreadable output into readable output |
 | 10 | Firmware, disc images, containers | unblob or binwalk 3, UEFITool | Feeds Phase 3 |
 
+**Status (0.3.0):** items 1 (.NET with ilspycmd, including ReadyToRun and single-file apps), 2 (JADX
+with resources and the decoded manifest, Vineflower by default, CFR as fallback) and 5 (WABT
+`wasm-decompile` and `wasm2wat`) are done and run in CI on three systems.
+
 ## Phase 5. Native code: quality, not just coverage
 
 Native binaries are the hard case and where the output is weakest. One big `.c` file is not enough.
@@ -305,6 +331,10 @@ Native binaries are the hard case and where the output is weakest. One big `.c` 
 - **A second opinion**: where a licence exists, IDA or Binary Ninja; otherwise angr or rizin with its
   Ghidra plugin. Show two decompilers side by side for one function.
 - **Give each function a time limit**, and report the ones that failed.
+
+**Status (0.3.0):** the output is split (one C file per function, an index, strings, imports and
+exports, `main` or the entry point opened first) and each function has a 60-second limit, with
+failures marked in the index. Not done: the call list, and keeping Ghidra running between files.
 
 ## Phase 6. AI help
 
@@ -334,3 +364,9 @@ handler".
 - Nothing was built or run. Items marked *expected* or *verify* need a run.
 - The five plan documents were searched for coverage, not read in full.
 - The tool manifest's URLs and checksums were not re-tested.
+
+**Status (0.3.0):** the manifest was rebuilt with current releases; each hash comes from GitHub's
+digest or from hashing the file and matching the vendor's own checksum. CI downloads and checks the
+Java runtime, JADX, Vineflower, CFR, ilspycmd and WABT on Windows x64, macOS arm64 and Linux x64, the
+.NET runtime on macOS arm64, and JDK 25 on Linux x64. The other pins (Linux arm64, macOS x64, JDK 25
+outside Linux x64) were hashed the same way but are not run in CI.

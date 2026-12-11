@@ -39,6 +39,8 @@ ties, for example between two ZIP-based formats with equally strong evidence.
 
 ## What works today
 
+Every row below runs in CI on real files (see "Tests" at the end).
+
 Built in, no other tools needed:
 
 | Format | What you get |
@@ -51,36 +53,61 @@ Unpacking is streamed to disk with limits on total size, number of files,
 size of one file and compression ratio (zip bombs stop early), and entry names
 that would point outside the output folder are skipped.
 
-Needs a tool you install yourself:
+Downloaded on first use, nothing to set up (Windows x64, macOS, Linux):
 
-| Format | Handler | What you need |
+| Format | Tool | What you get |
 |---|---|---|
-| `.apk`, `.aab`, `.dex`, `.jar`, `.class` | JADX | Java 17+ and the JADX release unzipped into `<global storage>/toolchain/jadx/` |
-| `.jar`, `.war`, `.class` | Vineflower, CFR | Java 17+ and `vineflower-<version>.jar` or `cfr-<version>.jar` in `<global storage>/toolchain/vineflower/` or `.../cfr/` |
-| PE (EXE, DLL), ELF, Mach-O | Ghidra (headless) | Ghidra installed; `decompilator.ghidra.path` set to its folder, or `GHIDRA_INSTALL_DIR`, or `analyzeHeadless` / `ghidraRun` on `PATH` |
+| `.jar`, `.war`, `.class` | Vineflower; CFR as the fallback; JADX on request | Java sources, opened at the JAR's `Main-Class`. A `.class` file inside its package folders is decompiled with its nested classes. |
+| `.apk`, `.dex` (and `.aab`) | JADX | Java sources, resources and the decoded `AndroidManifest.xml`, which opens first. |
+| .NET `.dll` / `.exe` | ILSpy (`ilspycmd`) | A C# project, one file per type, opened at `Main`. ReadyToRun images give full C# from their IL; mixed-mode assemblies say that the native part needs Ghidra. |
+| .NET single-file apps (`PublishSingleFile`) | ILSpy | The bundle unpacked into `files/`, the app's own assemblies decompiled. In a self-contained bundle the framework assemblies are unpacked but not decompiled. |
+| `.wasm` | WABT | `wasm-decompile` pseudo-code, with the exact `wasm2wat` text beside it. Not on Intel Macs: WABT publishes no build for them. |
 
-Java is found through `decompilator.java.path`, then `JAVA_HOME`, then `PATH`.
-`<global storage>` is the extension's folder in VS Code's global storage (on
-Windows `%APPDATA%\Code\User\globalStorage\r-spring.decompilator`). When a tool
-is missing, **Identify File Format** and the error message say exactly what to
-put where. Automatic download of the JARs is planned.
+The first time a tool is needed, Decompilator asks once: "Download JADX 1.5.7
+(71 MB) from github.com?", naming the licence and the URL. Each download is
+pinned by URL, size and SHA-256 and checked while it streams; a file that does
+not match is deleted and never run, and there is no switch to turn that off.
+Java (Temurin JRE 21) is downloaded only when no Java 17 or newer is found, and
+the .NET runtime (10.0.16) only on macOS and Linux ARM64, where ilspycmd needs
+it, when no .NET 10 or newer is found. `decompilator.toolchain.autoDownload`
+skips the question (never the check).
 
-Ghidra gives each function up to 60 seconds and lists the functions that
-failed or timed out at the end of the C file. Every external program runs with
-a time limit (`decompilator.processTimeoutMinutes`), and cancelling stops it
-and everything it started.
+Before downloading, each tool is looked for in order: its setting
+(`decompilator.java.path`, `jadx.path`, `vineflower.path`, `cfr.path`,
+`ilspycmd.path`, `dotnet.path`, `wabt.path`), the usual environment variable
+(`JAVA_HOME`, `DOTNET_ROOT`), `PATH`, and a copy downloaded earlier. Versions
+are checked: a Java 11 on `PATH` is skipped, and a setting that points at one
+gets a message saying so. **Decompilator: Manage Tools** shows where each tool
+was found, its version or what would be downloaded, and installs, updates or
+removes downloads; **Clear Downloaded Tools** deletes them all.
+
+You install Ghidra yourself (it is about 570 MB):
+
+| Format | Tool | What you get |
+|---|---|---|
+| PE (EXE, DLL), ELF, Mach-O | Ghidra 11.x or 12.x, headless | One C file per function under `functions/`, `index.md` and `functions.tsv` (name, address, size, decompile status), `strings.txt`, `imports.txt`, `exports.txt`. `main` (or `WinMain`, `DllMain`, else an entry point) opens first. |
+
+Point `decompilator.ghidra.path` at the Ghidra folder, or set
+`GHIDRA_INSTALL_DIR`, or put `ghidraRun` on `PATH`. Ghidra needs a JDK (Ghidra
+12.2 needs JDK 25); when none is found, Decompilator downloads Temurin JDK 25
+the same way as the other tools. Each function gets up to 60 seconds; the ones
+that fail or time out are marked in the index. CI runs Ghidra 12.2 on Linux;
+Ghidra 11.x and other operating systems are not tested.
+
+Every external program runs with a time limit
+(`decompilator.processTimeoutMinutes`), and cancelling stops it and everything
+it started. A tool that exits with an error after writing output gives a
+partial result with a warning.
 
 Only when running from a source checkout: **JavaScript deobfuscation and
 unbundling** with webcrack (an optional dependency with a native module, not
 included in a packaged extension).
 
-Detected, but no handler yet: .NET assemblies, NSIS / Inno Setup / WiX
-installers, MSI, PyInstaller bundles, Python and Lua bytecode, WebAssembly,
-compressed files and other archives (gzip, xz, 7z, RAR, CAB, tar, deb, rpm…),
-disc and filesystem images, SQLite and more.
-**Identify File Format** shows them with their details; **Decompile** says no
-handler takes them yet.
-
+Detected, but no handler yet: NSIS / Inno Setup / WiX installers, MSI,
+PyInstaller bundles, Python and Lua bytecode, compressed files and other
+archives (gzip, xz, 7z, RAR, CAB, tar, deb, rpm…), disc and filesystem images,
+SQLite and more. **Identify File Format** shows them with their details;
+**Decompile** says no handler takes them yet.
 ## Commands and settings
 
 | Command | Does |
@@ -91,6 +118,8 @@ handler takes them yet.
 | Decompilator: Identify File Format | Show the format report |
 | Decompilator: Clear Cache (Delete All Saved Results) | Delete every saved result |
 | Decompilator: Forget Always-Allowed Tools | Ask again before running external tools |
+| Decompilator: Manage Tools | See every tool and where it was found; install, update or remove downloads |
+| Decompilator: Clear Downloaded Tools | Delete every downloaded tool |
 | Decompilator: Show Log | Open the "Decompilator" log |
 
 In the Decompilator view, each result also has Open Main File, Show Run
@@ -98,14 +127,17 @@ Details, Add to Workspace (for Search), Decompile Again and Delete Result.
 
 | Setting | Default | Does |
 |---|---|---|
+| `decompilator.toolchain.autoDownload` | `false` | Download a missing tool without asking (the SHA-256 check always runs) |
 | `decompilator.java.path` | empty | Java program or JDK/JRE folder |
-| `decompilator.ghidra.path` | empty | Ghidra folder or its `analyzeHeadless` script |
+| `decompilator.jadx.path`, `.vineflower.path`, `.cfr.path` | empty | A JAR (or JADX folder) to use instead of the download |
+| `decompilator.ilspycmd.path`, `.dotnet.path`, `.wabt.path` | empty | ilspycmd, the `dotnet` program, or WABT's folder to use instead of the download |
+| `decompilator.ghidra.path` | empty | Ghidra folder |
 | `decompilator.security.confirmExternalProcess` | `true` | Ask before an external program runs, naming the tool and the file |
 | `decompilator.cache.maxSizeMB` | `2048` | Size limit for saved results; the least recently used go first |
 | `decompilator.processTimeoutMinutes` | `30` | Time limit for one external program |
 
-The two path settings can only be set in user (machine) settings, not by a
-workspace. Decompiling is turned off in Restricted Mode, because it runs
+The path settings, `autoDownload` and `confirmExternalProcess` can only be set
+in user (machine) settings, never by a workspace. Decompiling is turned off in Restricted Mode, because it runs
 external programs; identifying formats and viewing saved results still work.
 
 ## Install from source
@@ -121,8 +153,22 @@ code .                   # then press F5 ("Run Extension") to open a test window
 `npm install` tries to build webcrack's `isolated-vm` dependency, which needs a
 C++ toolchain; if that fails, npm skips webcrack and everything else works.
 
-Checks: `npm run typecheck`, `npm run lint`, `npm test`. A `.vsix` is built
-with `npm run package`. CI runs all of these on Windows, macOS and Linux.
+## Tests
+
+- Unit tests (`npm test`): detection, archives, the downloader against a local
+  HTTP server, locks, the toolbox, handlers with fake tools.
+- Integration tests (`npm run test:integration`): the core pipeline with the
+  real, downloaded tools on fixtures built by `test/fixtures/build.sh` (a JAR
+  with a lambda, an inner and a generic class; DEX and APK from it; a .NET
+  assembly and single-file app with records, async and LINQ; a WebAssembly
+  module), checking class and method names and the absence of decompiler error
+  markers. CI runs them on Windows, macOS and Linux, and Ghidra 12.2 on a C
+  program on Linux.
+- Extension-host test (`npm run test:exthost`): a real VS Code runs Decompile on
+  a CRX and a JAR and reads the result back from `decompilator:/` (Linux in CI).
+
+CI also runs `npm run typecheck`, `npm run lint`, the build and `vsce package`
+on Windows, macOS and Linux.
 
 ## Architecture in 30 seconds
 
@@ -132,7 +178,8 @@ src/core     no VS Code imports; also usable from tests or a CLI
   dispatcher   candidates by format and priority; available()? confirm? run;
                fall back to the next handler; record every attempt
   handlers/    each writes into a real output folder
-  archive/     streaming ZIP / asar / CRX readers with limits, AXML decoder
+  archive/     streaming ZIP / tar.gz / asar / CRX readers with limits, AXML decoder
+  toolchain/   pinned downloads, verified installs, where each tool is found
   process/     runner with time limit, cancel, tree kill, safe .bat quoting
   cache        <global storage>/cache/<sha256>/<handler>/result.json + output/
 src/vscode   commands, the results view, the read-only decompilator: file system

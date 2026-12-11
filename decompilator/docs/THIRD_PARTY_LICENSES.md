@@ -28,7 +28,7 @@ Android binary XML are read by the extension's own code.
 | CFR | 0.152 | MIT | https://github.com/leibnitz27/cfr | JAR, WAR, class (fallback) |
 | ilspycmd (ILSpy) | 11.2.0.10050 | MIT | https://github.com/icsharpcode/ILSpy, packages from https://www.nuget.org/packages/ilspycmd | .NET assemblies and single-file bundles |
 | .NET runtime | 10.0.16 | MIT | https://github.com/dotnet/runtime, files from https://builds.dotnet.microsoft.com | runs ilspycmd on macOS and Linux ARM64 when no .NET 10+ is installed |
-| WABT | 1.0.42 | Apache-2.0 | https://github.com/WebAssembly/wabt | WebAssembly (`wasm-decompile`, `wasm2wat`) |
+| WABT | 1.0.41 | Apache-2.0 | https://github.com/WebAssembly/wabt | WebAssembly (`wasm-decompile`, `wasm2wat`) |
 
 The Java runtimes are GPL with the Classpath Exception. Decompilator only starts
 them as programs (`java -cp <tool>.jar ...`); it does not link to them, and it
