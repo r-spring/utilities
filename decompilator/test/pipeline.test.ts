@@ -203,7 +203,8 @@ describe('layered pipeline', () => {
     const java = fakeJava({
       run: (ctx) => {
         ctl.abort();
-        return new Promise((resolve) => ctx.signal.addEventListener('abort', () => resolve({ ok: false, message: 'Cancelled.' })));
+        // The run's own signal follows at once; a real handler sees it aborted.
+        return Promise.resolve<HandlerOutcome>(ctx.signal.aborted ? { ok: false, message: 'Cancelled.' } : { ok: true });
       },
     });
     const { dispatcher } = harness(root, [new ZipExtractHandler(), java]);
