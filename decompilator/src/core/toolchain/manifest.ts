@@ -31,6 +31,7 @@ const DOTNET = 'https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16';
 const SEVEN_ZIP = `${GH}/ip7z/7zip/releases/download/26.06`;
 const UPX = `${GH}/upx/upx/releases/download/v5.3.1`;
 const PYCDC = `${GH}/r-spring/decompilator/releases/download/tools-pycdc-b4289760`;
+const CPP2IL = `${GH}/SamboyCoding/Cpp2IL/releases/download/2022.1.0-pre-release.21`;
 const HEIMDALL = `${GH}/Jon-Becker/heimdall-rs/releases/download/0.9.3`;
 
 export const MANIFEST: ToolManifest = {
@@ -551,6 +552,58 @@ export const MANIFEST: ToolManifest = {
         executables: ['pycdas'],
       },
       ...pycdcMac(['darwin-x64', 'darwin-arm64']),
+    },
+  },
+
+  // ───────────────────────────── Unity ─────────────────────────────
+
+  // Reads Unity IL2CPP games (the native binary plus global-metadata.dat) and writes .NET
+  // assemblies with every type, field and method signature, each method marked with its
+  // address in the binary. Self-contained single-file programs: no .NET runtime needed.
+  // Run as its own process. Hashes: GitHub digest.
+  cpp2il: {
+    id: 'cpp2il',
+    name: 'Cpp2IL',
+    version: '2022.1.0-pre-release.21',
+    purpose: 'Recovers the C# types and method signatures of Unity IL2CPP games',
+    homepage: 'https://github.com/SamboyCoding/Cpp2IL',
+    license: 'MIT',
+    downloads: {
+      'win32-x64': {
+        url: `${CPP2IL}/Cpp2IL-2022.1.0-pre-release.21-Windows.exe`,
+        sha256: '663fb432433b4371fd1ee0ebc321a8fff2a9aac5ac4230c843f9e03ddee4e04c',
+        size: 15_137_811,
+        archive: 'none',
+        entry: 'Cpp2IL.exe',
+      },
+      'linux-x64': {
+        url: `${CPP2IL}/Cpp2IL-2022.1.0-pre-release.21-Linux`,
+        sha256: '526998e593c52c029c5a6215c5c6c9f9d963706bfc409fc9ff80a95c4c500349',
+        size: 17_257_994,
+        archive: 'none',
+        entry: 'Cpp2IL',
+      },
+      'linux-arm64': {
+        url: `${CPP2IL}/Cpp2IL-2022.1.0-pre-release.21-Linux-ARM64`,
+        sha256: '2d8e76b11f52fd85440ec60abf87d5c3455ea54f5104e0af51da15ba4440871b',
+        size: 16_608_573,
+        archive: 'none',
+        entry: 'Cpp2IL',
+      },
+      'darwin-x64': {
+        url: `${CPP2IL}/Cpp2IL-2022.1.0-pre-release.21-OSX`,
+        sha256: '15faab020698512807f792aef32a89fe529d41d2cc03955dd3516f0519fe8f72',
+        size: 16_522_622,
+        archive: 'none',
+        entry: 'Cpp2IL',
+      },
+      'darwin-arm64': {
+        url: `${CPP2IL}/Cpp2IL-2022.1.0-pre-release.21-OSX-ARM64`,
+        sha256: '6670ddb93f28d4e7f329251d2597d2abbc6ba23e46382f7ca7b5e437ec93606a',
+        size: 15_719_263,
+        archive: 'none',
+        entry: 'Cpp2IL',
+      },
     },
   },
 

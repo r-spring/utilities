@@ -12,8 +12,7 @@ import { unpackDotnet, type UnpackReport } from '../mobile/assemblies.js';
 import { isBinaryPlist, parseBinaryPlist, plistToXml, plistTopLevel } from '../mobile/plist.js';
 import { describeEncryption, machoEncryption, type SliceEncryption } from '../mobile/fairplay.js';
 import { peekZipEntry } from '../mobile/zipPeek.js';
-import { il2cppMetadataEra, il2cppMetadataInfo, unityVersionFromBinary, unityVersionFromHeader } from '../mobile/unity.js';
-import { exists } from './common.js';
+import { il2cppMetadataEra, il2cppMetadataInfo, unityVersionFromBinaryFile as versionFromBinaryFile, unityVersionFromHeader } from '../mobile/unity.js';
 
 /**
  * Android and iOS apps built with a cross-platform framework, and iOS apps in general.
@@ -335,7 +334,7 @@ export class MobileAppHandler implements Handler {
   }
 }
 
-const ENCRYPTED_ADVICE =
+export const ENCRYPTED_ADVICE =
   'Encrypted code can only be decrypted on an iPhone or iPad that has the app installed (with a jailbreak or a debugging tool); a copy from the App Store or from a backup stays encrypted. Decompiling it as it is would only show ciphertext.';
 
 /** A child file; `main` only when set (results store it that way). */
@@ -414,19 +413,4 @@ async function convertPlists(outDir: string, written: readonly string[], warning
   return n;
 }
 
-/** The Unity version string inside libunity.so or UnityFramework (read in slices). */
-async function versionFromBinaryFile(file: string): Promise<string | undefined> {
-  if (!(await exists(file))) return undefined;
-  const src = await openFileSource(file);
-  try {
-    const step = 16 * 1024 * 1024;
-    for (let off = 0; off < src.size && off < 512 * 1024 * 1024; off += step - 64) {
-      const v = unityVersionFromBinary(await src.read(off, step));
-      if (v) return v;
-    }
-    return undefined;
-  } finally {
-    await src.close();
-  }
-}
 

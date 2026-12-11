@@ -1,3 +1,5 @@
+import * as fs from 'node:fs/promises';
+import { openFileSource } from '../detect/source.js';
 import { cString, matchAt, u32be, u32le } from '../util/bytes.js';
 
 /**
@@ -48,6 +50,23 @@ export function unityVersionFromBinary(bytes: Uint8Array): string | undefined {
   const re = /(?<![\d.])((?:20\d\d|[56]\d{3}|[3-6])\.\d{1,2}\.\d{1,3}[abfpcx]\d{1,3})(?:_[0-9a-f]{12})/g;
   const m = re.exec(text);
   return m?.[1];
+}
+
+/** The version string inside libunity.so, UnityPlayer.dll or UnityFramework, read in slices. */
+export async function unityVersionFromBinaryFile(file: string): Promise<string | undefined> {
+  const st = await fs.stat(file).catch(() => undefined);
+  if (!st?.isFile()) return undefined;
+  const src = await openFileSource(file);
+  try {
+    const step = 16 * 1024 * 1024;
+    for (let off = 0; off < src.size && off < 512 * 1024 * 1024; off += step - 64) {
+      const v = unityVersionFromBinary(await src.read(off, step));
+      if (v) return v;
+    }
+    return undefined;
+  } finally {
+    await src.close();
+  }
 }
 
 export interface Il2CppMetadataInfo {
