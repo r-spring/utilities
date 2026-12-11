@@ -368,8 +368,8 @@ describe('AutoIt', () => {
 // Obfuscated .NET (ConfuserEx, built on Windows in CI) and JADX's renaming
 // ---------------------------------------------------------------------------
 
-/** Invisible or control characters in identifiers: what ConfuserEx's renaming leaves. */
-const UNREADABLE = /[\p{Cc}\p{Cf}\u2000-\u206f]/u;
+/** Invisible or control characters (not line breaks or tabs): what ConfuserEx's renaming leaves. */
+const UNREADABLE = /\p{Cf}|(?![\t\n\r])\p{Cc}/u;
 
 describe('obfuscated .NET', () => {
   const dir = path.join(BYTECODE, 'dotnet');
