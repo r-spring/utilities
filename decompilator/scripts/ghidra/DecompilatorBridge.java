@@ -289,10 +289,24 @@ public class DecompilatorBridge extends GhidraScript {
 		}
 	}
 
+	/** The program's own main: Go's main.main, else a global main (WinMain, DllMain), else one in any namespace. */
 	private Function choosePrimary() {
+		for (Function f : functions) {
+			String full = f.getName(true);
+			if (full.equals("main.main") || full.equals("main::main")) {
+				return f;
+			}
+		}
 		for (String wanted : MAIN_NAMES) {
 			for (Function f : functions) {
-				if (f.getName().equals(wanted)) {
+				if (f.getName().equals(wanted) && f.getParentNamespace().isGlobal()) {
+					return f;
+				}
+			}
+		}
+		for (String wanted : MAIN_NAMES) {
+			for (Function f : functions) {
+				if (f.getName().equals(wanted) && !f.getName(true).startsWith("runtime")) {
 					return f;
 				}
 			}

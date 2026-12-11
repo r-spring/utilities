@@ -29,9 +29,9 @@ const exe = (name: string): string => (isWin ? `${name}.exe` : name);
 
 /** The fixtures this platform's CI job builds; a missing one fails its test. */
 const EXPECTED: Record<string, string[]> = {
-  linux: ['c', 'cpp'],
-  darwin: ['c', 'cpp'],
-  win32: ['msvc-pdb', 'msvc-nopdb', 'msvc-cpp-pdb'],
+  linux: ['c', 'cpp', 'cpp-stripped', 'go', 'go-stripped', 'rust'],
+  darwin: ['c', 'cpp', 'go', 'rust'],
+  win32: ['msvc-pdb', 'msvc-nopdb', 'msvc-cpp-pdb', 'go', 'rust'],
 };
 const parts = EXPECTED[process.platform] ?? [];
 const has = (part: string): boolean => parts.includes(part);
@@ -119,9 +119,39 @@ describe('Ghidra on native programs', () => {
     expect(entry.record.primary).toMatch(/_main\.c$/);
     const index = await read(entry, 'index.md');
     for (const name of ['Circle::area', 'Square::area', 'Circle::kind']) expect(index, name).toContain(name);
-    expect(await functionFile(entry, 'make_shape'), 'make_shape').toBeDefined();
+    const makeShape = await functionFile(entry, 'make_shape');
+    expect(makeShape, 'make_shape').toBeDefined();
+    if (has('cpp') && process.platform === 'linux') {
+      // DWARF (-g) gives the parameters their source names.
+      expect(makeShape).toMatch(/make_shape\s*\(\s*int\s+which\b/);
+    }
   });
-});
+
+  it.runIf(has('cpp-stripped'))('names C++ classes from run-time type information when the symbols are stripped', async () => {
+    const entry = ok(await dispatcher.decompile(fixture('cpp-stripped', 'shapes')));
+    const index = await read(entry, 'index.md');
+    for (const name of ['Circle', 'Square']) expect(index, name).toContain(`${name}::`);
+  });
+
+  it.runIf(has('go'))('recovers Go function names, also from a stripped program', async () => {
+    for (const part of ['go', 'go-stripped'].filter(has)) {
+      const entry = ok(await dispatcher.decompile(fixture(part, 'hello')));
+      const index = await read(entry, 'index.md');
+      expect(index, `${part}: computeChecksum`).toMatch(/main[.:]+computeChecksum/);
+      expect(index, `${part}: AddText`).toMatch(/Counter\)?[.:]+AddText/);
+      expect(entry.record.primary, `${part}: main.main opens first`).toMatch(/main\.c$/);
+      const main = await read(entry, entry.record.primary ?? '');
+      expect(main, `${part}: main calls computeChecksum`).toMatch(/computeChecksum/);
+    }
+  });
+
+  it.runIf(has('rust'))('demangles Rust names', async () => {
+    const entry = ok(await dispatcher.decompile(fixture('rust', 'hello')));
+    const index = await read(entry, 'index.md');
+    expect(index).toMatch(/hello::compute_checksum/);
+    expect(index).toMatch(/hello::Counter::add_text/);
+    expect(index).not.toMatch(/_ZN5hello16compute_checksum/);
+  });});
 
 /** A toolbox like the pipeline's: pinned downloads, nothing from the runner's environment. */
 function toolbox(): Toolbox {
