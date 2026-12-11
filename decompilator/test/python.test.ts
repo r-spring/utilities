@@ -19,7 +19,7 @@ import { writeFrozenApp } from '../src/core/python/frozen.js';
 import { annotateSource, findIncomplete, missingDefsOutline } from '../src/core/python/pycdc.js';
 import { harness } from './helpers/handlers.js';
 import { listFiles, tempDir, writeFile } from './helpers/tmp.js';
-import { buildElf, buildPe, concat } from './helpers/binaries.js';
+import { buildElf, buildMachO64, buildPe, concat } from './helpers/binaries.js';
 import { buildZip, zipOf } from './helpers/zip.js';
 import { MAGIC_312, PY312, buildCArchive, buildPyz, code, fakeBootloader, m, py2exeScript, pyc, rsrcSection, sampleModule, type CArchiveSpecEntry } from './helpers/python.js';
 
@@ -563,6 +563,12 @@ describe('Python compiled to machine code', () => {
     const r = await detectBytes(buildElf({ sections: [{ name: '.rodata', data: 'cython_runtime\u0000_cython_3_0_11\u0000PyInit_fast\u0000' }] }), 'fast.so');
     expect(r.matches.find((x) => x.id === 'cython-module')).toMatchObject({ label: 'Python extension module compiled with Cython (Cython 3.0.11)', details: { cython: '3.0.11' } });
     expect(r.warnings.join(' ')).toMatch(/Compiled with Cython.*Only native code comes back/);
+  });
+
+  it('names a Cython module built for macOS', async () => {
+    const r = await detectBytes(concat(buildMachO64({ fileType: 8 }), 'cython_runtime\u0000_cython_3_1_2\u0000PyInit_fast\u0000'), 'fast.cpython-312-darwin.so');
+    expect(r.matches.map((x) => x.id).slice(0, 2)).toEqual(['cython-module', 'macho']);
+    expect(r.matches[0]?.details).toEqual({ cython: '3.1.2' });
   });
 
   it('says nothing about ordinary programs', async () => {

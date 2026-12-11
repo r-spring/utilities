@@ -63,7 +63,12 @@
   3.14 gets an outline of classes, functions, names and strings. Declining the
   download still gives the unpacked files and the outlines.
 - **Nuitka and Cython** binaries are named, with a plain message that they are
-  machine code and only native code can come back.
+  machine code and only native code can come back, now also in macOS programs;
+  Nuitka's one-file launcher is named as such (the program packed inside it is
+  not unpacked).
+- **Decompile Deeply** on a PyInstaller or py2exe program also looks through the
+  files it carries (`_files/`); a wheel of plain source is looked through like
+  any archive.
 
 ## 0.3.0 (2026-12-11)
 
