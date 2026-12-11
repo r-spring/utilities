@@ -23,8 +23,10 @@ import { OLE_MAGIC, parseOle } from './ole.js';
 import { readZipDirectory, type ZipDirectory } from '../archive/zipReader.js';
 import { classifyZip } from './zipFamily.js';
 import { pythonVersionFromMagic } from './pyc.js';
+import { probePython } from './python.js';
 import { JS_EXTENSIONS, classifyJavaScript } from './javascript.js';
 import { readDotnetHost } from './dotnetBundle.js';
+import { probeMobileApp, probeMobileFile } from './mobile.js';
 import { findElectronApp } from './electron.js';
 
 export { ZIP_FAMILY } from './zipFamily.js';
@@ -119,9 +121,11 @@ export async function detectSource(src: ByteSource, name: string, displayPath: s
     await probeMachO(ctx);
     await probeOle(ctx);
     probeMagic(ctx);
+    await probeMobileFile(ctx.src, ctx.head, ctx.name, ctx.out);
     await probeZip(ctx);
     probeJavaScript(ctx);
     probePyInstallerTail(ctx);
+    await probePython(ctx);
     // Debug information, symbols, RTTI and language runtime of native programs (detect/native.ts).
     await addNativeTraits(src, out);
   }
@@ -482,6 +486,7 @@ async function probeZip(ctx: Ctx): Promise<void> {
   }
   if (startsZip || zipStart === 0) {
     out.add(kind.id, kind.label, kind.strength, kind.evidence, details);
+    await probeMobileApp(src, dir.entries, kind.id, out);
     return;
   }
   details['offset'] = zipStart;

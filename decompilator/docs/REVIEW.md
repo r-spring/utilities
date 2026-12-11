@@ -335,6 +335,18 @@ deb, rpm and more; MSI outside Windows), innoextract 1.9 (Inno Setup up to 6.1; 
 lessmsi 2.12.10 (MSI on Windows) and UPX 5.3.1 (`upx -d`), all downloaded on first use. Not built:
 WiX Burn bundles; innoextract has no macOS build and reads no installer newer than Inno Setup 6.1.
 
+**Status (unreleased):** item 4 is done with pycdc, not PyLingual. PyInstaller programs (2.0 to 6.x,
+one-file and one-folder, Windows, Linux, macOS and `.app`; encrypted modules of PyInstaller 3 to 5
+decrypted with the key the program carries) and py2exe programs are unpacked by Decompilator's own
+reader, with no Python needed, and their modules decompiled with pycdc and pycdas (built here from
+commit b4289760, downloaded on first use); `.pyc`, zip applications, eggs, wheels and cx_Freeze
+libraries too. This is also Phase 3's PyInstaller chain, in one step. CI builds a program with
+PyInstaller 6 on Python 3.8, 3.11 and 3.13 on three systems, PyInstaller 5 with `--key` on 3.10,
+PyInstaller 6.22 on 3.14, py2exe on Windows, Nuitka and Cython on Linux. pycdc is good up to 3.8,
+fair on 3.9 and 3.10 and weak on 3.11 to 3.13; it cannot read 3.14, which gets an outline. Not done:
+PyLingual (it needs Python, PyTorch and its models, or a web service), decompyle3 (needs Python,
+stops at 3.8), unpacking Nuitka's one-file payload.
+
 ## Phase 5. Native code: quality, not just coverage
 
 Native binaries are the hard case and where the output is weakest. One big `.c` file is not enough.
