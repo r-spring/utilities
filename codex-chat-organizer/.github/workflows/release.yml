@@ -1,48 +1,141 @@
+# Releases Codex Chats whenever main gets a new version in package.json:
+#   1. builds the VSIX, writes SHA256SUMS and creates the GitHub release v<version>
+#      (skipped when that release already exists, so a hand-made release is published as it is);
+#   2. publishes that release's VSIX, checked against its SHA256SUMS, to Open VSX and to the
+#      VS Code Marketplace. A version a store already has is skipped there.
+# Run it by hand (Actions > Release > Run workflow) with a tag to publish an existing release again.
+#
+# Both stores use trusted publishing: no stored token, the job's own identity is exchanged for a
+# publishing token that lasts minutes. Each store needs a trusted publisher for this repository
+# with workflow file release.yml:
+#   Open VSX: open-vsx.org > Settings > Trusted Publishers (the account must own the namespace).
+#   VS Code Marketplace: marketplace.visualstudio.com/manage > the publisher > Trusted Publishing.
+# Until a store has one, its publish job fails and the GitHub release is still made.
 name: Release
+
 on:
   push:
-    tags: ['v*']
-permissions:
-  contents: write
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: An existing release tag to publish to both stores, for example v0.2.1
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
+  test:
+    # The tests run first: a commit whose tests fail is not released.
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
   release:
+    needs: test
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.verify.outputs.tag }}
+      digest: ${{ steps.verify.outputs.digest }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 24
-          cache: npm
-      - name: Check that the tag matches package.json
-        run: |
-          version="$(node -p "require('./package.json').version")"
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match package.json version $version" >&2
-            exit 1
-          fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-      - run: npm ci
-      - run: npm test
-      - name: Package the extension
-        run: npx vsce package --no-dependencies --out "codex-chat-organizer-$VERSION.vsix"
-      - name: Write the release notes
-        run: |
-          awk -v v="$VERSION" 'index($0, "## " v) == 1 { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
-          if ! grep -q '[^[:space:]]' notes.md; then
-            echo "CHANGELOG.md has no section for $VERSION" >&2
-            exit 1
-          fi
-          {
-            echo
-            echo "## Install"
-            echo
-            echo "Download \`codex-chat-organizer-$VERSION.vsix\` below, then in VS Code choose **Extensions**, **…**, **Install from VSIX…**, or run:"
-            echo
-            echo '```'
-            echo "code --install-extension codex-chat-organizer-$VERSION.vsix"
-            echo '```'
-          } >> notes.md
-      - name: Publish the release
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install the locked packaging CLI
+        working-directory: .github/publish
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build and create the release if it is new
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "codex-chat-organizer-$VERSION.vsix" --title "Codex Chats $VERSION" --notes-file notes.md --verify-tag
+          TAG: ${{ inputs.tag }}
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
+          if [[ -n "$TAG" && "$TAG" != "$tag" ]]; then
+            echo "Publishing $TAG as it is."
+            exit 0
+          fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists; publishing it as it is."
+            exit 0
+          fi
+          asset="codex-chat-organizer-$version.vsix"
+          mkdir dist
+          .github/publish/node_modules/.bin/vsce package --no-dependencies --out "dist/$asset"
+          (cd dist && sha256sum "$asset" > SHA256SUMS)
+          {
+            awk -v v="$version" '$1 == "##" && $2 == v {on = 1; next} on && /^## / {exit} on' CHANGELOG.md
+            printf '\n### Install or update\n\n'
+            printf 'Search for **Codex Chats** in the Extensions view, or download `%s` below and run **Extensions: Install from VSIX...** in VS Code.\n' "$asset"
+          } > notes.md
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Codex Chats $version" --notes-file notes.md \
+            "dist/$asset" dist/SHA256SUMS
+      - name: Download the release's VSIX and check it
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ -n "$TAG" ]] || TAG="v$(node -p 'require("./package.json").version')"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          mkdir check && cd check
+          asset="codex-chat-organizer-${TAG#v}.vsix"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --pattern SHA256SUMS
+          awk -v name="$asset" '$2 == name || $2 == "*" name' SHA256SUMS > intended.sha256
+          [[ "$(wc -l < intended.sha256)" -eq 1 ]]
+          sha256sum --check --strict intended.sha256
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          sha256sum "$asset" | awk '{print "digest=" $1}' >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        store: [open-vsx, marketplace]
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install the locked publishing CLIs
+        working-directory: .github/publish
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+          DIGEST: ${{ needs.release.outputs.digest }}
+          STORE: ${{ matrix.store }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          asset="codex-chat-organizer-${TAG#v}.vsix"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset"
+          printf '%s  %s\n' "$DIGEST" "$asset" | sha256sum --check --strict
+          bin=.github/publish/node_modules/.bin
+          if [[ "$STORE" == open-vsx ]]; then
+            "$bin/ovsx" publish "$asset" --trusted-publishing --skip-duplicate
+          else
+            "$bin/vsce" publish --packagePath "$asset" --oidc --skip-duplicate
+          fi

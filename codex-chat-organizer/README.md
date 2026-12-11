@@ -9,7 +9,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/r-spring/codex-chat-organizer/releases/latest"><img src="https://img.shields.io/github/v/release/r-spring/codex-chat-organizer?label=release" alt="Latest release"></a>
+  <a href="https://marketplace.visualstudio.com/items?itemName=r-spring.codex-chat-organizer"><img src="https://img.shields.io/visual-studio-marketplace/v/r-spring.codex-chat-organizer?label=VS%20Code%20Marketplace" alt="VS Code Marketplace version"></a>
+  <a href="https://open-vsx.org/extension/r-spring/codex-chat-organizer"><img src="https://img.shields.io/open-vsx/v/r-spring/codex-chat-organizer?label=Open%20VSX" alt="Open VSX version"></a>
   <a href="https://github.com/r-spring/codex-chat-organizer/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/r-spring/codex-chat-organizer/ci.yml?branch=main&label=tests" alt="Tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
@@ -36,14 +37,18 @@ Codex Chats is an independent project. It is not made by, or affiliated with, Op
 
 ## Install
 
-Codex Chats is not in the VS Code Marketplace. Install it from the release file:
+Search for **Codex Chats** in the Extensions view, or install it from a store page:
 
-1. Download `codex-chat-organizer-<version>.vsix` from the [latest release](https://github.com/r-spring/codex-chat-organizer/releases/latest).
-2. In VS Code, open the Extensions view, choose **…** then **Install from VSIX…**, and pick the file. Or run:
+- [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=r-spring.codex-chat-organizer), for VS Code
+- [Open VSX](https://open-vsx.org/extension/r-spring/codex-chat-organizer), for VSCodium, Cursor, Windsurf and other editors that use it
 
-   ```
-   code --install-extension codex-chat-organizer-<version>.vsix
-   ```
+From a terminal:
+
+```
+code --install-extension r-spring.codex-chat-organizer
+```
+
+Each [release](https://github.com/r-spring/codex-chat-organizer/releases/latest) also carries the `.vsix` file, for **Install from VSIX…**.
 
 It needs VS Code 1.95 or later and the official [Codex extension](https://marketplace.visualstudio.com/items?itemName=openai.chatgpt).
 
@@ -114,7 +119,7 @@ npm test
 
 The unit tests need Node 22.13 or later. CI runs them on Linux and Windows.
 
-A release is built by GitHub Actions: push a `v<version>` tag that matches `package.json`, and the workflow tests, packages the `.vsix` and publishes the release.
+A release is made by GitHub Actions. Put a new `version` in `package.json` and a matching section in `CHANGELOG.md`, and push to `main`: the workflow tests, packages the `.vsix`, creates the GitHub release, and publishes that same file to Open VSX and the VS Code Marketplace.
 
 `scripts/test-windows.py` runs the integration tests in a real VS Code extension host on Windows, started from WSL, with its own profile and fixtures. Add `--live --workspace <folder>` to run against the installed Codex extension and your real history; it sends no prompt.
 

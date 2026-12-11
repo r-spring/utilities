@@ -2,8 +2,8 @@
   "name": "codex-chat-organizer",
   "displayName": "Codex Chats",
   "description": "Organize official Codex conversations by VS Code workspace, with project groups, search, pins and local names.",
-  "version": "0.2.0",
-  "publisher": "bottobot",
+  "version": "0.2.1",
+  "publisher": "r-spring",
   "license": "MIT",
   "icon": "media/icon.png",
   "galleryBanner": {
@@ -274,10 +274,6 @@
     }
   },
   "scripts": {
-    "test": "node --test test/*.test.js",
-    "package": "vsce package --no-dependencies"
-  },
-  "devDependencies": {
-    "@vscode/vsce": "^4.0.0"
+    "test": "node --test test/*.test.js"
   }
 }

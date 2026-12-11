@@ -172,7 +172,7 @@ function activate(context) {
     if (selected) await organizer.open(selected.chat);
   });
   register('showOutput', () => organizer.output.show());
-  register('settings', () => vscode.commands.executeCommand('workbench.action.openSettings', '@ext:bottobot.codex-chat-organizer'));
+  register('settings', () => vscode.commands.executeCommand('workbench.action.openSettings', '@ext:r-spring.codex-chat-organizer'));
   return { ready: organizer.ready, refresh: () => organizer.refresh(), snapshot: () => organizer.snapshot(), setScope: scope => organizer.setScope(scope),
     updateMetadata: (chat, changes) => organizer.updateMetadata(chat, changes), open: chat => organizer.open(chat), getTreeItem: node => organizer.getTreeItem(node) };
 }

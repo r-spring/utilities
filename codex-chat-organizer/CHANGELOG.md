@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 - 2026-12-10
+
+- Published to the VS Code Marketplace and Open VSX, under the publisher `r-spring`. The extension's ID is now `r-spring.codex-chat-organizer`. If you installed 0.2.0 or earlier from a `.vsix` file, uninstall that copy; pins and local names made in it do not carry over.
+- A new version on `main` now releases itself to GitHub and both stores.
+
 ## 0.2.0 - 2026-12-10
 
 - Checked against OpenAI Codex extension 26.1204: the conversation editor, the `/local/<id>` route and the thread database columns the organizer uses are all still in place.

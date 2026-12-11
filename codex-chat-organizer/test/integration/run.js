@@ -11,7 +11,7 @@ exports.run=async()=>{
   const pass=name=>{report.checks.push(name);console.log('PASS '+name);};
   const root=path.resolve(__dirname,'../..');
   try {
-    const ext=vscode.extensions.getExtension('bottobot.codex-chat-organizer');assert.ok(ext);
+    const ext=vscode.extensions.getExtension('r-spring.codex-chat-organizer');assert.ok(ext);
     const api=await ext.activate();await api.ready;let state=api.snapshot();assert.equal(state.error,null);
     if(live){
       assert.ok(state.host.home.toLowerCase().includes('wsl'));assert.ok(state.groups.length>0);
