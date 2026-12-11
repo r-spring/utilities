@@ -7,6 +7,7 @@ import { CfrHandler, JadxHandler, VineflowerHandler } from './java.js';
 import { GhidraHandler } from './ghidra.js';
 import { DotnetIlspyHandler } from './dotnet.js';
 import { WasmWabtHandler } from './wasm.js';
+import { PyInstallerHandler, PycHandler, PythonArchiveHandler } from './python.js';
 
 export interface DefaultHandlerOptions {
   /** How webcrack is loaded; tests pass a stub. */
@@ -27,6 +28,13 @@ export function createDefaultHandlers(opts: DefaultHandlerOptions = {}): Handler
     new CfrHandler(),
     new DotnetIlspyHandler(),
     new WasmWabtHandler(),
+    new PyInstallerHandler(),
+    new PycHandler(),
+    new PythonArchiveHandler(),
+    // Python, built in: unpacks and outlines when pycdc is declined or missing.
+    new PyInstallerHandler(false),
+    new PycHandler(false),
+    new PythonArchiveHandler(false),
     // Ghidra: the user installs it; Java for it can be downloaded.
     new GhidraHandler(),
   ];

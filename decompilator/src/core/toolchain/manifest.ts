@@ -28,6 +28,7 @@ const TEMURIN_JDK = `${GH}/adoptium/temurin25-binaries/releases/download/jdk-25.
 const WABT = `${GH}/WebAssembly/wabt/releases/download/1.0.41`;
 const NUGET = 'https://api.nuget.org/v3-flatcontainer';
 const DOTNET = 'https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16';
+const PYCDC = `${GH}/r-spring/decompilator/releases/download/tools-pycdc-b4289760`;
 
 export const MANIFEST: ToolManifest = {
   // ───────────────────────────── Java runtimes ─────────────────────────────
@@ -310,7 +311,61 @@ export const MANIFEST: ToolManifest = {
       },
     },
   },
+
+  // ───────────────────────────── Python ─────────────────────────────
+
+  // pycdc and pycdas publish no binaries, so this repository builds them from a pinned
+  // upstream commit (.github/workflows/tools-pycdc.yml) and attaches them, with the exact
+  // source, to the helper pre-release tools-pycdc-b4289760. macOS gets one universal build.
+  // Run as their own processes. Hashes: GitHub digest, equal to the release's SHA256SUMS.txt.
+  pycdc: {
+    id: 'pycdc',
+    name: 'pycdc (Decompyle++)',
+    version: 'b4289760',
+    purpose: 'Turns Python bytecode (.pyc) back into Python source, and disassembles it (pycdas)',
+    homepage: 'https://github.com/zrax/pycdc',
+    license: 'GPL-3.0-only',
+    downloads: {
+      'win32-x64': {
+        url: `${PYCDC}/pycdc-b4289760-win32-x64.tar.gz`,
+        sha256: 'a8335f9e520323b076103d088fd78d59a188baafcb716bae56e0a608ad66c6a9',
+        size: 427_184,
+        archive: 'tar.gz',
+        entry: 'pycdc.exe',
+      },
+      'linux-x64': {
+        url: `${PYCDC}/pycdc-b4289760-linux-x64.tar.gz`,
+        sha256: '000ca62361e94cf5e7c352ee825c6516b1d7ccfd94efec6aa1f39e8570878928',
+        size: 1_879_674,
+        archive: 'tar.gz',
+        entry: 'pycdc',
+        executables: ['pycdas'],
+      },
+      'linux-arm64': {
+        url: `${PYCDC}/pycdc-b4289760-linux-arm64.tar.gz`,
+        sha256: 'a4f7512325068ace73aaadc5638d72daed17dfb0164a5df1e5288f106bdec827',
+        size: 1_663_171,
+        archive: 'tar.gz',
+        entry: 'pycdc',
+        executables: ['pycdas'],
+      },
+      ...pycdcMac(['darwin-x64', 'darwin-arm64']),
+    },
+  },
 };
+
+/** The one universal macOS build of pycdc (arm64 and x86_64). */
+function pycdcMac(platforms: readonly Platform[]): Partial<Record<Platform, ToolDownload>> {
+  const dl: ToolDownload = {
+    url: `${PYCDC}/pycdc-b4289760-darwin-universal.tar.gz`,
+    sha256: 'bc26b044447cefd26e06d06744c4cc0e08249859ccfcbf40ecb55d688f074feb',
+    size: 376_084,
+    archive: 'tar.gz',
+    entry: 'pycdc',
+    executables: ['pycdas'],
+  };
+  return Object.fromEntries(platforms.map((p) => [p, dl]));
+}
 
 /** The framework-dependent ilspycmd (one package for every platform it is used on). */
 function anyIlspy(platforms: readonly Platform[]): Partial<Record<Platform, ToolDownload>> {
