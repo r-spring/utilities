@@ -145,6 +145,11 @@
         "title": "Delete Result",
         "category": "Decompilator",
         "icon": "$(trash)"
+      },
+      {
+        "command": "decompilator.copyMcpCommand",
+        "title": "Copy MCP Server Setup (Claude Code, Codex…)",
+        "category": "Decompilator"
       }
     ],
     "menus": {
@@ -324,6 +329,287 @@
         "contents": "No decompiled files yet.\n[Decompile a File](command:decompilator.decompile)\nOr right-click a file in the Explorer and choose Decompile."
       }
     ],
+    "languageModelTools": [
+      {
+        "name": "decompilator_identify",
+        "displayName": "Identify a file",
+        "toolReferenceName": "decompilatorIdentify",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(file-binary)",
+        "tags": ["decompilator", "reverse-engineering"],
+        "userDescription": "Identify a file's format, compiler and packer, and which Decompilator handlers can open it.",
+        "modelDescription": "Identify what a file is from its contents, not its name: format, architecture, compiler, packer or protector, .NET / Java / Python version, and which Decompilator handlers can open it and whether their tools are installed. Reads the file; runs no decompiler. Use it before decompile when unsure what a file is, or to explain why it cannot be decompiled.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "The file to work on: an absolute path, or a path relative to the first allowed folder (MCP) or the first workspace folder (VS Code).",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          "required": ["path"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "decompilator_decompile",
+        "displayName": "Decompile a file",
+        "toolReferenceName": "decompilatorDecompile",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(file-code)",
+        "tags": ["decompilator", "reverse-engineering"],
+        "when": "isWorkspaceTrusted",
+        "userDescription": "Decompile or unpack a file with Decompilator and save the result.",
+        "modelDescription": "Decompile or unpack a file into readable source and save the result: Java and Android (JADX, Vineflower, CFR), .NET (ILSpy), WebAssembly (WABT), native programs (Ghidra, when installed), and archives (APK, JAR, CRX, VSIX, Electron ASAR, ZIP...). Returns a result id and the tree of layers (an installer holds an app, which holds code...); read the code with list_files, read_file and search using that id. A file decompiled before returns its saved result at once. Give \"path\" for a file on disk, or \"result\" and \"file\" for a file inside an earlier result (e.g. a DLL inside an unpacked installer). \"deep\": true also opens every file inside that is worth decompiling (slower). Can take minutes for large or native files.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "The file to work on: an absolute path, or a path relative to the first allowed folder (MCP) or the first workspace folder (VS Code).",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "result": {
+              "type": "string",
+              "description": "With \"file\": decompile a file inside this saved result instead of a file on disk.",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "file": {
+              "type": "string",
+              "description": "With \"result\": the file inside the result, as list_files shows it.",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "handler": {
+              "type": "string",
+              "description": "Run this handler instead of the automatic choice (ids from identify, e.g. \"java-cfr\", \"android-jadx\", \"native-ghidra\").",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "deep": {
+              "type": "boolean",
+              "description": "Also decompile every file inside worth decompiling, layer by layer (default false: only the main content).",
+              "default": false
+            },
+            "refresh": {
+              "type": "boolean",
+              "description": "Run again even when a saved result exists (default false).",
+              "default": false
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "decompilator_list_results",
+        "displayName": "List saved results",
+        "icon": "$(history)",
+        "tags": ["decompilator", "reverse-engineering"],
+        "userDescription": "List Decompilator's saved results with their ids.",
+        "modelDescription": "List saved Decompilator results, most recently used first: result id, the file it was made from, handler, size. Use it to find a result id from an earlier session. Only results of files this session may read are shown.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "offset": {
+              "type": "integer",
+              "description": "Skip this many results (default 0).",
+              "minimum": 0,
+              "default": 0
+            },
+            "limit": {
+              "type": "integer",
+              "description": "Results to return (default 50, at most 200).",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "decompilator_list_files",
+        "displayName": "List files in a result",
+        "icon": "$(list-tree)",
+        "tags": ["decompilator", "reverse-engineering"],
+        "userDescription": "List the files of a decompiled result, by folder or by glob.",
+        "modelDescription": "List the files of a decompiled result: the folder tree up to \"depth\" levels, or, with \"pattern\", every file whose path matches a glob (\"**/*.java\", \"*Activity*\", \"res/**/strings.xml\"; a pattern without \"/\" matches the file name in any folder). Paged with offset and limit.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "result": {
+              "type": "string",
+              "description": "A result id from decompile or list_results, e.g. \"3f2a9c1b7d4e8a01:java-vineflower\".",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "path": {
+              "type": "string",
+              "description": "A folder inside the result to list (default: its top).",
+              "maxLength": 4096
+            },
+            "pattern": {
+              "type": "string",
+              "description": "Only files whose path matches this glob; lists the whole tree below \"path\".",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "depth": {
+              "type": "integer",
+              "description": "Folder levels to show without a pattern (default 3).",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 3
+            },
+            "offset": {
+              "type": "integer",
+              "description": "Skip this many entries (default 0).",
+              "minimum": 0,
+              "default": 0
+            },
+            "limit": {
+              "type": "integer",
+              "description": "Entries to return (default 200, at most 1000).",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 200
+            }
+          },
+          "required": ["result"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "decompilator_read_file",
+        "displayName": "Read a file from a result",
+        "icon": "$(go-to-file)",
+        "tags": ["decompilator", "reverse-engineering"],
+        "userDescription": "Read lines of a decompiled file.",
+        "modelDescription": "Read a text file from a decompiled result by line range, with line numbers (default). At most 2000 lines or 96 KB per call; the reply says where to continue. Binary files are reported, not dumped (decompile them with result and file).",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "result": {
+              "type": "string",
+              "description": "A result id from decompile or list_results, e.g. \"3f2a9c1b7d4e8a01:java-vineflower\".",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "path": {
+              "type": "string",
+              "description": "The file inside the result, as list_files shows it.",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "start_line": {
+              "type": "integer",
+              "description": "First line to return, 1-based (default 1).",
+              "minimum": 1,
+              "default": 1
+            },
+            "max_lines": {
+              "type": "integer",
+              "description": "Lines to return (default 400, at most 2000).",
+              "minimum": 1,
+              "maximum": 2000,
+              "default": 400
+            },
+            "line_numbers": {
+              "type": "boolean",
+              "description": "Put the line number and a tab before each line (default true).",
+              "default": true
+            }
+          },
+          "required": ["result", "path"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "decompilator_search",
+        "displayName": "Search a result",
+        "icon": "$(search)",
+        "tags": ["decompilator", "reverse-engineering"],
+        "userDescription": "Search a decompiled result for text or a regular expression.",
+        "modelDescription": "Search the text files of a decompiled result, line by line, for plain text or a JavaScript regular expression (regex: true). Returns file, line and column with the matching line (cut to 300 characters), and optional context lines. At most max_results matches (default 50, at most 500) and 20 seconds per call; binary files and files over 16 MB are skipped.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "result": {
+              "type": "string",
+              "description": "A result id from decompile or list_results, e.g. \"3f2a9c1b7d4e8a01:java-vineflower\".",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "query": {
+              "type": "string",
+              "description": "Text to find, or a regular expression when regex is true.",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            "regex": {
+              "type": "boolean",
+              "description": "Treat query as a JavaScript regular expression (default false).",
+              "default": false
+            },
+            "case_sensitive": {
+              "type": "boolean",
+              "description": "Match case (default false).",
+              "default": false
+            },
+            "path": {
+              "type": "string",
+              "description": "Search only this folder or file of the result.",
+              "maxLength": 4096
+            },
+            "pattern": {
+              "type": "string",
+              "description": "Only files whose path matches this glob, e.g. \"*.java\" or \"smali/**\".",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "max_results": {
+              "type": "integer",
+              "description": "Matches to return (default 50, at most 500).",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 50
+            },
+            "context_lines": {
+              "type": "integer",
+              "description": "Lines to show before and after each match (default 0, at most 5).",
+              "minimum": 0,
+              "maximum": 5,
+              "default": 0
+            }
+          },
+          "required": ["result", "query"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "decompilator_tool_status",
+        "displayName": "Decompiler tools status",
+        "icon": "$(tools)",
+        "tags": ["decompilator", "reverse-engineering"],
+        "userDescription": "Show which decompilers are installed and where.",
+        "modelDescription": "List the external tools Decompilator uses (Java, JADX, Vineflower, CFR, ilspycmd, WABT, Ghidra...) and for each whether it is installed, where, and its version. Runs no decompiler (it may ask Java for its version). Use it when decompile says a tool is missing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      }
+    ],
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "decompilator",
+        "label": "Decompilator"
+      }
+    ],
     "configuration": {
       "type": "object",
       "title": "Decompilator",
@@ -466,6 +752,12 @@
           "type": "boolean",
           "default": false,
           "markdownDescription": "Let **Decompile Deeply** send native programs and libraries found inside other files to Ghidra. Off by default: each takes minutes, and most native files in a package are runtimes. Programs you pick yourself, and programs unpacked from a packer such as UPX, always go to Ghidra when it is installed."
+        },
+        "decompilator.ai.mcpServer": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "markdownDescription": "Also offer Decompilator's MCP server to VS Code chat, limited to the open workspace folders (trusted workspaces only). Agents in VS Code already get the same tools without it; turn it on for chat tools that use only MCP servers. For Claude Code or Codex, run **Decompilator: Copy MCP Server Setup**."
         }
       }
     }
