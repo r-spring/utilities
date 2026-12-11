@@ -18,6 +18,7 @@ export async function buildWorker(): Promise<{ worker: string; cleanup: () => Pr
     target: 'node20',
     outfile: worker,
     external: ['isolated-vm', 'supports-color'],
+    alias: { '@babel/core': './src/jsworker/stubs/babel-core.ts' },
     logLevel: 'silent',
   });
   return { worker, cleanup: () => fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) };

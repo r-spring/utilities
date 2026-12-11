@@ -1,5 +1,5 @@
+import type { parse } from '@babel/parser';
 import type * as t from '@babel/types';
-import type { Plugin } from 'webcrack' with { 'resolution-mode': 'import' };
 
 /**
  * A webcrack plugin (stage `afterParse`) that turns `eval("<code>")` statements back
@@ -24,9 +24,17 @@ interface StatementPath {
   remove(): void;
 }
 
+/** What webcrack hands a plugin (its PluginAPI), as far as this plugin uses it. */
+interface PluginApi {
+  parse: typeof parse;
+  types: typeof t;
+}
+
+export type EvalUnwrapPlugin = (api: PluginApi) => { name: string; visitor: { ExpressionStatement(path: StatementPath): void } };
+
 const MAX_UNWRAPPED = 200_000;
 
-export function evalUnwrapPlugin(stats: EvalUnwrapStats): Plugin {
+export function evalUnwrapPlugin(stats: EvalUnwrapStats): EvalUnwrapPlugin {
   return ({ parse, types }) => ({
     name: 'decompilator-eval-unwrap',
     visitor: {

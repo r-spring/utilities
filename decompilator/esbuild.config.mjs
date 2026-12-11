@@ -38,6 +38,8 @@ const workerOptions = {
   entryPoints: ['src/jsworker/main.ts'],
   outfile: 'dist/jsworker.js',
   external: ['isolated-vm', 'supports-color'],
+  // @codemod/utils re-exports Babel's compiler, which nothing here uses; see the stub.
+  alias: { '@babel/core': './src/jsworker/stubs/babel-core.ts' },
   metafile: true,
 };
 
