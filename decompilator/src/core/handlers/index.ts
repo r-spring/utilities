@@ -2,15 +2,15 @@ import type { Handler } from '../types.js';
 import { CrxExtractHandler } from './crx.js';
 import { ZipExtractHandler } from './zip.js';
 import { AsarExtractHandler } from './asar.js';
-import { WebcrackHandler, type WebcrackLoader } from './webcrack.js';
+import { JavaScriptFormatHandler, JavaScriptHandler } from './javascript.js';
 import { CfrHandler, JadxHandler, VineflowerHandler } from './java.js';
 import { GhidraHandler } from './ghidra.js';
 import { DotnetIlspyHandler } from './dotnet.js';
 import { WasmWabtHandler } from './wasm.js';
 
 export interface DefaultHandlerOptions {
-  /** How webcrack is loaded; tests pass a stub. */
-  webcrackLoader?: WebcrackLoader | undefined;
+  /** The JavaScript worker script; tests point it at a fresh build. Default: dist/jsworker.js. */
+  jsWorkerPath?: string | undefined;
 }
 
 /** The handler set. Adding a tool is one handler file and one line here. */
@@ -20,7 +20,9 @@ export function createDefaultHandlers(opts: DefaultHandlerOptions = {}): Handler
     new CrxExtractHandler(),
     new ZipExtractHandler(),
     new AsarExtractHandler(),
-    opts.webcrackLoader ? new WebcrackHandler(opts.webcrackLoader) : new WebcrackHandler(),
+    // JavaScript: source maps in process; unbundling and deobfuscation in the worker process.
+    new JavaScriptHandler({ workerPath: opts.jsWorkerPath }),
+    new JavaScriptFormatHandler({ workerPath: opts.jsWorkerPath }),
     // External tools: found on the machine or downloaded on first use (pinned and checked).
     new JadxHandler(),
     new VineflowerHandler(),

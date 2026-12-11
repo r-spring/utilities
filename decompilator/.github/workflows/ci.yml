@@ -32,11 +32,6 @@ jobs:
       - name: Install
         run: npm ci
 
-      # webcrack is optional and never shipped; prove nothing needs it.
-      - name: Remove the optional webcrack dependency
-        shell: bash
-        run: rm -rf node_modules/webcrack
-
       - name: Typecheck
         run: npm run typecheck
 

@@ -377,7 +377,10 @@
     "package": "vsce package --no-dependencies"
   },
   "devDependencies": {
+    "@babel/parser": "7.29.3",
+    "@babel/types": "7.29.0",
     "@eslint/js": "^9.39.4",
+    "@jitl/quickjs-singlefile-cjs-release-sync": "0.32.0",
     "@types/node": "^22.10.0",
     "@types/vscode": "^1.120.0",
     "@vscode/test-cli": "^0.0.16",
@@ -385,12 +388,12 @@
     "@vscode/vsce": "^3.9.0",
     "esbuild": "^0.28.0",
     "eslint": "^9.0.0",
+    "js-beautify": "2.0.3",
     "prettier": "^3.3.0",
+    "quickjs-emscripten-core": "0.32.0",
     "typescript": "^5.6.0",
     "typescript-eslint": "^8.0.0",
-    "vitest": "^2.1.0"
-  },
-  "optionalDependencies": {
-    "webcrack": "^2.16.0"
+    "vitest": "^2.1.0",
+    "webcrack": "2.16.0"
   }
 }

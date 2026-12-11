@@ -1,6 +1,7 @@
 import type { DetailValue } from '../types.js';
 
-export const JS_EXTENSIONS: readonly string[] = ['.js', '.mjs', '.cjs'];
+/** .bundle and .jsbundle: React Native's index.android.bundle and main.jsbundle (binary ones are skipped). */
+export const JS_EXTENSIONS: readonly string[] = ['.js', '.mjs', '.cjs', '.jsbundle', '.bundle'];
 export const JS_FORMATS: readonly string[] = ['javascript', 'javascript-minified', 'javascript-bundle', 'javascript-obfuscated'];
 
 export interface JsKind {
@@ -10,10 +11,20 @@ export interface JsKind {
   details: Record<string, DetailValue>;
 }
 
-const BUNDLERS: { name: string; re: RegExp }[] = [
+const ESBUILD_PATH_COMMENT = /^\s*\/\/ (?:node_modules|src|lib|app|packages|\.\.)\/[\w@~.$+\/-]+\.[cm]?[jt]sx?\s*$/gm;
+
+const BUNDLERS: { name: string; re: RegExp | { test(text: string): boolean } }[] = [
   { name: 'webpack', re: /__webpack_require__|__webpack_modules__|webpackChunk|webpackJsonp/ },
+  // A minified webpack runtime keeps no names, only the shape of its require function.
+  {
+    name: 'webpack',
+    re: /=\{(?:i:\w+,l:!1,)?exports:\{\}\};?(?:return )?\w+\[\w+\]\.call\(\w+\.exports,\s*\w+,\s*\w+\.exports,\s*\w+\)|=\{(?:id:\w+,loaded:!1,)?exports:\{\}\};?return \w+\[\w+\](?:\.call\(\w+\.exports,)?\(?\w+,\s*\w+\.exports,\s*\w+\)/,
+  },
+  { name: 'Metro (React Native)', re: /(?:^|[\s;,(!])__d\(\s*\(?\s*function\s*\(\s*\w+\s*,\s*\w+\s*,/ },
   { name: 'browserify', re: /"function"\s*==\s*typeof require\s*&&\s*require|typeof require\s*==\s*"function"\s*&&\s*require/ },
   { name: 'esbuild', re: /\b__commonJS\(|\b__toESM\(/ },
+  // Unminified esbuild and Bun output: a path comment before each module.
+  { name: 'esbuild', re: { test: (text) => (text.match(ESBUILD_PATH_COMMENT)?.length ?? 0) >= 2 } },
   { name: 'Parcel', re: /\bparcelRequire\b/ },
   { name: 'SystemJS', re: /\bSystem\.register\(/ },
 ];
@@ -27,6 +38,9 @@ export function classifyJavaScript(head: string, tail: string, size: number): Js
   const sourceMap = /\/\/[#@] sourceMappingURL=(\S+)\s*$/.exec(tail.trimEnd());
   if (sourceMap?.[1]) {
     details['sourceMap'] = sourceMap[1].startsWith('data:') ? 'inline' : sourceMap[1].slice(0, 200);
+  } else if (base64RunAtEnd(tail) >= 4096) {
+    // An inline map longer than the 64 KiB tail: only its base64 end is visible.
+    details['sourceMap'] = 'inline';
   }
 
   const bundler = BUNDLERS.find((b) => b.re.test(head));
@@ -68,4 +82,14 @@ export function classifyJavaScript(head: string, tail: string, size: number): Js
   }
 
   return { id: 'javascript', label: 'JavaScript source', evidence: 'readable JavaScript (by extension and content)', details };
+}
+
+/** Length of the run of base64 characters the text ends with (after trailing whitespace). */
+function base64RunAtEnd(text: string): number {
+  let end = text.length;
+  while (end > 0 && /\s/.test(text[end - 1] ?? '')) end--;
+  let i = end;
+  while (i > 0 && end - i <= 2 && text[i - 1] === '=') i--;
+  while (i > 0 && /[A-Za-z0-9+\/]/.test(text[i - 1] ?? '')) i--;
+  return end - i;
 }
