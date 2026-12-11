@@ -174,7 +174,7 @@ grandchild processes; the Ghidra script was not run.
   systems.
 - webcrack: not fixed, by design for now. It stays an optional dependency, is never bundled, and the
   handler says honestly that it is unavailable in a packaged extension. Running it in its own Node
-  process is the roadmap item (Phase 4, item 3). **Unreleased: fixed.** webcrack is bundled into its
+  process is the roadmap item (Phase 4, item 3). **0.4.0: fixed.** webcrack is bundled into its
   own worker, `dist/jsworker.js`, run in a separate process on VS Code's runtime, with a QuickJS
   (WebAssembly) sandbox in place of `isolated-vm`. CI runs it from the packaged `.vsix`, unpacked
   outside the repository, on three systems and in a real VS Code (`.github/workflows/js.yml`).
