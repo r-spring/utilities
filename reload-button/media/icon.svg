@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2e2822"/>
+      <stop offset="1" stop-color="#15120f"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="126" x2="0" y2="386" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f7d36b"/>
+      <stop offset="1" stop-color="#dc9c1f"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#bg)"/>
+  <!-- the reload sign: most of a circle, drawn clockwise, ending in an arrowhead -->
+  <g transform="translate(-4 8)">
+    <path d="M 375.5 245.5 A 120 120 0 1 1 266.5 136.5" fill="none" stroke="url(#gold)" stroke-width="44" stroke-linecap="round"/>
+    <path d="M -10 -44 L 54 0 L -10 44 Z" transform="translate(280.9 138.6) rotate(12)" fill="#f6d167" stroke="#f6d167" stroke-width="18" stroke-linejoin="round"/>
+  </g>
+</svg>

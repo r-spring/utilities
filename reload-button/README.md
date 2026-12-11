@@ -1,0 +1,36 @@
+# Reload Button
+
+One button in the status bar that reloads the window.
+
+![The Reload button in the status bar. An illustration, not a screenshot.](media/preview.png)
+
+Reloading the window fixes a lot: an extension that needs a restart, a language server that stopped answering, a setting that did not take. The command for it is **Developer: Reload Window**, and typing that into the Command Palette every time gets old. This puts it one click away.
+
+## What it does
+
+- Adds **⟳ Reload** to the status bar.
+- A click reloads the window you clicked in. Other windows are left alone.
+- That is all. It reads no files, keeps no data and makes no network connections.
+
+Reloading restarts the window's extensions, so its terminals and any debug session end. Open files come back, unsaved changes included, as long as VS Code's Hot Exit is on (it is by default).
+
+## Settings
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `reloadButton.side` | `left` | The side of the status bar the button sits on: `left` or `right`. |
+| `reloadButton.showLabel` | `true` | Shows the word Reload beside the icon. Turn it off for the icon alone. |
+
+A change takes effect at once. To hide the button for a while, right-click the status bar and untick **Reload Button**.
+
+## Install
+
+Search for **Reload Button** in the Extensions view, or get it from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=r-spring.reload-button) or [Open VSX](https://open-vsx.org/extension/r-spring/reload-button).
+
+It works in VS Code 1.95 or later and in editors built on it, such as VSCodium and Cursor. It also works in remote windows (SSH, WSL, dev containers).
+
+To install a release by hand, download the `.vsix` file from the [releases page](https://github.com/r-spring/reload-button/releases) and run **Extensions: Install from VSIX...**.
+
+## License
+
+[MIT](LICENSE)

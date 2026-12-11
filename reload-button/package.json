@@ -1,0 +1,69 @@
+{
+  "name": "reload-button",
+  "displayName": "Reload Button",
+  "description": "One button in the status bar that reloads the window. No more typing Developer: Reload Window.",
+  "version": "1.0.0",
+  "publisher": "r-spring",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#1c1a17",
+    "theme": "dark"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/r-spring/reload-button"
+  },
+  "bugs": {
+    "url": "https://github.com/r-spring/reload-button/issues"
+  },
+  "homepage": "https://github.com/r-spring/reload-button#readme",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "reload",
+    "reload window",
+    "restart",
+    "refresh",
+    "status bar"
+  ],
+  "extensionKind": [
+    "ui",
+    "workspace"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": true
+  },
+  "contributes": {
+    "configuration": {
+      "title": "Reload Button",
+      "properties": {
+        "reloadButton.side": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ],
+          "default": "left",
+          "description": "The side of the status bar the button sits on."
+        },
+        "reloadButton.showLabel": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the word Reload beside the icon. Off: the icon alone."
+        }
+      }
+    }
+  }
+}
