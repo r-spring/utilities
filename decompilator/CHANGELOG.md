@@ -46,6 +46,18 @@
   `entry`.
 - **Native tests on three systems**: a new workflow compiles C and C++ programs with
   MSVC (with and without a PDB), clang and gcc and decompiles them with Ghidra.
+- **Ghidra analyses a program once.** The analysed project is kept under the
+  file's SHA-256, so opening the program again skips the analysis, and one Ghidra
+  process per program stays open while you work (closed after 10 minutes unused
+  and with the window). It answers over standard input and output with a random
+  token; nothing listens on a port.
+- **Functions are decompiled when you open them.** The first run decompiles
+  `main` and as many functions as fit in 30 seconds; the rest are marked
+  "pending" and decompiled in seconds when their file is opened from the
+  Decompilator view.
+- **Better native output**: files in folders by namespace or class, each headed
+  by its callers and callees, plus `sections.txt` and `callgraph.txt`. Go's
+  `main.main` opens first.
 
 ## 0.3.0 (2026-12-11)
 

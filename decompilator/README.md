@@ -99,7 +99,7 @@ size, even when `decompilator.toolchain.autoDownload` is on.
 
 | Format | Tool | What you get |
 |---|---|---|
-| PE (EXE, DLL), ELF, Mach-O | Ghidra 11.x or 12.x, headless | One C file per function under `functions/`, `index.md` and `functions.tsv` (name, address, size, decompile status), `strings.txt`, `imports.txt`, `exports.txt`. `main` (or `WinMain`, `DllMain`, else an entry point) opens first. |
+| PE (EXE, DLL), ELF, Mach-O | Ghidra 11.x or 12.x, headless | One C file per function under `functions/`, in folders by namespace or class (`functions/Circle/…`), each headed by the functions that call it and that it calls; `index.md` and `functions.tsv` (name, address, size, decompile status), `strings.txt`, `imports.txt`, `exports.txt`, `sections.txt`, `callgraph.txt`. `main` (Go's `main.main`, `WinMain`, `DllMain`, else an entry point) opens first. |
 
 Ghidra needs a JDK (Ghidra 12.2 needs JDK 25); when none is found, Decompilator
 downloads Temurin JDK 25 with it. Ghidra's release has its decompiler program
@@ -116,8 +116,19 @@ a symbol table or none, C++ run-time type information, Go, Rust or Swift. Withou
 symbols, functions get placeholder names such as `FUN_140001000`: the logic
 decompiles, the original names do not come back.
 
-Each function gets up to 60 seconds; the ones that fail or time out are marked
-in the index. CI compiles small C and C++ programs and decompiles them with the
+Ghidra analyses a program once. The analysed project is kept in Decompilator's
+storage under the file's SHA-256 (the last 10 programs; **Clear Cache** deletes
+them), so opening the same program again, even after a restart, skips the
+analysis. While you work, Decompilator keeps one Ghidra process per program
+(at most two, each closed after 10 minutes unused and when the window closes).
+It talks to that process over its standard input and output with a random
+token; nothing listens on a network port, and the program is only read, never
+run. The first run decompiles `main` and then as many functions as fit in 30
+seconds, named ones first; the rest are marked "pending" in the index and are
+decompiled when you open their file from the Decompilator view. Each function
+gets up to 60 seconds; the ones that fail or time out are marked in the index.
+
+CI compiles small C, C++, Go and Rust programs and decompiles them with the
 downloaded Ghidra 12.2 on Windows (MSVC, with and without a PDB), macOS (clang)
 and Linux (gcc; the download starts from an empty folder on every run). Ghidra
 11.x is not tested.
