@@ -111,7 +111,7 @@ export class InnoextractHandler extends InstallerHandler {
   protected explain(r: RunResult, ctx: HandlerContext): string | undefined {
     const text = `${r.stderr}\n${r.stdout}`;
     const version = String(ctx.format.details['version'] ?? '');
-    if (/not a supported inno setup installer|unsupported setup|stream error while parsing setup headers|unexpected setup data version/i.test(text)) {
+    if (/not a supported inno setup installer|unsupported setup|stream error while parsing setup headers|unexpected setup data version|unexpected setup loader revision/i.test(text)) {
       const made = version ? ` (made with Inno Setup ${version})` : '';
       return `innoextract cannot read this installer${made}. The pinned innoextract 1.9 reads installers made with Inno Setup up to 6.1; set "decompilator.innoextract.path" to a newer innoextract built from https://github.com/dscharrer/innoextract to unpack newer ones.`;
     }
