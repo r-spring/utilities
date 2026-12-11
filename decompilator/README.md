@@ -170,8 +170,7 @@ AssetRipper or AssetStudio, separate programs, do that. Not tested in CI on real
 files (unit tests on synthetic files only): React Native, Unity and .NET apps as
 APK containers other than the .NET for Android test app, AABs, IPAs and .NET iOS
 apps, Unity Mono games, Unity IL2CPP on Android and iOS, Flutter on iOS, FairPlay
-detection, binary property lists and asset bundles. The Ghidra script for IL2CPP
-names has not been run in CI.
+detection, binary property lists and asset bundles.
 
 Detected, but no handler yet: PyInstaller bundles, Python and Lua bytecode, WiX
 bundles (Burn), other disc and filesystem images, SQLite and more. **Identify
@@ -330,7 +329,8 @@ C++ toolchain; if that fails, npm skips webcrack and everything else works.
 - Mobile tests (workflow `mobile.yml`): a test bundle compiled by fifteen
   Hermes compilers from npm (bytecode 59 to 99) and disassembled; two Unity
   IL2CPP games from Cpp2IL's test files (Unity 2019.4 and 2022.3) read with the
-  real Cpp2IL and ILSpy; a Flutter app and a .NET for Android app built in CI
+  real Cpp2IL and ILSpy, then (on Linux) the Ghidra script that names the 2019
+  game's native functions, run with Ghidra 12.2; a Flutter app and a .NET for Android app built in CI
   from `test/fixtures/mobile/` and decompiled. Windows, macOS and Linux.
 - Extension-host test (`npm run test:exthost`): a real VS Code runs Decompile on
   a CRX and a JAR and reads the result back from `decompilator:/`, and Decompile
