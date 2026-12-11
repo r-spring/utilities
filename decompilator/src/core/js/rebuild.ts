@@ -46,6 +46,8 @@ export async function rebuildSources(maps: readonly ParsedSourceMap[], root: str
   const seen = new Map<string, string>();
   const withContent = new Set<string>();
   const missing = new Set<string>();
+  // OutputTree makes the folders below its root; the root itself only once there is a file.
+  let rootMade = false;
 
   for (const map of maps) {
     result.externalSections.push(...map.externalSections);
@@ -65,6 +67,10 @@ export async function rebuildSources(maps: readonly ParsedSourceMap[], root: str
       if (!target.ok) {
         result.skipped.push(`${s.raw}: ${target.reason}`);
         continue;
+      }
+      if (!rootMade) {
+        await fs.mkdir(root, { recursive: true });
+        rootMade = true;
       }
       await fs.writeFile(target.abs, s.content, { encoding: 'utf8', flag: 'wx' });
       seen.set(key, s.content);

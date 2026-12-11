@@ -17,7 +17,8 @@ export function formatJavaScript(code: string): string {
     space_in_paren: false,
     jslint_happy: false,
     space_after_anon_function: true,
-    brace_style: 'collapse,preserve-inline',
+    // Not 'preserve-inline': minified code is all inline, and it is what most needs laying out.
+    brace_style: 'collapse',
     keep_array_indentation: false,
     break_chained_methods: false,
     unescape_strings: true,

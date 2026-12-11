@@ -65,7 +65,7 @@ export function evalUnwrapPlugin(stats: EvalUnwrapStats): EvalUnwrapPlugin {
           path.remove();
           return;
         }
-        types.addComment(body[0] as t.Statement, 'leading', ' Decompilator: the code below was inside eval("…")', true);
+        types.addComment(body[0] as t.Statement, 'leading', ' Decompilator: the code below was a string run by eval in the bundle', true);
         path.replaceWithMultiple(body);
       },
     },

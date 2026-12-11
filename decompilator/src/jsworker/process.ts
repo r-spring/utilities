@@ -56,7 +56,10 @@ interface Written {
 
 /** Write modules under `modules/` through the archive path checks; returns the entry's path. */
 async function writeModules(outDir: string, modules: { id: string; name?: string | undefined; code: string; entry?: boolean | undefined }[]): Promise<Written> {
-  const tree = new OutputTree(path.join(outDir, 'modules'));
+  const root = path.join(outDir, 'modules');
+  // OutputTree makes the folders below its root, not the root itself.
+  await fs.mkdir(root, { recursive: true });
+  const tree = new OutputTree(root);
   const listing: { id: string; path: string; entry?: boolean }[] = [];
   const result: Written = { count: 0, named: 0, entry: undefined, skipped: [] };
   // The same cleaning as source-map names: no "..", no absolute paths, an extension.
@@ -195,6 +198,10 @@ export async function processJob(job: JsWorkerJob, onProgress: ProgressFn = noPr
     result.steps.push(`Split a ${split.label} bundle into ${w.count} module file(s) under modules/.`, ...split.notes);
     if (w.skipped.length > 0) result.warnings.push(`Skipped ${w.skipped.length} module(s) with unusable names: ${w.skipped.slice(0, 5).join('; ')}`);
     if (w.entry) result.primary = w.entry;
+  } else if (/__webpack_require__|__webpack_modules__|webpackChunk|webpackJsonp/.test(code)) {
+    result.warnings.push(
+      'The file looks like a webpack bundle, but webcrack did not recognise the layout of its module table, so the modules were not split out; the whole file is in deobfuscated.js.',
+    );
   } else if (looksScopeHoisted(wc.code, parsedOut)) {
     result.steps.push(
       'No bundler runtime was found. The whole file is one function wrapper, the shape Rollup, Vite and minified esbuild builds leave: they merge all modules into one scope, so the file does not record where each module began. It is kept as one file.',

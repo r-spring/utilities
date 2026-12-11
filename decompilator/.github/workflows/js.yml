@@ -76,6 +76,12 @@ jobs:
         working-directory: test/fixtures/js
         run: node build.mjs out
 
+      - name: Show the bundles (debug)
+        working-directory: test/fixtures/js/out
+        run: |
+          for f in webpack-dev/main.js webpack-prod/main.js webpack-eval/main.js; do echo "=== $f"; head -c 5000 "$f"; echo; echo "--- tail"; tail -c 1500 "$f"; echo; done
+          ls -R
+
       - uses: actions/upload-artifact@v7
         with:
           name: js-fixtures
