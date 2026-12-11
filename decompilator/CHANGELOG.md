@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+- **Files inside files, in layers.** **Decompile** now also follows the obvious
+  main chain (the program inside a UPX packer, the `app.asar` of an Electron app
+  or electron-builder installer, the only file in an archive). The new command
+  **Decompile Deeply (Look Inside Everything)** unpacks or decompiles everything
+  inside, layer by layer, and opens the most interesting result first. Files
+  that are only data (images, fonts, media, text, `node_modules`, runtime
+  libraries) are counted, not opened; native code inside other files goes to
+  Ghidra only with `decompilator.deep.decompileNativeCode`.
+- **Each layer is saved by its own SHA-256**: the same file found twice is
+  decompiled once and linked, which also stops loops. Limits on depth, files,
+  size, total time and time per file (`decompilator.deep.*`) stop archive bombs
+  and huge trees, and the result names the limit that was hit. Cancelling stops
+  the run between layers and inside a tool.
+- **The Decompilator view shows a tree of layers** with a status icon on each
+  (done, from cache, linked, failed, not set up, declined, limit, timeout); any
+  layer opens, and Show Run Details lists what was opened and what was left
+  alone, with the reason.
+- **Installers and archives** with tools downloaded on first use, pinned by URL,
+  size and SHA-256: 7-Zip 26.06 (NSIS installers, 7z, RAR, CAB, gzip, bzip2, xz,
+  zstd, tar, ISO, deb, rpm, cpio, SquashFS; MSI outside Windows), innoextract 1.9
+  (Inno Setup up to 6.1, Windows and Linux), lessmsi 2.12.10 (MSI with real
+  names, Windows). Encrypted archives get a clear message instead of a password
+  prompt.
+- **UPX**: programs packed with UPX are unpacked with UPX 5.3.1 (`upx -d`),
+  detected again and decompiled as what they are. UPX publishes no macOS build;
+  there the message says `brew install upx`.
+- **Electron apps**: the program next to `resources/app.asar` (or
+  `resources/app/`) is recognised as an Electron app and opens its app code.
+- New settings `decompilator.sevenZip.path`, `upx.path`, `innoextract.path`,
+  `lessmsi.path`, and `decompilator.deep.maxDepth`, `maxFiles`, `maxSizeMB`,
+  `maxMinutes`, `maxMinutesPerFile`, `decompileNativeCode`.
+- The toolchain unpacks `.tar.xz` downloads with its own xz decoder.
 - **Ghidra downloads too.** When no Ghidra is installed, Decompilator offers the
   pinned Ghidra 12.2 release (about 570 MB) with the JDK it needs, and asks every
   time, naming the size, even with `autoDownload` on. A Ghidra you installed still

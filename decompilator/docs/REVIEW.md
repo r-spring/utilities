@@ -229,6 +229,12 @@ test keeps every pinned URL on github.com, api.nuget.org or builds.dotnet.micros
 are unpacked by the built-in streaming readers, with their size limits and name checks, and links
 in them become copies.
 
+**Status (unreleased):** nesting depth is limited now that unpacking is nested
+(`decompilator.deep.maxDepth`), with limits on files, total size and time across all layers. External
+unpackers are watched while they write and stopped past the size limit; links they leave behind are
+removed, and no child is taken from outside its parent's output folder. Encrypted archives are
+reported, never prompted for.
+
 ---
 
 # Roadmap: better at decompiling everything
@@ -296,6 +302,15 @@ Useful chains:
 | Docker image | layers → merged filesystem → binaries |
 | UPX-packed binary | unpack → detect again |
 
+**Status (unreleased): done.** Handlers return children; each child is detected and handled in turn,
+deduplicated by SHA-256 (which also stops loops), within limits on depth, files, size, total time and
+time per file. **Decompile** follows the obvious main chain; **Decompile Deeply** opens everything a
+handler takes. The results view shows the tree of layers. CI runs, on Windows, macOS and Linux: an
+NSIS installer down to C#, an electron-builder-style installer down to its `app.asar`, a tar.gz
+holding a 7z holding a JAR, a UPX-packed program, and an Inno Setup installer and an MSI built on
+Windows. Not built yet: the JavaScript, Python, APK-payload, firmware and Docker chains, which need
+their handlers first.
+
 ## Phase 4. Coverage, in order of value
 
 | Order | Target | Tool | Why here |
@@ -314,6 +329,11 @@ Useful chains:
 **Status (0.3.0):** items 1 (.NET with ilspycmd, including ReadyToRun and single-file apps), 2 (JADX
 with resources and the decoded manifest, Vineflower by default, CFR as fallback) and 5 (WABT
 `wasm-decompile` and `wasm2wat`) are done and run in CI on three systems.
+
+**Status (unreleased):** item 6 is done: 7-Zip 26.06 (NSIS, 7z, RAR, CAB, compressed files, tar, ISO,
+deb, rpm and more; MSI outside Windows), innoextract 1.9 (Inno Setup up to 6.1; Windows and Linux),
+lessmsi 2.12.10 (MSI on Windows) and UPX 5.3.1 (`upx -d`), all downloaded on first use. Not built:
+WiX Burn bundles; innoextract has no macOS build and reads no installer newer than Inno Setup 6.1.
 
 ## Phase 5. Native code: quality, not just coverage
 
@@ -358,6 +378,9 @@ The extension should say so plainly, with the reason, when it meets one of these
 
 Naming the obstacle ("packed with Themida, cannot continue") is far more useful than "No available
 handler".
+
+**Status (unreleased):** Nuitka programs and Cython modules are detected and named, with a warning
+that only native code comes back; they go to Ghidra.
 
 ## Not checked in this review
 

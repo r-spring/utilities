@@ -53,9 +53,10 @@ const FALLBACK_VMARGS = [
 export class GhidraHandler implements Handler {
   readonly id = 'native-ghidra';
   readonly displayName = 'Ghidra (native code decompiler)';
-  readonly formats = ['pe', 'elf', 'macho', 'macho-universal', 'mz'];
+  readonly formats = ['pe', 'elf', 'macho', 'macho-universal', 'mz', 'nuitka', 'cython-module'];
   readonly priority = 80;
   readonly externalTool = { id: 'ghidra', name: 'Ghidra' };
+  readonly nativeCode = true;
 
   private async lookups(env: HandlerEnvironment): Promise<Lookup[]> {
     const ghidra = await env.toolbox.lookupGhidra();

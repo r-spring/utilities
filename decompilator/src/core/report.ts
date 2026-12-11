@@ -1,6 +1,7 @@
 import type { Attempt, DetailValue, DetectionReport, FormatMatch } from './types.js';
 import type { IdentifyResult } from './dispatcher.js';
 import type { ResultRecord } from './cache.js';
+import type { LayerNode, LayerStatus, LayersRecord } from './layers.js';
 import { formatBytes } from './util/bytes.js';
 
 /** Plain Markdown reports, readable as source and in a preview. Shared with a future CLI. */
@@ -169,4 +170,63 @@ export function renderFailureReport(name: string, message: string, attempts: rea
   }
   if (attempts.length > 0) out.push('## Handlers tried', '', ...renderAttempts(attempts), '');
   return out.join('\n');
+}
+
+const STATUS_WORDS: Record<LayerStatus, string> = {
+  ok: 'decompiled',
+  cached: 'saved result',
+  linked: 'same file as another layer',
+  failed: 'failed',
+  unavailable: 'not opened',
+  declined: 'declined',
+  limit: 'stopped by a limit',
+  timeout: 'ran out of time',
+  cancelled: 'cancelled',
+  pending: 'not opened',
+};
+
+/** One line describing a layer's outcome, for the tree and reports. */
+export function describeLayer(n: LayerNode): string {
+  const what = n.handler ? n.handler.displayName : (n.format?.label ?? '');
+  return [STATUS_WORDS[n.status], what].filter(Boolean).join(', ');
+}
+
+/** The whole tree of a layered run, as Markdown. */
+export function renderLayersReport(layers: LayersRecord, root: ResultRecord): string {
+  const out: string[] = [renderRunReport(root), '## Layers', ''];
+  const walk = (id: number, indent: string): void => {
+    const n = layers.nodes[id];
+    if (!n) return;
+    const format = n.format ? ` (${n.format.label})` : '';
+    const reason = n.reason ? `: ${n.reason.split('\n')[0] ?? ''}` : '';
+    out.push(`${indent}- \`${n.path}\`${format}: ${describeLayer(n)}${reason}${n.note ? ` (${n.note})` : ''}`);
+    for (const c of n.children) walk(c, `${indent}  `);
+  };
+  walk(0, '');
+  out.push('');
+  out.push(`Mode: ${layers.mode === 'deep' ? 'Decompile Deeply' : 'Decompile (first layer and main files)'}  `);
+  out.push(`Totals: ${layers.totals.nodes} layer(s), ${layers.totals.files.toLocaleString('en-US')} file(s), ${formatBytes(layers.totals.bytes)}, ${(layers.totals.ms / 1000).toFixed(1)} s`, '');
+  if (layers.limits.length > 0) {
+    out.push('## Limits reached', '');
+    for (const l of layers.limits) out.push(`- ${l}`);
+    out.push('');
+  }
+  if (layers.skipped.length > 0) {
+    out.push('## Not looked at', '', '| Why | Files | For example |', '|---|---|---|');
+    for (const s of layers.skipped) out.push(`| ${cell(s.label)} | ${s.count.toLocaleString('en-US')} | ${cell(s.examples.slice(0, 3).join(', '))} |`);
+    out.push('');
+  }
+  return out.join('\n');
+}
+
+/** "3 layers; left alone: 12 images, 4 fonts" */
+export function summarizeLayers(layers: LayersRecord): string {
+  const done = layers.nodes.filter((n) => n.status === 'ok' || n.status === 'cached').length;
+  const failed = layers.nodes.filter((n) => n.status === 'failed' || n.status === 'timeout').length;
+  const parts = [`${done} layer${done === 1 ? '' : 's'}`];
+  if (failed > 0) parts.push(`${failed} failed`);
+  const skipped = layers.skipped.reduce((n, s) => n + s.count, 0);
+  if (skipped > 0) parts.push(`${skipped.toLocaleString('en-US')} file(s) left alone`);
+  if (layers.limits.length > 0) parts.push('a limit was reached');
+  return parts.join('; ');
 }

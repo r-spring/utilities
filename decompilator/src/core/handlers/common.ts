@@ -2,7 +2,17 @@ import * as fs from 'node:fs/promises';
 import { constants as fsConstants, type Dirent } from 'node:fs';
 import * as path from 'node:path';
 import type { Availability, HandlerContext, ToolInfo } from '../types.js';
+import { DEFAULT_LIMITS, type ExtractLimits } from '../archive/limits.js';
 import { Toolbox, type Lookup, type ResolvedTool } from '../toolchain/toolbox.js';
+
+/** Unpacking limits for this run: the defaults, lowered to what a layered run has left. */
+export function budgetLimits(ctx: HandlerContext): Partial<ExtractLimits> {
+  if (!ctx.budget) return {};
+  return {
+    maxTotalBytes: Math.max(0, Math.min(DEFAULT_LIMITS.maxTotalBytes, ctx.budget.bytes)),
+    maxEntries: Math.max(0, Math.min(DEFAULT_LIMITS.maxEntries, ctx.budget.files)),
+  };
+}
 
 /** A handler's availability from the lookups of everything it needs. */
 export function availabilityOf(lookups: readonly Lookup[], tool: ToolInfo | undefined): Availability {

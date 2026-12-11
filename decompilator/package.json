@@ -64,6 +64,11 @@
         "category": "Decompilator"
       },
       {
+        "command": "decompilator.decompileDeeply",
+        "title": "Decompile Deeply (Look Inside Everything)",
+        "category": "Decompilator"
+      },
+      {
         "command": "decompilator.decompileWithChoice",
         "title": "Decompile With…",
         "category": "Decompilator"
@@ -150,18 +155,23 @@
           "when": "resourceScheme == file && !explorerResourceIsFolder"
         },
         {
-          "command": "decompilator.decompileWithChoice",
+          "command": "decompilator.decompileDeeply",
           "group": "z_decompilator@2",
+          "when": "resourceScheme == file && !explorerResourceIsFolder"
+        },
+        {
+          "command": "decompilator.decompileWithChoice",
+          "group": "z_decompilator@3",
           "when": "resourceScheme == file && !explorerResourceIsFolder && !listMultiSelection"
         },
         {
           "command": "decompilator.decompileAgain",
-          "group": "z_decompilator@3",
+          "group": "z_decompilator@4",
           "when": "resourceScheme == file && !explorerResourceIsFolder"
         },
         {
           "command": "decompilator.detectFormat",
-          "group": "z_decompilator@4",
+          "group": "z_decompilator@5",
           "when": "resourceScheme == file && !explorerResourceIsFolder && !listMultiSelection"
         }
       ],
@@ -169,11 +179,16 @@
         {
           "command": "decompilator.decompile",
           "group": "z_decompilator@1",
-          "when": "resourceScheme == file"
+          "when": "resourceScheme == file || resourceScheme == decompilator"
+        },
+        {
+          "command": "decompilator.decompileDeeply",
+          "group": "z_decompilator@2",
+          "when": "resourceScheme == file || resourceScheme == decompilator"
         },
         {
           "command": "decompilator.detectFormat",
-          "group": "z_decompilator@2",
+          "group": "z_decompilator@3",
           "when": "resourceScheme == file"
         }
       ],
@@ -239,6 +254,31 @@
           "command": "decompilator.results.remove",
           "group": "4_delete@1",
           "when": "view == decompilator.results && viewItem =~ /^decompilatorResult/"
+        },
+        {
+          "command": "decompilator.results.openPrimary",
+          "group": "inline@1",
+          "when": "view == decompilator.results && viewItem == decompilatorLayer.withPrimary"
+        },
+        {
+          "command": "decompilator.results.showDetails",
+          "group": "1_open@2",
+          "when": "view == decompilator.results && viewItem =~ /^decompilatorLayer/"
+        },
+        {
+          "command": "decompilator.decompileDeeply",
+          "group": "3_run@2",
+          "when": "view == decompilator.results && viewItem =~ /^decompilatorResult|^decompilatorLayer/"
+        },
+        {
+          "command": "decompilator.decompile",
+          "group": "3_run@1",
+          "when": "view == decompilator.results && viewItem == decompilatorFile"
+        },
+        {
+          "command": "decompilator.decompileDeeply",
+          "group": "3_run@2",
+          "when": "view == decompilator.results && viewItem == decompilatorFile"
         }
       ],
       "commandPalette": [
@@ -342,6 +382,36 @@
           "scope": "machine",
           "markdownDescription": "Ghidra install folder (the one with `ghidraRun`). Leave empty to use `GHIDRA_INSTALL_DIR`, then `PATH`, then the Ghidra 12.2 that Decompilator downloads (about 570 MB; it always asks first and names the size, even with `toolchain.autoDownload`). A JDK for Ghidra is downloaded when no suitable one is found."
         },
+        "decompilator.sevenZip.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "7-Zip to use instead of the pinned download: `7z`/`7zz` or its folder. Leave empty to use `PATH`, then the usual install folder, then the download. Used for installers (NSIS, MSI), disk images, RAR, 7z, CAB and compressed files."
+        },
+        "decompilator.upx.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "UPX to use instead of the pinned download: `upx` or its folder. UPX publishes no macOS build, so on macOS install it (`brew install upx`) or set this."
+        },
+        "decompilator.innoextract.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "innoextract to use instead of the pinned download (1.9, which reads installers made with Inno Setup up to 6.1). Set this to a newer build to unpack newer Inno Setup installers."
+        },
+        "decompilator.lessmsi.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "lessmsi to use instead of the pinned download (Windows only). It unpacks MSI packages with their real file names; elsewhere 7-Zip unpacks them."
+        },
+        "decompilator.pycdc.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "pycdc (Decompyle++) to use instead of the pinned build: `pycdc` or the folder holding `pycdc` and `pycdas`."
+        },
         "decompilator.security.confirmExternalProcess": {
           "type": "boolean",
           "default": true,
@@ -359,6 +429,43 @@
           "default": 30,
           "minimum": 1,
           "markdownDescription": "Longest time one external program may run before Decompilator stops it, with all of its child processes."
+        },
+        "decompilator.deep.maxDepth": {
+          "type": "number",
+          "default": 6,
+          "minimum": 1,
+          "maximum": 20,
+          "markdownDescription": "How many layers deep **Decompile Deeply** goes (an installer holding an archive holding a program is three layers). Files deeper down are counted and listed, not opened."
+        },
+        "decompilator.deep.maxFiles": {
+          "type": "number",
+          "default": 300,
+          "minimum": 1,
+          "maximum": 10000,
+          "markdownDescription": "Most files decompiled in one layered run. The rest are marked \"stopped by a limit\"."
+        },
+        "decompilator.deep.maxSizeMB": {
+          "type": "number",
+          "default": 4096,
+          "minimum": 50,
+          "markdownDescription": "Most data, in MB, all layers of one run may write together. Archives that would unpack past it are stopped (this also catches archive bombs)."
+        },
+        "decompilator.deep.maxMinutes": {
+          "type": "number",
+          "default": 45,
+          "minimum": 1,
+          "markdownDescription": "Longest time one layered run may take, in minutes."
+        },
+        "decompilator.deep.maxMinutesPerFile": {
+          "type": "number",
+          "default": 20,
+          "minimum": 1,
+          "markdownDescription": "Longest time one file inside a layered run may take, in minutes."
+        },
+        "decompilator.deep.decompileNativeCode": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Let **Decompile Deeply** send native programs and libraries found inside other files to Ghidra. Off by default: each takes minutes, and most native files in a package are runtimes. Programs you pick yourself, and programs unpacked from a packer such as UPX, always go to Ghidra when it is installed."
         }
       }
     }
