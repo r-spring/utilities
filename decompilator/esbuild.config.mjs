@@ -9,7 +9,8 @@ const options = {
   entryPoints: ['src/extension.ts'],
   bundle: true,
   outfile: 'dist/extension.js',
-  external: ['vscode'],
+  // webcrack is optional and loaded at run time only if it is installed next to the extension.
+  external: ['vscode', 'webcrack'],
   format: 'cjs',
   platform: 'node',
   target: 'node20',
