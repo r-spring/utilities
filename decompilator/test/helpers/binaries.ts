@@ -34,7 +34,7 @@ export interface PeOptions {
   subsystem?: number;
   sections?: PeSectionSpec[];
   /** Adds a .NET CLR header and metadata root in a ".text" section. */
-  clr?: { flags: number; runtime: string; readyToRun?: boolean };
+  clr?: { flags: number; runtime: string; readyToRun?: boolean; metadata?: Uint8Array };
   /** Bytes appended after the image (installer payloads, archives). */
   overlay?: Uint8Array;
 }
@@ -47,12 +47,14 @@ export function buildPe(opts: PeOptions = {}): Uint8Array {
   let clrRva = 0;
   if (opts.clr) {
     // CLR header at the start of .text, metadata root right after it.
-    const clr = Buffer.alloc(0x48 + 16 + 32 + 16);
+    // A full metadata root (test/helpers/dotnet.ts) replaces the minimal one.
+    const metadata = opts.clr.metadata;
+    const clr = Buffer.alloc(0x48 + (metadata ? metadata.length : 16 + 32 + 16));
     clr.writeUInt32LE(0x48, 0);
     clr.writeUInt16LE(2, 4);
     clr.writeUInt16LE(5, 6);
     clr.writeUInt32LE(0x1000 + 0x48, 8); // metadata RVA
-    clr.writeUInt32LE(48, 12);
+    clr.writeUInt32LE(metadata ? metadata.length : 48, 12);
     clr.writeUInt32LE(opts.clr.flags, 16);
     clr.write('BSJB', 0x48, 'latin1');
     clr.writeUInt16LE(1, 0x48 + 4);
@@ -60,7 +62,8 @@ export function buildPe(opts: PeOptions = {}): Uint8Array {
     const version = Buffer.from(opts.clr.runtime, 'latin1');
     clr.writeUInt32LE(align(version.length + 1, 4), 0x48 + 12);
     version.copy(clr, 0x48 + 16);
-    if (opts.clr.readyToRun) {
+    if (metadata) Buffer.from(metadata).copy(clr, 0x48);
+    else if (opts.clr.readyToRun) {
       // ManagedNativeHeader -> a READYTORUN_HEADER ("RTR\0") after the metadata root.
       const rtr = 0x48 + 16 + 32;
       clr.writeUInt32LE(0x1000 + rtr, 0x40);

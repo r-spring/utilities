@@ -13,9 +13,9 @@ A download that does not match its pin is deleted and never run.
 The extension itself (`dist/extension.js`) bundles no third-party library: ZIP,
 CRX, asar, tar, xz and Android binary XML are read by the extension's own code.
 
-Lua and LuaJIT bytecode, EVM bytecode, Flash SWF (with its LZMA compression)
-and compiled AutoIt scripts are read by the extension's own code too. The AutoIt
-reader is a TypeScript port of
+Lua and LuaJIT bytecode, EVM bytecode, Flash SWF (with its LZMA compression),
+compiled AutoIt scripts and .NET metadata are read by the extension's own code
+too. The AutoIt reader is a TypeScript port of
 [autoit-ripper](https://github.com/nazywam/AutoIt-Ripper) (MIT, Copyright (c)
 2020 Michał Praszmo), including its tables of AutoIt names; its licence notice is
 kept in `src/core/bytecode/autoitNames.ts` and in the bundled `dist/extension.js`.
@@ -65,6 +65,7 @@ at the commit of each release, by `.github/scripts/hermes-opcodes.mjs`.
 | LuaJIT Decompiler v2 | 6a8a0ce | MIT | https://github.com/marsinator358/luajit-decompiler-v2; the program is built in this repository's CI (`.github/workflows/tools-bytecode.yml`) from that upstream commit, with a one-line fix described in `BUILD.txt`, and attached to the pre-release `tools-luajit-decompiler-v2-6a8a0ce` | LuaJIT bytecode, Windows only (upstream's own release files are replaced in place, so they cannot be pinned) |
 | JPEXS FFDec | 26.6.0 | GPL-3.0-or-later (its library `ffdec_lib`: LGPL-3.0-or-later) | https://github.com/jindrapetrik/jpexs-decompiler | Flash SWF: ActionScript 1, 2 and 3 |
 | heimdall | 0.9.3 | MIT | https://github.com/Jon-Becker/heimdall-rs; the Windows program is built unchanged in this repository's CI from the 0.9.3 tag and attached to the pre-release `tools-heimdall-13ae7cb` (upstream publishes no Windows build) | Ethereum (EVM) bytecode |
+| de4dot | 3.2.0 | GPL-3.0-or-later (its dnlib: MIT) | https://github.com/kant2002/de4dot (the maintained fork; https://github.com/de4dot/de4dot is archived) | cleaning obfuscated .NET assemblies before ILSpy, Windows only (the .NET Framework 4.8 build) |
 
 The Java runtimes are GPL with the Classpath Exception. Decompilator only starts
 them as programs (`java -cp <tool>.jar ...`); it does not link to them, and it
@@ -111,6 +112,9 @@ Never shipped and never committed; each is fetched by a workflow:
   Decompilator compiles both, unchanged, from the sources inside the downloaded
   release, on the user's machine; they stay in the tool folder, run as separate
   programs started by Ghidra, and are never shipped.
+- **GPL-3.0 (de4dot)**: downloaded unchanged from the fork's release on GitHub and
+  run as a separate program, with `--strtyp static` so it never runs code from the
+  analysed file; never linked or shipped.
 - **GPL-3.0 (JPEXS FFDec)**: downloaded unchanged from the JPEXS release on
   GitHub and run as a separate Java process (`java -jar ffdec.jar`); never
   linked or shipped.
@@ -119,8 +123,9 @@ Never shipped and never committed; each is fetched by a workflow:
   upstream `LICENSE.txt` and a `BUILD.txt` naming the source and any change.
 
 Used only in CI, never shipped or downloaded by the extension: the Lua and
-LuaJIT interpreters, solc and Haxe, which compile the bytecode test files, and
+LuaJIT interpreters, solc and Haxe, which compile the bytecode test files;
 AutoIt (freeware; its licence allows copying it and freely distributing compiled
-scripts), whose Aut2Exe compiles the AutoIt test programs.
+scripts), whose Aut2Exe compiles the AutoIt test programs; and ConfuserEx 1.6.0
+(MIT), which obfuscates the .NET test program.
 
 If you spot a license issue, please open an issue.

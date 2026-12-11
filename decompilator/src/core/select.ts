@@ -142,6 +142,7 @@ export function interestRank(formatId: string | undefined): number {
       'evm-bytecode',
       'swf',
       'autoit-script',
+      'dotnet-obfuscated',
     ].includes(formatId)
   ) {
     return 0;
