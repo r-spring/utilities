@@ -63,6 +63,10 @@ missing from this table.
 | fast-uri | BSD-3-Clause | https://github.com/fastify/fast-uri | ajv dependency, in `dist/mcp.js` only |
 | json-schema-traverse | MIT | https://github.com/epoberezkin/json-schema-traverse | ajv dependency, in `dist/mcp.js` only |
 
+The Hermes opcode tables in `src/core/mobile/hermes/opcodes.ts` are generated
+from Hermes' `BytecodeList.def` (MIT, Meta Platforms, https://github.com/facebook/hermes)
+at the commit of each release, by `.github/scripts/hermes-opcodes.mjs`.
+
 ## Tools used only in CI
 
 These build the JavaScript test fixtures (`test/fixtures/js`, pinned in its own
@@ -93,6 +97,7 @@ These build the JavaScript test fixtures (`test/fixtures/js`, pinned in its own
 | lessmsi | 2.12.10 | MIT | https://github.com/activescott/lessmsi | MSI packages on Windows, with their real file names |
 | pycdc and pycdas (Decompyle++) | commit b4289760 | GPL-3.0-only | https://github.com/zrax/pycdc; built by this repository's CI from that commit and published, with the exact source, in the pre-release https://github.com/r-spring/decompilator/releases/tag/tools-pycdc-b4289760 | Python bytecode to source, and its disassembly |
 | Ghidra | 12.2 | Apache-2.0 (its GNU demangler under `GPL/`: GPL-3.0) | https://github.com/NationalSecurityAgency/ghidra | native programs (PE, ELF, Mach-O), when no Ghidra is installed; always asked about, naming its size (about 570 MB) |
+| Cpp2IL | 2022.1.0-pre-release.21 | MIT | https://github.com/SamboyCoding/Cpp2IL | Unity IL2CPP games: rebuilds the assemblies from `global-metadata.dat` and the native binary (self-contained builds for Windows x64, macOS x64 and ARM64, Linux x64 and ARM64) |
 | unluac | 2025.12.23 | MIT | https://sourceforge.net/projects/unluac/ | Lua 5.0 to 5.4 bytecode |
 | LuaJIT Decompiler v2 | 6a8a0ce | MIT | https://github.com/marsinator358/luajit-decompiler-v2; the program is built in this repository's CI (`.github/workflows/tools-bytecode.yml`) from that upstream commit, with a one-line fix described in `BUILD.txt`, and attached to the pre-release `tools-luajit-decompiler-v2-6a8a0ce` | LuaJIT bytecode, Windows only (upstream's own release files are replaced in place, so they cannot be pinned) |
 | JPEXS FFDec | 26.6.0 | GPL-3.0-or-later (its library `ffdec_lib`: LGPL-3.0-or-later) | https://github.com/jindrapetrik/jpexs-decompiler | Flash SWF: ActionScript 1, 2 and 3 |
@@ -106,6 +111,17 @@ never ships them.
 
 A Ghidra the user installed (`decompilator.ghidra.path`, `GHIDRA_INSTALL_DIR` or
 `PATH`) is used before the download.
+
+## Used only by the tests in CI
+
+Never shipped and never committed; each is fetched by a workflow:
+
+| What | License | Used for |
+|---|---|---|
+| Hermes compilers from npm (`hermes-engine`, `react-native`, `hermes-compiler`) | MIT | compiling the Hermes test bundles (`test/fixtures/mobile/hermes.sh`) |
+| Flutter SDK 3.50.3, pinned by SHA-256 | BSD-3-Clause | building the Flutter test app (`test/fixtures/mobile/flutter.sh`) |
+| .NET SDK with the Android workload | MIT | building the .NET for Android test app |
+| Two small Unity games from Cpp2IL's test files, at a pinned commit, checked by size and git blob hash | in Cpp2IL's repository (MIT) | the Cpp2IL integration test (`test/fixtures/mobile/unity.sh`) |
 
 ## How we comply
 

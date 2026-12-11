@@ -5,6 +5,8 @@
  * so the readers are tested against the format, not against themselves.
  */
 
+import { buildPe } from './binaries.js';
+
 /** An LZ4 block made of one literal run (valid: the last sequence holds literals only). */
 export function lz4Literals(data: Uint8Array): Uint8Array {
   const out: number[] = [];
@@ -119,8 +121,15 @@ export function storeV2(entries: readonly StoreV2Entry[], opts: { format?: 2 | 3
 /**
  * A 64-bit little-endian ELF shared object with one data section at a virtual address and
  * a dynamic symbol table naming places in it (as .NET for Android and Flutter build them).
+ * With `loaderOnly`, there are no section headers: only program headers, PT_DYNAMIC and a
+ * SysV hash table, which is all the loader needs.
  */
-export function elfWithSymbols(data: Uint8Array, symbols: readonly { name: string; offset: number; size: number }[], opts: { sectionName?: string; machine?: number } = {}): Uint8Array {
+export function elfWithSymbols(
+  data: Uint8Array,
+  symbols: readonly { name: string; offset: number; size: number }[],
+  opts: { sectionName?: string; machine?: number; loaderOnly?: boolean } = {},
+): Uint8Array {
+  if (opts.loaderOnly) return elfLoaderOnly(data, symbols, opts.machine ?? 0xb7);
   const addr = 0x10000;
   const shstr = ['', opts.sectionName ?? '.rodata', '.dynsym', '.dynstr', '.shstrtab'];
   const shstrOff: number[] = [];
@@ -178,6 +187,73 @@ export function elfWithSymbols(data: Uint8Array, symbols: readonly { name: strin
   sh(2, 11, offsets[1] ?? 0, dynsym.length, { link: 3, entsize: 24 });
   sh(3, 3, offsets[2] ?? 0, dynstr.length);
   sh(4, 3, offsets[3] ?? 0, shstrtab.length);
+  return new Uint8Array(file);
+}
+
+function elfLoaderOnly(data: Uint8Array, symbols: readonly { name: string; offset: number; size: number }[], machine: number): Uint8Array {
+  const dataAddr = 0x10000;
+  // Everything after the data is mapped at its file offset plus this.
+  const restBase = 0x400000;
+  let dynstr = Buffer.from('\0', 'latin1');
+  const symbolBlob = Buffer.alloc(24 * (symbols.length + 1));
+  symbols.forEach((sym, i) => {
+    const o = 24 * (i + 1);
+    symbolBlob.writeUInt32LE(dynstr.length, o);
+    dynstr = Buffer.concat([dynstr, Buffer.from(`${sym.name}\0`, 'latin1')]);
+    symbolBlob[o + 4] = 0x11;
+    symbolBlob.writeUInt16LE(7, o + 6); // a section index that does not exist here
+    symbolBlob.writeBigUInt64LE(BigInt(dataAddr + sym.offset), o + 8);
+    symbolBlob.writeBigUInt64LE(BigInt(sym.size), o + 16);
+  });
+  const nsyms = symbols.length + 1;
+  const hash = Buffer.alloc(8 + 4 + 4 * nsyms); // nbucket 1, nchain nsyms, bucket, chains
+  hash.writeUInt32LE(1, 0);
+  hash.writeUInt32LE(nsyms, 4);
+  const phnum = 3;
+  const dataOff = (64 + phnum * 56 + 15) & ~15;
+  const symOff = (dataOff + data.length + 7) & ~7;
+  const strOff = symOff + symbolBlob.length;
+  const hashOff = (strOff + dynstr.length + 7) & ~7;
+  const dynOff = (hashOff + hash.length + 7) & ~7;
+  const dyn = Buffer.alloc(16 * 6);
+  [
+    [6, restBase + symOff],
+    [5, restBase + strOff],
+    [10, dynstr.length],
+    [11, 24],
+    [4, restBase + hashOff],
+    [0, 0],
+  ].forEach(([tag, val], i) => {
+    dyn.writeBigUInt64LE(BigInt(tag ?? 0), i * 16);
+    dyn.writeBigUInt64LE(BigInt(val ?? 0), i * 16 + 8);
+  });
+  const size = dynOff + dyn.length;
+  const file = Buffer.alloc(size);
+  Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]).copy(file, 0);
+  file.writeUInt16LE(3, 16);
+  file.writeUInt16LE(machine, 18);
+  file.writeUInt32LE(1, 20);
+  file.writeBigUInt64LE(64n, 32); // phoff
+  file.writeUInt16LE(64, 52);
+  file.writeUInt16LE(56, 54);
+  file.writeUInt16LE(phnum, 56);
+  const ph = (i: number, type: number, offset: number, vaddr: number, filesz: number): void => {
+    const o = 64 + i * 56;
+    file.writeUInt32LE(type, o);
+    file.writeBigUInt64LE(BigInt(offset), o + 8);
+    file.writeBigUInt64LE(BigInt(vaddr), o + 16);
+    file.writeBigUInt64LE(BigInt(vaddr), o + 24);
+    file.writeBigUInt64LE(BigInt(filesz), o + 32);
+    file.writeBigUInt64LE(BigInt(filesz), o + 40);
+  };
+  ph(0, 1, dataOff, dataAddr, data.length);
+  ph(1, 1, symOff, restBase + symOff, size - symOff);
+  ph(2, 2, dynOff, restBase + dynOff, dyn.length);
+  Buffer.from(data).copy(file, dataOff);
+  symbolBlob.copy(file, symOff);
+  dynstr.copy(file, strOff);
+  hash.copy(file, hashOff);
+  dyn.copy(file, dynOff);
   return new Uint8Array(file);
 }
 
@@ -472,4 +548,223 @@ export function hbcInst(table: string, name: string, ...operands: number[]): Uin
     }
   });
   return new Uint8Array(out.subarray(0, p));
+}
+
+// ---------------------------------------------------------------------------
+// .NET metadata (ECMA-335): a small assembly with types, methods and attributes
+// ---------------------------------------------------------------------------
+
+export interface CliTypeSpec {
+  ns: string;
+  name: string;
+  methods?: string[];
+  /** 1-based TypeDef row of the enclosing type. */
+  nestedIn?: number;
+}
+
+export interface CliAttributeSpec {
+  /** 1-based MethodDef row the attribute is on. */
+  method: number;
+  /** The constructor: a MethodDef row, or a MemberRef row. */
+  ctor: { def: number } | { ref: number };
+  ctorArgs?: string[];
+  fields: Record<string, string | null>;
+}
+
+export interface CliAssemblySpec {
+  /** TypeDef rows from 2 on (row 1 is <Module>). */
+  types: CliTypeSpec[];
+  typeRefs?: { ns: string; name: string }[];
+  /** Constructors of attribute types from other assemblies: a TypeRef row and its parameter types. */
+  memberRefs?: { typeRef: number; params: number[] }[];
+  attributes: CliAttributeSpec[];
+}
+
+/**
+ * A PE32 .NET assembly with a metadata root, #~, #Strings, #GUID and #Blob, and the
+ * Module, TypeRef, TypeDef, MethodDef, MemberRef, CustomAttribute and NestedClass tables.
+ * Every MethodDef has the signature `instance void ()`; methods are numbered in type order.
+ */
+export function cliAssembly(spec: CliAssemblySpec): Uint8Array {
+  const strings: number[] = [0];
+  const stringAt = new Map<string, number>();
+  const str = (s: string): number => {
+    if (s === '') return 0;
+    const known = stringAt.get(s);
+    if (known !== undefined) return known;
+    const at = strings.length;
+    strings.push(...Buffer.from(`${s}\0`, 'utf8'));
+    stringAt.set(s, at);
+    return at;
+  };
+  const blob: number[] = [0];
+  const addBlob = (bytes: number[]): number => {
+    const at = blob.length;
+    blob.push(...(bytes.length < 0x80 ? [bytes.length] : [0x80 | (bytes.length >> 8), bytes.length & 0xff]), ...bytes);
+    return at;
+  };
+  const serString = (s: string | null): number[] => {
+    if (s === null) return [0xff];
+    const b = [...Buffer.from(s, 'utf8')];
+    return [b.length, ...b];
+  };
+  const u16 = (v: number): number[] => [v & 0xff, (v >> 8) & 0xff];
+  const u32le = (v: number): number[] => [...u16(v & 0xffff), ...u16(v >>> 16)];
+
+  const methodSig = addBlob([0x20, 0x00, 0x01]); // instance void ()
+  const types: CliTypeSpec[] = [{ ns: '', name: '<Module>' }, ...spec.types];
+  const typeRows: number[][] = [];
+  const methodRows: number[][] = [];
+  const nested: number[][] = [];
+  types.forEach((t, i) => {
+    typeRows.push([...u32le(0), ...u16(str(t.name)), ...u16(str(t.ns)), ...u16(0), ...u16(1), ...u16(methodRows.length + 1)]);
+    for (const m of t.methods ?? []) methodRows.push([...u32le(0), ...u16(0), ...u16(0), ...u16(str(m)), ...u16(methodSig), ...u16(1)]);
+    if (t.nestedIn) nested.push([...u16(i + 1), ...u16(t.nestedIn)]);
+  });
+  const typeRefRows = (spec.typeRefs ?? []).map((r) => [...u16(0), ...u16(str(r.name)), ...u16(str(r.ns))]);
+  const memberRefRows = (spec.memberRefs ?? []).map((r) => [...u16((r.typeRef << 3) | 1), ...u16(str('.ctor')), ...u16(addBlob([0x20, r.params.length, 0x01, ...r.params]))]);
+  const attrRows = spec.attributes.map((a) => {
+    const value = [0x01, 0x00];
+    for (const s of a.ctorArgs ?? []) value.push(...serString(s));
+    const fields = Object.entries(a.fields);
+    value.push(...u16(fields.length));
+    for (const [k, v] of fields) value.push(0x53, 0x0e, ...serString(k), ...serString(v));
+    const type = 'def' in a.ctor ? (a.ctor.def << 3) | 2 : (a.ctor.ref << 3) | 3;
+    return [...u16(a.method << 5), ...u16(type), ...u16(addBlob(value))];
+  });
+  const moduleRow = [...u16(0), ...u16(str('Test.dll')), ...u16(1), ...u16(0), ...u16(0)];
+
+  const present: [number, number[][]][] = [
+    [0x00, [moduleRow]],
+    [0x01, typeRefRows],
+    [0x02, typeRows],
+    [0x06, methodRows],
+    [0x0a, memberRefRows],
+    [0x0c, attrRows],
+    [0x29, nested],
+  ];
+  const used = present.filter(([, rows]) => rows.length > 0);
+  let lo = 0;
+  let hi = 0;
+  for (const [t] of used) {
+    if (t < 32) lo |= 1 << t;
+    else hi |= 1 << (t - 32);
+  }
+  const tilde = [...u32le(0), 2, 0, 0, 1, ...u32le(lo >>> 0), ...u32le(hi >>> 0), ...u32le(0), ...u32le(0)];
+  for (const [, rows] of used) tilde.push(...u32le(rows.length));
+  for (const [, rows] of used) for (const r of rows) tilde.push(...r);
+
+  const pad4 = (a: number[]): number[] => [...a, ...new Array<number>((4 - (a.length % 4)) % 4).fill(0)];
+  const heaps: [string, number[]][] = [
+    ['#~', pad4(tilde)],
+    ['#Strings', pad4(strings)],
+    ['#GUID', new Array<number>(16).fill(0)],
+    ['#Blob', pad4(blob)],
+  ];
+  const version = pad4([...Buffer.from('v4.0.30319\0', 'latin1')]);
+  const headerSize = 16 + version.length + 4 + heaps.reduce((n, [name]) => n + 8 + pad4([...Buffer.from(`${name}\0`, 'latin1')]).length, 0);
+  const root: number[] = [...Buffer.from('BSJB', 'latin1'), ...u16(1), ...u16(1), ...u32le(0), ...u32le(version.length), ...version, ...u16(0), ...u16(heaps.length)];
+  let off = headerSize;
+  for (const [name, data] of heaps) {
+    root.push(...u32le(off), ...u32le(data.length), ...pad4([...Buffer.from(`${name}\0`, 'latin1')]));
+    off += data.length;
+  }
+  for (const [, data] of heaps) root.push(...data);
+
+  const cli = Buffer.alloc(0x48);
+  cli.writeUInt32LE(0x48, 0);
+  cli.writeUInt16LE(2, 4);
+  cli.writeUInt16LE(5, 6);
+  cli.writeUInt32LE(0x1000 + 0x48, 8);
+  cli.writeUInt32LE(root.length, 12);
+  cli.writeUInt32LE(1, 16);
+  const pe = Buffer.from(buildPe({ bits: 32, dll: true, sections: [{ name: '.text', data: new Uint8Array(Buffer.concat([cli, Buffer.from(root)])) }] }));
+  // Data directory 14 (CLI header) of a PE32 image whose PE header is at 0x80.
+  pe.writeUInt32LE(0x1000, 0x80 + 24 + 96 + 14 * 8);
+  pe.writeUInt32LE(0x48, 0x80 + 24 + 96 + 14 * 8 + 4);
+  return new Uint8Array(pe);
+}
+
+// ---------------------------------------------------------------------------
+// Unity asset bundles (UnityFS)
+// ---------------------------------------------------------------------------
+
+export interface UnityFsSpec {
+  /** 6 (Unity 5.3 to 2018), 7 (2019.4+), 8 (2022+). */
+  format?: number;
+  /** The Unity version in the header; "0.0.0" when stripped. */
+  unity?: string;
+  files: { path: string; data: Uint8Array | string }[];
+  /** The unpacked data cut into blocks (sizes; the last block takes the rest) and their compression: 0 none, 1 LZMA, 2 LZ4, 3 LZ4HC. */
+  blocks?: { size?: number; compression: 0 | 1 | 2 | 3 }[];
+  /** Compression of the file list. */
+  info?: 0 | 1 | 2 | 3;
+  infoAtEnd?: boolean;
+  /** Flag 0x200: the block data starts at a 16-byte boundary. */
+  padding?: boolean;
+}
+
+/**
+ * A UnityFS bundle as Unity writes it: big-endian header, the "blocks info" (hash, blocks,
+ * files) after the header or at the end, then the blocks. LZ4 blocks are literal runs;
+ * an LZMA block is LZMA properties followed by filler (never decoded here).
+ */
+export function unityFs(spec: UnityFsSpec): Uint8Array {
+  const format = spec.format ?? 7;
+  const be32 = (v: number): Buffer => {
+    const b = Buffer.alloc(4);
+    b.writeUInt32BE(v >>> 0, 0);
+    return b;
+  };
+  const be64 = (v: number): Buffer => {
+    const b = Buffer.alloc(8);
+    b.writeBigUInt64BE(BigInt(v), 0);
+    return b;
+  };
+  const pack = (data: Buffer, c: number): Buffer => (c === 0 ? data : c === 1 ? Buffer.concat([Buffer.from([0x5d, 0, 0, 0x20, 0]), Buffer.alloc(8, 0x55)]) : Buffer.from(lz4Literals(data)));
+
+  const datas = spec.files.map((f) => Buffer.from(f.data));
+  const all = Buffer.concat(datas);
+  const blockSpecs = spec.blocks ?? [{ compression: 0 }];
+  const blocks: { raw: Buffer; packed: Buffer; c: number }[] = [];
+  let at = 0;
+  blockSpecs.forEach((b, i) => {
+    const end = i === blockSpecs.length - 1 ? all.length : Math.min(all.length, at + (b.size ?? 0));
+    const raw = all.subarray(at, end);
+    blocks.push({ raw, packed: pack(raw, b.compression), c: b.compression });
+    at = end;
+  });
+  const parts: Buffer[] = [Buffer.alloc(16), be32(blocks.length)];
+  for (const b of blocks) parts.push(be32(b.raw.length), be32(b.packed.length), Buffer.from([0, b.c]));
+  parts.push(be32(spec.files.length));
+  let offset = 0;
+  spec.files.forEach((f, i) => {
+    const size = datas[i]?.length ?? 0;
+    parts.push(be64(offset), be64(size), be32(4), Buffer.from(`${f.path}\0`, 'utf8'));
+    offset += size;
+  });
+  const info = Buffer.concat(parts);
+  const infoCompression = spec.info ?? 3;
+  const infoPacked = pack(info, infoCompression);
+  const flags = infoCompression | 0x40 | (spec.infoAtEnd ? 0x80 : 0) | (spec.padding ? 0x200 : 0);
+
+  const header = (size: number): Buffer => {
+    const h = Buffer.concat([
+      Buffer.from('UnityFS\0', 'latin1'),
+      be32(format),
+      Buffer.from(`5.x.x\0${spec.unity ?? '2022.3.35f1'}\0`, 'latin1'),
+      be64(size),
+      be32(infoPacked.length),
+      be32(info.length),
+      be32(flags),
+    ]);
+    return format >= 7 ? Buffer.concat([h, Buffer.alloc((16 - (h.length % 16)) % 16)]) : h;
+  };
+  const build = (size: number): Buffer => {
+    const head = header(size);
+    const front = spec.infoAtEnd ? head : Buffer.concat([head, infoPacked]);
+    const pad = spec.padding ? Buffer.alloc((16 - (front.length % 16)) % 16) : Buffer.alloc(0);
+    return Buffer.concat([front, pad, ...blocks.map((b) => b.packed), spec.infoAtEnd ? infoPacked : Buffer.alloc(0)]);
+  };
+  return new Uint8Array(build(build(0).length));
 }

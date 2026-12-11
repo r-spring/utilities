@@ -16,7 +16,7 @@ import { isBinaryPlist, parseBinaryPlist, plistToXml, plistTopLevel, PlistError 
 import { describeEncryption, machoEncryption } from '../src/core/mobile/fairplay.js';
 import { rankAssemblies, scanFrameworks } from '../src/core/mobile/frameworks.js';
 import { il2cppMetadataInfo, unityVersionFromBinary, unityVersionFromHeader } from '../src/core/mobile/unity.js';
-import { dartPackages, dartVersionFromEngine, findDartSnapshots, printableStrings, readDartSnapshotHeader } from '../src/core/mobile/flutter.js';
+import { dartPackages, dartSnapshotLayout, dartVersionFromEngine, findDartSnapshots, printableStrings, readDartSnapshotHeader } from '../src/core/mobile/flutter.js';
 import { bufferSource } from '../src/core/detect/source.js';
 import { detectBytes } from '../src/core/detect/index.js';
 import { createDefaultHandlers } from '../src/core/handlers/index.js';
@@ -282,6 +282,13 @@ describe('Unity and Flutter headers', () => {
     expect(h).toEqual({ length: 256, kind: 'full-aot', hash, features: 'product no-code_comments arm64 android compressed-pointers' });
     const blob = Buffer.concat([Buffer.alloc(100), Buffer.from(snap), Buffer.from('\0package:my_app/main.dart\0package:http/http.dart\0package:my_app/ui.dart\0', 'latin1')]);
     expect(findDartSnapshots(blob).map((s) => s.offset)).toEqual([100]);
+    // Newer Dart SDKs carry one snapshot (no VM isolate) and number the kinds without kFullCore.
+    expect(readDartSnapshotHeader(dartSnapshot(hash, 'product arm64 android', 2), 0, 'single')?.kind).toBe('full-aot');
+    expect(readDartSnapshotHeader(dartSnapshot(hash, 'product arm64 android', 2))?.kind).toBe('full-jit');
+    expect(dartSnapshotLayout(['_kDartSnapshotData', '_kDartSnapshotText'], 0)).toBe('single');
+    expect(dartSnapshotLayout(['_kDartVmSnapshotData', '_kDartIsolateSnapshotData'], 0)).toBe('vm-and-isolate');
+    expect(dartSnapshotLayout([], 1)).toBe('single');
+    expect(dartSnapshotLayout([], 2)).toBe('vm-and-isolate');
     const strings = printableStrings(blob, 0, blob.length, 6);
     expect(dartPackages(strings)).toEqual(new Map([['my_app', 2], ['http', 1]]));
     const engine = Buffer.from('\x003.5.4 (stable) (Wed Oct 16 16:27:11 2024 +0000) on "android_arm64"\x00', 'latin1');

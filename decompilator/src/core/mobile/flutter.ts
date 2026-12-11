@@ -11,9 +11,35 @@ import { indexOfBytes, u32le, u64le } from '../util/bytes.js';
 
 export const DART_SNAPSHOT_MAGIC = 0xdcdcf5f5;
 
-export const DART_SNAPSHOT_SYMBOLS = ['_kDartVmSnapshotData', '_kDartVmSnapshotInstructions', '_kDartIsolateSnapshotData', '_kDartIsolateSnapshotInstructions'] as const;
+/**
+ * Until Dart removed its VM isolate (dart-lang/sdk d36adbacaf, May 2026) an app carried a VM
+ * and an isolate snapshot; since then it carries one, under `_kDartSnapshotData`/`Text`.
+ */
+export const DART_SNAPSHOT_SYMBOLS = [
+  '_kDartVmSnapshotData',
+  '_kDartVmSnapshotInstructions',
+  '_kDartIsolateSnapshotData',
+  '_kDartIsolateSnapshotInstructions',
+  '_kDartSnapshotData',
+  '_kDartSnapshotText',
+] as const;
 
-const KINDS = ['full', 'full-core', 'full-jit', 'full-aot'];
+/** `vm-and-isolate`: two snapshots (older SDKs). `single`: one snapshot (newer SDKs). */
+export type DartSnapshotLayout = 'vm-and-isolate' | 'single';
+
+/** Snapshot::Kind numbers. The same change dropped kFullCore, so the numbers after it moved. */
+const KINDS: Record<DartSnapshotLayout, readonly string[]> = {
+  'vm-and-isolate': ['full', 'full-core', 'full-jit', 'full-aot'],
+  single: ['full', 'full-jit', 'full-aot', 'module'],
+};
+
+/** The layout from the snapshot symbols found, else from how many snapshot headers the file holds. */
+export function dartSnapshotLayout(symbols: Iterable<string>, headersFound: number): DartSnapshotLayout {
+  const names = [...symbols];
+  if (names.includes('_kDartSnapshotData')) return 'single';
+  if (names.some((n) => n.startsWith('_kDartVm') || n.startsWith('_kDartIsolate'))) return 'vm-and-isolate';
+  return headersFound === 1 ? 'single' : 'vm-and-isolate';
+}
 
 export interface DartSnapshotHeader {
   length: number;
@@ -23,7 +49,7 @@ export interface DartSnapshotHeader {
   features: string;
 }
 
-export function readDartSnapshotHeader(b: Uint8Array, at = 0): DartSnapshotHeader | undefined {
+export function readDartSnapshotHeader(b: Uint8Array, at = 0, layout: DartSnapshotLayout = 'vm-and-isolate'): DartSnapshotHeader | undefined {
   if (b.length < at + 53 || u32le(b, at) !== DART_SNAPSHOT_MAGIC) return undefined;
   const length = u64le(b, at + 4);
   const kind = u64le(b, at + 12);
@@ -32,15 +58,15 @@ export function readDartSnapshotHeader(b: Uint8Array, at = 0): DartSnapshotHeade
   let end = at + 52;
   while (end < b.length && end < at + 52 + 1024 && b[end] !== 0) end++;
   const features = Buffer.from(b.buffer, b.byteOffset + at + 52, end - (at + 52)).toString('latin1');
-  return { length, kind: KINDS[kind] ?? `kind ${kind}`, hash, features };
+  return { length, kind: KINDS[layout][kind] ?? `kind ${kind}`, hash, features };
 }
 
 /** Every snapshot header in a binary, found by its magic number. */
-export function findDartSnapshots(b: Uint8Array, max = 8): { offset: number; header: DartSnapshotHeader }[] {
+export function findDartSnapshots(b: Uint8Array, max = 8, layout: DartSnapshotLayout = 'vm-and-isolate'): { offset: number; header: DartSnapshotHeader }[] {
   const out: { offset: number; header: DartSnapshotHeader }[] = [];
   const magic = Uint8Array.of(0xf5, 0xf5, 0xdc, 0xdc);
   for (let i = indexOfBytes(b, magic); i >= 0 && out.length < max; i = indexOfBytes(b, magic, i + 1)) {
-    const header = readDartSnapshotHeader(b, i);
+    const header = readDartSnapshotHeader(b, i, layout);
     if (header) out.push({ offset: i, header });
   }
   return out;
