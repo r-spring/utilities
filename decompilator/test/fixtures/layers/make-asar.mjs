@@ -3,6 +3,7 @@
 //
 //   node make-asar.mjs <folder> <out.asar>
 /* global process, console */
+import { Buffer } from 'node:buffer';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
