@@ -110,3 +110,89 @@ jobs:
 
       - name: Cpp2IL and ILSpy on the games
         run: npx vitest run --config vitest.integration.config.mjs test/integration/unity.itest.ts
+
+  # A Flutter app, built here with a pinned Flutter SDK (release APK, arm64).
+  flutter-app:
+    name: flutter app (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Build the app
+        run: bash test/fixtures/mobile/flutter.sh build/apps
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flutter-app
+          path: build/apps
+          if-no-files-found: error
+
+  # A .NET for Android app, built here: its assemblies in a compressed assembly store.
+  dotnet-app:
+    name: dotnet android app (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build the app
+        run: bash test/fixtures/mobile/dotnet-android.sh build/apps
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dotnet-app
+          path: build/apps
+          if-no-files-found: error
+
+  apps:
+    name: apps (${{ matrix.os }})
+    needs: [flutter-app, dotnet-app]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      DECOMPILATOR_IT_APPS: ${{ github.workspace }}/build/apps
+      DECOMPILATOR_IT_TOOLCHAIN: ${{ github.workspace }}/build/toolchain
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: '*-app'
+          path: build/apps
+          merge-multiple: true
+
+      - name: Cache the downloaded tools
+        uses: actions/cache@v6
+        with:
+          path: build/toolchain
+          key: mobile-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/core/toolchain/manifest.ts') }}
+
+      - name: Decompile the apps
+        run: npx vitest run --config vitest.integration.config.mjs test/integration/apps.itest.ts
