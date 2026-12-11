@@ -10,12 +10,24 @@ A download that does not match its pin is deleted and never run.
 
 ## In-process libraries
 
-The packaged extension bundles no third-party library: ZIP, CRX, asar, tar, xz
-and Android binary XML are read by the extension's own code.
+The extension itself (`dist/extension.js`) bundles no third-party library: ZIP,
+CRX, asar, tar, xz and Android binary XML are read by the extension's own code.
+The MCP server (`dist/mcp.js`) bundles the MCP TypeScript SDK and the libraries
+it needs, listed below; CI (`.github/workflows/ai.yml`) lists what was bundled
+and fails on a licence outside MIT, ISC, BSD or Apache-2.0, or on a library
+missing from this table.
 
 | Library | License | Repo | Note |
 |---|---|---|---|
 | webcrack | MIT | https://github.com/j4k0xb/webcrack | optional dependency, used only when running from a source checkout; not in the packaged extension |
+| @modelcontextprotocol/sdk | MIT | https://github.com/modelcontextprotocol/typescript-sdk | the MCP server, in `dist/mcp.js` only |
+| zod | MIT | https://github.com/colinhacks/zod | MCP SDK dependency (message schemas), in `dist/mcp.js` only |
+| zod-to-json-schema | ISC | https://github.com/StefanTerdell/zod-to-json-schema | MCP SDK dependency, in `dist/mcp.js` only |
+| ajv | MIT | https://github.com/ajv-validator/ajv | MCP SDK dependency (JSON Schema checks), in `dist/mcp.js` only |
+| ajv-formats | MIT | https://github.com/ajv-validator/ajv-formats | ajv dependency, in `dist/mcp.js` only |
+| fast-deep-equal | MIT | https://github.com/epoberezkin/fast-deep-equal | ajv dependency, in `dist/mcp.js` only |
+| fast-uri | BSD-3-Clause | https://github.com/fastify/fast-uri | ajv dependency, in `dist/mcp.js` only |
+| json-schema-traverse | MIT | https://github.com/epoberezkin/json-schema-traverse | ajv dependency, in `dist/mcp.js` only |
 
 ## Tools downloaded on first use
 

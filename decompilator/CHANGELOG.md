@@ -34,6 +34,14 @@
   `lessmsi.path`, and `decompilator.deep.maxDepth`, `maxFiles`, `maxSizeMB`,
   `maxMinutes`, `maxMinutesPerFile`, `decompileNativeCode`.
 - The toolchain unpacks `.tar.xz` downloads with its own xz decoder.
+- **MCP server for AI agents.** `dist/mcp.js` in the extension folder gives
+  Claude Code, Codex or any MCP client seven tools: identify, decompile (nested
+  layers, or all of them with `deep`), list results, list a result's files, read
+  a file in pages, search (text or regex) and tool status. It reads only under
+  the `--allow` folders, never downloads or touches the network, shares the
+  extension's tools and saved results, caps every answer, and marks everything
+  taken from the analysed file as untrusted data. It bundles the MCP TypeScript
+  SDK (MIT) and its dependencies, in `dist/mcp.js` only.
 - **Ghidra downloads too.** When no Ghidra is installed, Decompilator offers the
   pinned Ghidra 12.2 release (about 570 MB) with the JDK it needs, and asks every
   time, naming the size, even with `autoDownload` on. A Ghidra you installed still
