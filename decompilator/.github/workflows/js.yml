@@ -1,0 +1,175 @@
+name: JavaScript
+
+# JavaScript decompilation on the output of real bundlers, with the worker taken from
+# the packaged .vsix: source maps, webpack / esbuild / Rollup / Metro, and code
+# obfuscated by javascript-obfuscator. The bundlers and the obfuscator are installed
+# here only (test/fixtures/js); none of them ships in the extension.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: js-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Package
+        run: npx vsce package --no-dependencies --out decompilator.vsix
+
+      - name: Report the size
+        run: |
+          {
+            echo "### Package size"
+            echo ""
+            echo "| File | Bytes |"
+            echo "|---|---:|"
+            echo "| decompilator.vsix | $(stat -c %s decompilator.vsix) |"
+            for f in dist/*; do echo "| $f | $(stat -c %s "$f") |"; done
+          } >> "$GITHUB_STEP_SUMMARY"
+          ls -l decompilator.vsix dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: js-vsix
+          path: decompilator.vsix
+          if-no-files-found: error
+
+  fixtures:
+    name: fixtures
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: test/fixtures/js/package-lock.json
+
+      # webpack, esbuild, Rollup and javascript-obfuscator, pinned in the lockfile.
+      - name: Install the bundlers
+        working-directory: test/fixtures/js
+        run: npm ci --ignore-scripts
+
+      - name: Build the fixtures
+        working-directory: test/fixtures/js
+        run: node build.mjs out
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: js-fixtures
+          path: test/fixtures/js/out
+          if-no-files-found: error
+
+  # The core with the worker from the .vsix, unpacked outside the repository so that
+  # nothing can be loaded from the repository's node_modules.
+  integration:
+    name: integration (${{ matrix.os }})
+    needs: [package, fixtures]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      DECOMPILATOR_IT_JS_FIXTURES: ${{ github.workspace }}/test/fixtures/js/out
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: js-vsix
+          path: .
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: js-fixtures
+          path: test/fixtures/js/out
+
+      - name: Unpack the .vsix outside the repository
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          unzip -q decompilator.vsix -d "$RUNNER_TEMP/vsix"
+          echo "DECOMPILATOR_IT_JS_EXTENSION=$RUNNER_TEMP/vsix/extension" >> "$GITHUB_ENV"
+
+      - name: Unpack the .vsix outside the repository
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Copy-Item decompilator.vsix "$env:RUNNER_TEMP\vsix.zip"
+          Expand-Archive -Path "$env:RUNNER_TEMP\vsix.zip" -DestinationPath "$env:RUNNER_TEMP\vsix"
+          "DECOMPILATOR_IT_JS_EXTENSION=$env:RUNNER_TEMP\vsix\extension" >> $env:GITHUB_ENV
+
+      - name: Install
+        run: npm ci
+
+      - name: JavaScript integration tests
+        run: npx vitest run --config vitest.integration.config.mjs test/integration/js.itest.ts
+
+  # The packaged extension in a real VS Code: the worker runs on VS Code's own runtime.
+  exthost:
+    name: extension host from the .vsix (ubuntu-latest)
+    needs: [package, fixtures]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DECOMPILATOR_IT_JS_FIXTURES: ${{ github.workspace }}/test/fixtures/js/out
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: js-vsix
+          path: .
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: js-fixtures
+          path: test/fixtures/js/out
+
+      - name: Unpack the .vsix outside the repository
+        run: |
+          unzip -q decompilator.vsix -d "$RUNNER_TEMP/vsix"
+          echo "DECOMPILATOR_IT_JS_EXTENSION=$RUNNER_TEMP/vsix/extension" >> "$GITHUB_ENV"
+
+      - name: Install
+        run: npm ci
+
+      - name: Build the test
+        run: node test/exthost/build-js.mjs
+
+      - name: Extension host test
+        run: xvfb-run -a npx vscode-test --config .vscode-test-js.mjs

@@ -1,5 +1,5 @@
 import type * as t from '@babel/types';
-import type { Plugin } from 'webcrack';
+import type { Plugin } from 'webcrack' with { 'resolution-mode': 'import' };
 
 /**
  * A webcrack plugin (stage `afterParse`) that turns `eval("<code>")` statements back

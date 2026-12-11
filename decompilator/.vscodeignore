@@ -15,6 +15,7 @@ esbuild.config.mjs
 vitest.config.mjs
 vitest.integration.config.mjs
 .vscode-test.mjs
+.vscode-test-js.mjs
 build/**
 out/**
 package-lock.json

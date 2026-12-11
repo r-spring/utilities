@@ -1,6 +1,8 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { webcrack, type WebcrackResult } from 'webcrack';
+// webcrack is an ES module and this file compiles as CommonJS: types through resolution-mode,
+// the code through import(), which esbuild bundles into the worker like any other import.
+import type { WebcrackResult } from 'webcrack' with { 'resolution-mode': 'import' };
 import { OutputTree } from '../core/archive/outputTree.js';
 import { formatBytes } from '../core/util/bytes.js';
 import { cleanSourcePaths } from '../core/js/sourceMap.js';
@@ -25,6 +27,9 @@ import { looksScopeHoisted, splitEsbuild } from './split/esbuild.js';
 export type ProgressFn = (percent: number, message: string) => void;
 
 const noProgress: ProgressFn = () => undefined;
+
+/** Identifiers in obfuscator.io's hexadecimal style; they carry no meaning, so renaming them loses nothing. */
+const OBFUSCATED_NAME = /^_0x[0-9a-f]{3,}$/i;
 
 function message(err: unknown): string {
   if (err instanceof RangeError && /call stack/i.test(err.message)) return 'the code is nested too deeply to analyse (call stack exceeded)';
@@ -111,6 +116,7 @@ export async function processJob(job: JsWorkerJob, onProgress: ProgressFn = noPr
     );
   }
 
+  const { webcrack } = await import('webcrack');
   const sandbox = createQuickJsSandbox(job.sandbox, sandboxStats);
   const run = (deobfuscate: boolean): Promise<WebcrackResult> =>
     webcrack(code, {
@@ -118,7 +124,8 @@ export async function processJob(job: JsWorkerJob, onProgress: ProgressFn = noPr
       unpack: true,
       deobfuscate,
       unminify: true,
-      mangle: false,
+      // Only names an obfuscator made up (_0x1a2b3c) are renamed, to short ones that say what they are.
+      mangle: (id) => OBFUSCATED_NAME.test(id),
       sandbox,
       plugins: { afterParse: [evalUnwrapPlugin(evalStats)] },
       onProgress: (p) => onProgress(Math.round(p * 0.7), deobfuscate ? 'deobfuscating' : 'unminifying'),
@@ -140,6 +147,7 @@ export async function processJob(job: JsWorkerJob, onProgress: ProgressFn = noPr
       return floor(`webcrack could not process the file (${message(second)}), so it was only formatted.`);
     }
   }
+  if (/\b_0x[0-9a-f]{3,}\b/i.test(code)) result.steps.push('Names like _0x1a2b were renamed to short descriptive ones (p1 for parameters, f1 for functions, v… for variables).');
   if (evalStats.unwrapped > 0) result.steps.push(`${evalStats.unwrapped} eval("…") string(s) were turned back into code (webpack's eval devtool).`);
   if (sandboxStats.failures > 0) result.warnings.push(`The obfuscator's string decoder failed ${sandboxStats.failures} time(s) in the sandbox; some strings may still be encoded.`);
 
@@ -148,13 +156,18 @@ export async function processJob(job: JsWorkerJob, onProgress: ProgressFn = noPr
   result.primary = 'deobfuscated.js';
 
   if (wc.bundle && wc.bundle.modules.size > 0) {
-    const modules = [...wc.bundle.modules.values()].map((m) => ({ id: String(m.id), name: m.path, code: m.code, entry: m.isEntry }));
+    // A development build's ids are the source paths ("./src/a.cjs"): better names than
+    // webcrack's ("./src/a.cjs.js", "./index.js" for the entry). Numeric ids keep webcrack's.
+    const modules = [...wc.bundle.modules.values()].map((m) => {
+      const id = String(m.id);
+      return { id, name: /[/\\]/.test(id) && /\.\w+$/.test(id) ? id : m.path, code: m.code, entry: m.isEntry };
+    });
     const w = await writeModules(job.outDir, modules);
     const label = wc.bundle.type === 'webpack' ? 'webpack' : 'Browserify';
     result.bundle = { type: wc.bundle.type, modules: w.count, named: w.named, entry: w.entry };
     result.steps.push(`Unpacked a ${label} bundle into ${w.count} module file(s) under modules/ (webcrack).`);
     if (wc.bundle.type === 'webpack' && !modules.some((m) => /[^\d./]/.test(m.id))) {
-      result.steps.push('The webpack build uses numeric module ids (a production build), so modules are named by id; index.js is the entry module.');
+      result.steps.push(`The webpack build uses numeric module ids (a production build), so modules are named by id${w.entry ? '; index.js is the entry module' : ''}.`);
     }
     if (w.skipped.length > 0) result.warnings.push(`Skipped ${w.skipped.length} module(s) with unusable names: ${w.skipped.slice(0, 5).join('; ')}`);
     if (w.entry) result.primary = w.entry;
