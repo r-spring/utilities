@@ -15,6 +15,12 @@ import { REPORT_SCHEME, ReportProvider } from './reports.js';
 import { ResultNode, ResultsTreeProvider, VIEW_ID } from './resultsView.js';
 import { createConfirm, createDownloadConfirm, forgetAllowedTools } from './confirm.js';
 import { clearTools, manageTools } from './tools.js';
+import { GhidraProjectStore } from '../core/native/ghidraProject.js';
+import { GhidraSessions } from '../core/native/ghidraSession.js';
+import { nativePendingResolver } from './nativeFiles.js';
+
+/** Closed when the window closes (deactivate waits for it). */
+let nativeSessionsToClose: GhidraSessions | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
   const logger = vscode.window.createOutputChannel('Decompilator', { log: true });
@@ -33,6 +39,16 @@ export function activate(context: vscode.ExtensionContext): void {
     confirmDownload: createDownloadConfirm(toolchainDir),
     logger,
   });
+  // Native programs: one Ghidra process per open program, analysed projects saved by SHA-256.
+  const ghidraProjects = new GhidraProjectStore(path.join(storage, 'ghidra-projects'), { logger });
+  const nativeSessions = new GhidraSessions({
+    toolbox,
+    resourcesDir: context.extensionPath,
+    store: ghidraProjects,
+    logger,
+    processTimeoutMs: () => readConfig().processTimeoutMs,
+  });
+  nativeSessionsToClose = nativeSessions;
   const env: HandlerEnvironment = {
     logger,
     toolbox,
@@ -40,12 +56,13 @@ export function activate(context: vscode.ExtensionContext): void {
     get processTimeoutMs() {
       return readConfig().processTimeoutMs;
     },
+    nativeSessions,
   };
   const registry = new HandlerRegistry();
   for (const h of createDefaultHandlers()) registry.register(h);
   const dispatcher = new Dispatcher({ registry, env, cache, confirmExternal: createConfirm(context), extensionVersion: version });
 
-  const fsProvider = new CacheFileSystemProvider(cache.root);
+  const fsProvider = new CacheFileSystemProvider(cache.root, nativePendingResolver(nativeSessions, cache, logger));
   const reports = new ReportProvider();
   const tree = new ResultsTreeProvider(cache);
   const view = vscode.window.createTreeView(VIEW_ID, { treeDataProvider: tree, showCollapseAll: true });
@@ -244,6 +261,9 @@ export function activate(context: vscode.ExtensionContext): void {
     );
     if (ok !== 'Delete') return;
     const freed = await cache.clear();
+    // The analysed Ghidra projects go too; their sessions close first.
+    await nativeSessions.closeAll();
+    await ghidraProjects.clear();
     fsProvider.notifyRemoved();
     tree.refresh();
     void vscode.window.showInformationMessage(`Decompilator: cleared ${formatBytes(freed)}.`);
@@ -338,6 +358,10 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push({ dispose: () => clearTimeout(startup) });
 }
 
-export function deactivate(): void {
-  // Everything is disposed through context.subscriptions.
+export function deactivate(): Promise<void> | undefined {
+  // Everything else is disposed through context.subscriptions. Ghidra sessions are
+  // asked to stop (they save renamed functions) and killed if they do not.
+  const sessions = nativeSessionsToClose;
+  nativeSessionsToClose = undefined;
+  return sessions?.dispose();
 }

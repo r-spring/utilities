@@ -205,6 +205,7 @@ export class Dispatcher {
           signal,
           progress,
           env,
+          fresh: opts.ignoreCache === true,
         });
       } catch (err) {
         if (err instanceof DownloadDeclinedError) declinedDownload = err.message;

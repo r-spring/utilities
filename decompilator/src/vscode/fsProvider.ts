@@ -15,6 +15,20 @@ export function outputUri(sha256: string, handlerId: string, rel = ''): vscode.U
 }
 
 /**
+ * Fills in a file that is produced when it is first opened (a native function
+ * decompiled on demand). Returns the new content, or undefined to serve the file as it is.
+ */
+export type PendingFileResolver = (file: {
+  sha256: string;
+  handlerId: string;
+  /** Path inside the output folder, "/" separated. */
+  rel: string;
+  /** The file on disk. */
+  path: string;
+  content: Uint8Array;
+}) => Promise<Uint8Array | undefined>;
+
+/**
  * Read-only view of the result cache. Files open in normal editors (with syntax
  * colouring by extension) and survive a window reload, because the data is on disk.
  */
@@ -22,7 +36,10 @@ export class CacheFileSystemProvider implements vscode.FileSystemProvider {
   private readonly emitter = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
   readonly onDidChangeFile = this.emitter.event;
 
-  constructor(private readonly cacheRoot: string) {}
+  constructor(
+    private readonly cacheRoot: string,
+    private readonly resolvePending?: PendingFileResolver | undefined,
+  ) {}
 
   /** Tell open editors that results under this URI (or everything) went away. */
   notifyRemoved(uri: vscode.Uri = vscode.Uri.from({ scheme: SCHEME, path: '/' })): void {
@@ -97,11 +114,20 @@ export class CacheFileSystemProvider implements vscode.FileSystemProvider {
 
   async readFile(uri: vscode.Uri): Promise<Uint8Array> {
     const p = await this.resolve(uri);
+    let content: Uint8Array;
     try {
-      return await fs.readFile(p);
+      content = await fs.readFile(p);
     } catch {
       throw vscode.FileSystemError.FileNotFound(uri);
     }
+    if (this.resolvePending) {
+      const [sha256, handlerId, ...rest] = uri.path.split('/').filter(Boolean);
+      if (sha256 && handlerId && rest.length > 0) {
+        const filled = await this.resolvePending({ sha256, handlerId, rel: rest.join('/'), path: p, content });
+        if (filled) return filled;
+      }
+    }
+    return content;
   }
 
   writeFile(uri: vscode.Uri): void {

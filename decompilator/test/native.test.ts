@@ -7,6 +7,8 @@ import { parsePe } from '../src/core/detect/pe.js';
 import { bufferSource } from '../src/core/detect/source.js';
 import { GhidraHandler, stagePdb } from '../src/core/handlers/ghidra.js';
 import { decompilerSources, ghidraOsDir, mapLimit, nativePaths, prepareGhidra } from '../src/core/native/ghidraNatives.js';
+import { GhidraProjectStore, type ProjectState } from '../src/core/native/ghidraProject.js';
+import { GhidraSessions, PENDING_RE } from '../src/core/native/ghidraSession.js';
 import { MARKER, ToolchainManager } from '../src/core/toolchain/manager.js';
 import { Toolbox, hasLargeDownload } from '../src/core/toolchain/toolbox.js';
 import { nullLogger } from '../src/core/types.js';
@@ -143,7 +145,7 @@ describe('Ghidra from the toolchain', () => {
     expect(toolbox.ghidraJavaMin(lookup)).toBe(25);
 
     const resources = path.join(root, 'ext');
-    await writeFile(resources, 'scripts/ghidra/DecompilatorExport.java', '// script');
+    for (const s of ['DecompilatorAnalysed.java', 'DecompilatorBridge.java']) await writeFile(resources, `scripts/ghidra/${s}`, '// script');
     const h = harness(root, [], { manager, settings: {}, resourcesDir: resources });
     const a = await new GhidraHandler().available(h.env);
     expect(a.available && a.downloads?.map((d) => d.id)).toEqual(['ghidra', 'temurin-jdk']);
@@ -251,5 +253,85 @@ describe('Ghidra native helpers', () => {
     expect(out).toEqual([50, 10, 30, 20, 40]);
     expect(peak).toBe(2);
     await expect(mapLimit([1, 2, 3], 2, (n) => (n === 2 ? Promise.reject(new Error('two')) : Promise.resolve(n)))).rejects.toThrow('two');
+  });
+});
+
+describe('Ghidra projects and sessions', () => {
+  const sha = (n: number): string => n.toString(16).padStart(64, '0');
+  const state = (n: number): ProjectState => ({
+    schema: 1,
+    sha256: sha(n),
+    project: 'p-0123456789abcdef',
+    programName: 'input.exe',
+    sourceName: `app${n}.exe`,
+    ghidraVersion: '12.2',
+    analysedAt: new Date().toISOString(),
+    analysisMs: 1,
+    analysisTimedOut: false,
+    functionCount: 3,
+    warnings: [],
+    notes: ['a note'],
+  });
+
+  it('keeps a complete analysis by SHA-256 and Ghidra version, and only inside the store', async () => {
+    const root = await tempDir();
+    const store = new GhidraProjectStore(path.join(root, 'projects'));
+    const s = state(1);
+    await store.save(s);
+    expect(await store.state(sha(1)), 'no project folder yet').toBeUndefined();
+    await writeFile(store.projectDir(s), 'decompilator.gpr', '');
+    expect(await store.state(sha(1))).toMatchObject({ sourceName: 'app1.exe', notes: ['a note'] });
+    expect(await store.state(sha(1), '12.2')).toBeDefined();
+    expect(await store.state(sha(1), '11.4'), 'made by another Ghidra').toBeUndefined();
+    expect(await store.state('../x')).toBeUndefined();
+    for (const bad of [{ project: '../../elsewhere' }, { programName: '../input.exe' }, { sha256: sha(2) }]) {
+      await fs.writeFile(path.join(store.programDir(sha(1)), 'state.json'), JSON.stringify({ ...s, ...bad }));
+      expect(await store.state(sha(1)), JSON.stringify(bad)).toBeUndefined();
+    }
+  });
+
+  it('removes the least recently used programs beyond its limit, never one in use', async () => {
+    const root = await tempDir();
+    const store = new GhidraProjectStore(path.join(root, 'projects'), { maxPrograms: 2 });
+    for (const n of [1, 2, 3]) {
+      const s = state(n);
+      await store.save(s);
+      await writeFile(store.projectDir(s), 'decompilator.gpr', '');
+      const t = new Date(Date.now() - (10 - n) * 60_000);
+      await fs.utimes(path.join(store.programDir(sha(n)), 'state.json'), t, t);
+    }
+    expect(await store.evict(new Set([sha(1)]))).toBe(0);
+    expect(await store.evict()).toBe(1);
+    expect(await store.state(sha(1))).toBeUndefined();
+    expect(await store.state(sha(3))).toBeDefined();
+    await store.clear(new Set([sha(3)]));
+    expect(await store.state(sha(2))).toBeUndefined();
+    expect(await store.state(sha(3))).toBeDefined();
+  });
+
+  it('opens only native programs, and a saved analysis only when there is one', async () => {
+    const root = await tempDir();
+    const sessions = new GhidraSessions({
+      toolbox: new Toolbox({ settings: () => ({}), env: {} }),
+      resourcesDir: root,
+      store: new GhidraProjectStore(path.join(root, 'projects')),
+      processTimeoutMs: () => 60_000,
+      idleMs: 0,
+    });
+    try {
+      expect(await sessions.openSaved(sha(9))).toBeUndefined();
+      await expect(sessions.open(path.join(root, 'missing.exe'))).rejects.toThrow(/is not a file/);
+      const text = await writeFile(root, 'notes.txt', 'just text');
+      await expect(sessions.open(text)).rejects.toThrow(/not a program Ghidra opens/);
+      expect(sessions.list()).toEqual([]);
+    } finally {
+      await sessions.dispose();
+    }
+  });
+
+  it('recognises the marker of a function decompiled when opened', () => {
+    expect(PENDING_RE.exec('/* f @ 00101139 */\n/* decompilator:pending 00101139 */')?.[1]).toBe('00101139');
+    expect(PENDING_RE.exec('/* decompilator:pending ram:00101139 */')?.[1]).toBe('ram:00101139');
+    expect(PENDING_RE.exec('/* decompilator:pending ../../x */')).toBeNull();
   });
 });

@@ -141,7 +141,7 @@ describe('Ghidra handler', () => {
     const root = await tempDir();
     const ghidra = new GhidraHandler();
     const resources = path.join(root, 'ext');
-    await writeFile(resources, 'scripts/ghidra/DecompilatorExport.java', '// script');
+    for (const s of ['DecompilatorAnalysed.java', 'DecompilatorBridge.java']) await writeFile(resources, `scripts/ghidra/${s}`, '// script');
 
     const missing = await ghidra.available(harness(root, [], { settings: { ghidraPath: path.join(root, 'no-ghidra') }, resourcesDir: resources }).env);
     expect(!missing.available && missing.reason).toMatch(/decompilator\.ghidra\.path/);

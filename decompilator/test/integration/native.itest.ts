@@ -5,7 +5,11 @@ import * as path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { CacheEntry } from '../../src/core/cache.js';
 import type { Dispatcher } from '../../src/core/dispatcher.js';
-import { FIXTURES, ok, pipeline } from './setup.js';
+import { GhidraProjectStore } from '../../src/core/native/ghidraProject.js';
+import { GhidraSessions, PENDING_RE } from '../../src/core/native/ghidraSession.js';
+import { ToolchainManager } from '../../src/core/toolchain/manager.js';
+import { Toolbox } from '../../src/core/toolchain/toolbox.js';
+import { FIXTURES, REPO, TOOLCHAIN, logger, ok, pipeline } from './setup.js';
 
 /**
  * Ghidra on native programs compiled in CI (.github/workflows/native.yml) by
@@ -85,13 +89,17 @@ describe('Ghidra on native programs', () => {
     const checksum = await functionFile(entry, 'compute_checksum');
     expect(checksum, 'compute_checksum.c').toBeDefined();
     expect(checksum).toMatch(/compute_checksum\s*\(/);
-    expect(checksum).toMatch(/strlen/);
+    expect(checksum).toMatch(/strlen\s*\(/);
     expect(checksum).not.toMatch(/Decompiling failed/);
 
     const index = await read(entry, 'index.md');
     expect(index).toMatch(/\| _?main \| [0-9a-f]+ \| \d+ \| ok \|/);
     expect(index).toMatch(/\| _?compute_checksum \| [0-9a-f]+ \| \d+ \| ok \|/);
-    expect((await read(entry, 'functions.tsv')).split('\n')[0]).toBe('name\taddress\tsize\tstatus\tfile\treason');
+    expect((await read(entry, 'functions.tsv')).split('\n')[0]).toBe('name\taddress\tsize\tstatus\tfile\treason\tnamespace');
+    expect(main).toMatch(/\/\* Calls: .*compute_checksum/);
+    expect(checksum).toMatch(/\/\* Called by: .*main/);
+    expect(await read(entry, 'sections.txt')).toMatch(/(^|\n)_*\.?text\t/);
+    expect(await read(entry, 'callgraph.txt')).toMatch(/  -> _?compute_checksum @ /);
     expect(await read(entry, 'strings.txt')).toContain('checksum(%s) = %d');
     expect(await read(entry, 'imports.txt')).toMatch(/printf/);
   });
@@ -112,5 +120,94 @@ describe('Ghidra on native programs', () => {
     const index = await read(entry, 'index.md');
     for (const name of ['Circle::area', 'Square::area', 'Circle::kind']) expect(index, name).toContain(name);
     expect(await functionFile(entry, 'make_shape'), 'make_shape').toBeDefined();
+  });
+});
+
+/** A toolbox like the pipeline's: pinned downloads, nothing from the runner's environment. */
+function toolbox(): Toolbox {
+  return new Toolbox({
+    manager: new ToolchainManager(TOOLCHAIN, { logger }),
+    settings: () => (GHIDRA ? { ghidraPath: GHIDRA } : {}),
+    env: {},
+    confirmDownload: () => Promise.resolve(true),
+    logger,
+  });
+}
+
+describe('Ghidra sessions', () => {
+  it.runIf(has('c') || has('msvc-pdb'))('analyses once, then decompiles functions on demand in the same process', async () => {
+    const binary = has('c') ? fixture('c', 'hello') : fixture('msvc-pdb', 'hello');
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'decompilator-sessions-'));
+    const sessions = new GhidraSessions({
+      toolbox: toolbox(),
+      resourcesDir: REPO,
+      store: new GhidraProjectStore(path.join(root, 'projects'), { logger }),
+      logger,
+      processTimeoutMs: () => 20 * 60_000,
+      idleMs: 0,
+    });
+    try {
+      const s = await sessions.open(binary);
+      expect(s.info.analysedNow).toBe(true);
+      expect(s.info.functionCount).toBeGreaterThan(1);
+      expect(sessions.stats).toEqual({ analyses: 1, launches: 1 });
+      const pid = s.pid;
+
+      const functions = await s.listFunctions();
+      const main = functions.find((f) => /^_?main$/.test(f.name));
+      const checksum = functions.find((f) => /^_?compute_checksum$/.test(f.name));
+      expect(main, 'main').toBeDefined();
+      expect(checksum, 'compute_checksum').toBeDefined();
+      if (!main || !checksum) return;
+      expect(checksum.file).toMatch(/^functions\/.*_compute_checksum\.c$/);
+      expect(checksum.nameSource).toBe('imported');
+
+      // Two functions from one analysis: the second costs no new process and no analysis.
+      const first = await s.decompileFunction(checksum.name);
+      expect(first.status).toBe('ok');
+      expect(first.code).toMatch(/strlen\s*\(/);
+      const second = await s.decompileFunction(main.address);
+      expect(second.status).toBe('ok');
+      expect(second.function.name).toBe(main.name);
+      expect(second.code).toContain(checksum.name);
+      expect(sessions.stats).toEqual({ analyses: 1, launches: 1 });
+      expect(s.pid).toBe(pid);
+
+      const refs = await s.xrefs(checksum.name);
+      expect(refs.callers.map((c) => c.fullName)).toContain(main.fullName);
+      expect(refs.references.some((r) => r.kind === 'call' && r.fromFunction?.fullName === main.fullName)).toBe(true);
+      const strings = await s.strings({ contains: 'CHECKSUM(' });
+      expect(strings.total).toBeGreaterThan(0);
+      expect(strings.items.some((i) => i.value.startsWith('checksum(%s) = %d'))).toBe(true);
+
+      // Export with nothing decompiled ahead but main: the others wait for their file to be opened.
+      const out = path.join(root, 'out');
+      const summary = await s.export(out, { aheadSeconds: 0, timeoutSeconds: 60, title: 'hello', notes: ['a note'], timeoutMs: 10 * 60_000 });
+      expect(summary.primary).toBe(main.file);
+      expect(summary.decompiled + summary.failed).toBe(1);
+      expect(summary.pending).toBe(summary.total - 1);
+      const pendingText = await fsp.readFile(path.join(out, ...checksum.file.split('/')), 'utf8');
+      const marker = PENDING_RE.exec(pendingText);
+      expect(marker?.[1]).toBe(checksum.address);
+      const filled = await s.decompileFile(marker?.[1] ?? '');
+      expect(filled.status).toBe('ok');
+      expect(filled.text).not.toMatch(PENDING_RE);
+      expect(filled.text).toMatch(/strlen\s*\(/);
+      expect(await fsp.readFile(path.join(out, 'index.md'), 'utf8')).toMatch(/decompiled when opened: [1-9]/);
+
+      // A renamed function keeps its name in the saved project.
+      const renamed = await s.rename(checksum.address, 'sum_of_bytes');
+      expect(renamed).toMatchObject({ name: 'sum_of_bytes', nameSource: 'user', address: checksum.address });
+      await sessions.closeAll();
+      expect(s.open).toBe(false);
+
+      // Opening again reuses the saved analysis.
+      const again = await sessions.open(binary);
+      expect(again.info.analysedNow).toBe(false);
+      expect(sessions.stats).toEqual({ analyses: 1, launches: 2 });
+      expect((await again.listFunctions()).find((f) => f.address === checksum.address)?.name).toBe('sum_of_bytes');
+    } finally {
+      await sessions.dispose();
+    }
   });
 });

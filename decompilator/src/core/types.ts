@@ -109,6 +109,12 @@ export interface HandlerEnvironment {
   readonly resourcesDir: string;
   /** Hard limit for one external process. */
   readonly processTimeoutMs: number;
+  /**
+   * The window's native-code sessions (Ghidra kept running per program, analysed
+   * projects saved by SHA-256). Without it, Ghidra runs once per decompile and keeps
+   * nothing. Implements `NativeSessions` from `src/core/native/session.ts`.
+   */
+  readonly nativeSessions?: import('./native/ghidraSession.js').GhidraSessions | undefined;
 }
 
 export interface HandlerContext {
@@ -123,6 +129,8 @@ export interface HandlerContext {
   signal: AbortSignal;
   progress: ProgressReporter;
   env: HandlerEnvironment;
+  /** The user asked to redo the work ("Decompile Again"): do not reuse saved analysis. */
+  fresh?: boolean | undefined;
 }
 
 export type HandlerOutcome =
