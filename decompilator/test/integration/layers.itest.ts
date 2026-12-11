@@ -24,7 +24,11 @@ let dispatcher: Dispatcher;
 
 beforeAll(async () => {
   root = await tempDir('decompilator-layers-it-');
-  dispatcher = await pipeline(root);
+  // No Ghidra in these tests (a setting that points nowhere is never replaced by a
+  // download): native programs found in the layers stop at "not set up", and an
+  // installer innoextract cannot read is not decompiled as native code instead.
+  // Ghidra itself is tested in native.itest.ts.
+  dispatcher = await pipeline(root, { ghidraPath: path.join(root, 'no-ghidra') });
   for (const f of ['fixture.jar', 'layers/setup-nsis.exe', 'layers/setup-electron.exe', 'layers/nested.tar.gz', 'layers/hello-upx']) {
     if (!(await exists(path.join(FIXTURES, ...f.split('/'))))) throw new Error(`Fixture ${f} is missing from ${FIXTURES}; run test/fixtures/layers/build.sh first.`);
   }
@@ -201,7 +205,7 @@ describe('packers', () => {
     const program = nodeBy(ok, (n) => n.depth === 1, 'the unpacked program');
     expect(program.main).toBe(true);
     expect(program.format?.id).toBe('elf');
-    // No Ghidra in this test: the unpacked program is offered to it and the user is told.
+    // Ghidra is switched off in this file: the unpacked program is offered to it and the user is told.
     expect(program.status).toBe('unavailable');
     const unpacked = path.join(outputOf(ok, ok.layers.nodes[0] as LayerNode), ...program.path.split('/'));
     const report = await detectFile(unpacked);
