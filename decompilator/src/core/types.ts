@@ -1,0 +1,172 @@
+/**
+ * Core types. Nothing under `src/core` may import `vscode`: core runs under plain
+ * Node in tests and CI, and will be reused by a CLI and an MCP server.
+ */
+
+export interface Logger {
+  trace(message: string): void;
+  debug(message: string): void;
+  info(message: string): void;
+  warn(message: string): void;
+  error(message: string): void;
+}
+
+export const nullLogger: Logger = {
+  trace() {},
+  debug() {},
+  info() {},
+  warn() {},
+  error() {},
+};
+
+export interface ProgressUpdate {
+  message?: string | undefined;
+  /** Percentage points to add to the progress bar (0..100 in total). */
+  increment?: number | undefined;
+}
+
+export interface ProgressReporter {
+  report(update: ProgressUpdate): void;
+}
+
+export const nullProgress: ProgressReporter = { report() {} };
+
+// ---------------------------------------------------------------------------
+// Detection
+// ---------------------------------------------------------------------------
+
+/** A stable id for a detected format, e.g. `pe`, `dotnet-assembly`, `android-apk`. */
+export type FormatId = string;
+
+export type DetailValue = string | number | boolean | readonly string[];
+
+export interface FormatMatch {
+  id: FormatId;
+  /** Human-readable name, e.g. "Windows executable (x64, console)". */
+  label: string;
+  /** 0..1. Parsed headers score 0.9 and above; a file extension alone scores 0.3. */
+  confidence: number;
+  /** Structured facts: architecture, version, packer, offsets... */
+  details: Record<string, DetailValue>;
+  /** Why it matched, in plain words. */
+  evidence: string;
+}
+
+export interface DetectionReport {
+  /** Absolute path of the file that was inspected (or a display name in tests). */
+  path: string;
+  name: string;
+  /** Lower-case extension including the dot, or "". */
+  extension: string;
+  size: number;
+  /** Most likely first. Never contains the same id twice. */
+  matches: FormatMatch[];
+  /** Facts that change what decompiling can achieve: packers, protectors, encryption. */
+  warnings: string[];
+  /** Other useful facts, such as data appended after a program. */
+  notes: string[];
+}
+
+// ---------------------------------------------------------------------------
+// Handlers
+// ---------------------------------------------------------------------------
+
+export interface ToolInfo {
+  name: string;
+  version?: string | undefined;
+  path?: string | undefined;
+}
+
+export type Availability =
+  | { available: true; tool?: ToolInfo | undefined }
+  | { available: false; reason: string };
+
+/** An external program a handler starts. Used for the "confirm before running" prompt. */
+export interface ExternalTool {
+  /** Stable id, stored when the user picks "Always allow". */
+  id: string;
+  name: string;
+}
+
+export interface InputFile {
+  /** Absolute path on disk. */
+  path: string;
+  name: string;
+  size: number;
+  sha256: string;
+}
+
+/** What a handler needs from its host, apart from the file itself. */
+export interface HandlerEnvironment {
+  readonly logger: Logger;
+  readonly toolbox: import('./toolchain/toolbox.js').Toolbox;
+  /** Folder that holds `scripts/` (the extension root). */
+  readonly resourcesDir: string;
+  /** Hard limit for one external process. */
+  readonly processTimeoutMs: number;
+}
+
+export interface HandlerContext {
+  input: InputFile;
+  /** The format this handler was chosen for. */
+  format: FormatMatch;
+  report: DetectionReport;
+  /** An empty directory. Everything the user should see goes here. */
+  outDir: string;
+  /** Scratch space, deleted after the run. */
+  tempDir: string;
+  signal: AbortSignal;
+  progress: ProgressReporter;
+  env: HandlerEnvironment;
+}
+
+export type HandlerOutcome =
+  | {
+      ok: true;
+      /** Path of the file to open first, relative to `outDir`, with `/` separators. */
+      primary?: string | undefined;
+      /** VS Code language id hint for the primary file. */
+      language?: string | undefined;
+      warnings?: string[] | undefined;
+      tool?: ToolInfo | undefined;
+    }
+  | { ok: false; message: string; tool?: ToolInfo | undefined };
+
+export interface Handler {
+  /** Stable id; also the cache folder name. Lower-case letters, digits and dashes. */
+  readonly id: string;
+  readonly displayName: string;
+  readonly formats: readonly FormatId[];
+  /** Higher wins when several handlers take a format. */
+  readonly priority: number;
+  /** Per-format override of `priority`. */
+  readonly formatPriority?: Readonly<Record<FormatId, number>> | undefined;
+  /** Set when the handler starts an external program. */
+  readonly externalTool?: ExternalTool | undefined;
+  /** Must be honest: only `available: true` when `run` has what it needs. */
+  available(env: HandlerEnvironment): Promise<Availability>;
+  run(ctx: HandlerContext): Promise<HandlerOutcome>;
+}
+
+/** One handler the dispatcher considered, and what happened. */
+export interface Attempt {
+  handlerId: string;
+  handlerName: string;
+  formatId: FormatId;
+  outcome: 'ok' | 'cached' | 'unavailable' | 'declined' | 'skipped' | 'failed';
+  reason?: string | undefined;
+  durationMs?: number | undefined;
+}
+
+/** An error whose message is written for the user and can be shown as is. */
+export class UserError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UserError';
+  }
+}
+
+export function errorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  return String(err);
+}
