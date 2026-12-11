@@ -478,10 +478,15 @@ export function analyzeEvm(input: EvmInput): EvmAnalysis {
 /** Does this look like EVM code at all? Used by detection for files without a telling start. */
 export function plausibleEvm(a: EvmAnalysis): boolean {
   const ins = disassemble(a.runtimeBody);
-  if (ins.length < 4) return false;
-  const jumpdests = ins.filter((i) => i.op === 0x5b).length;
-  const ends = ins.filter((i) => TERMINATORS.has(i.op)).length;
-  return a.invalidOpcodes / ins.length < 0.02 && (jumpdests > 0 || ends > 0);
+  if (ins.length < 8) return false;
+  const count = (test: (op: number) => boolean): number => ins.filter((i) => test(i.op)).length;
+  const invalid = ins.filter((i) => i.name === undefined).length;
+  // Zero-filled or sparse data disassembles as STOP after STOP; real code is mostly
+  // pushes, with jumps between JUMPDESTs.
+  const stops = count((op) => op === 0x00);
+  const pushes = count((op) => op >= 0x5f && op <= 0x7f);
+  const jumps = count((op) => op === 0x56 || op === 0x57 || op === 0x5b);
+  return invalid / ins.length < 0.02 && stops / ins.length < 0.1 && pushes / ins.length >= 0.15 && jumps > 0;
 }
 
 // ---------------------------------------------------------------------------

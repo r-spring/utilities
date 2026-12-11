@@ -144,6 +144,25 @@ describe('EVM detection', () => {
     expect((await detectBytes(Buffer.from('a1b2c3d4e5f60718293a4b5c6d7e8f90'), 'key.hex')).matches).toEqual([]);
     expect((await detectBytes(Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]), 'x.bin')).matches).toEqual([]);
   });
+
+  it('does not take zero-filled or sparse data with an EVM extension for code', async () => {
+    expect((await detectBytes(new Uint8Array(4096), 'blank.bin')).matches).toEqual([]);
+    const sparse = new Uint8Array(4096);
+    for (let i = 0; i < sparse.length; i += 64) sparse[i] = 0x5b;
+    expect((await detectBytes(sparse, 'sparse.evm')).matches).toEqual([]);
+  });
+
+  it('accepts raw code without a prologue when the extension says EVM', async () => {
+    // PUSH1 0 CALLDATALOAD PUSH1 0xe0 SHR DUP1 PUSH4 sel EQ PUSH1 0x14 JUMPI PUSH1 0 DUP1 REVERT
+    // JUMPDEST PUSH1 1 PUSH1 0 SSTORE STOP
+    const code = Uint8Array.from([
+      0x60, 0x00, 0x35, 0x60, 0xe0, 0x1c, 0x80, 0x63, 0xa9, 0x05, 0x9c, 0xbb, 0x14, 0x60, 0x14, 0x57,
+      0x60, 0x00, 0x80, 0xfd, 0x5b, 0x60, 0x01, 0x60, 0x00, 0x55, 0x00,
+    ]);
+    const r = await detectBytes(code, 'token.evm');
+    expect(r.matches[0]?.id).toBe('evm-bytecode');
+    expect(r.matches[0]?.confidence).toBe(0.6);
+  });
 });
 
 describe('EVM handlers', () => {

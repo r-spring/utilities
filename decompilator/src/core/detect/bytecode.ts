@@ -143,6 +143,9 @@ const EVM_PROLOGUES = [
 ];
 
 async function probeEvm({ src, head, ext, out }: BytecodeProbeContext): Promise<void> {
+  // EVM code has no magic number; a file another probe has recognised by its structure
+  // (OLE, PE, an archive) is never also EVM, whatever its extension.
+  if (out.matches.length > 0) return;
   if (src.size < 4 || src.size > EVM_LIMIT) return;
   const hexStart = /^\s*(0x)?[0-9a-fA-F]{8}/.test(Buffer.from(head.subarray(0, 64)).toString('latin1'));
   const binStart = EVM_PROLOGUES.some((p) => matchAt(head, 0, p));
