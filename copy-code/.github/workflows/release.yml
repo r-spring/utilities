@@ -1,0 +1,80 @@
+# Releases Copy Code whenever main gets a new version in package.json: builds the VSIX, writes
+# SHA256SUMS and creates the GitHub release v<version>. A release that already exists is left as it is.
+# Run it by hand (Actions > Release > Run workflow) with the tag of the version on main to build it
+# when its release was never made.
+#
+# The mod needs no build: Claude Code installs it from this repository as it stands on main.
+#
+# The stores are published from r-spring/extension-publisher, which holds the only store credentials:
+#   gh workflow run publish.yml -R r-spring/extension-publisher -f repo=copy-code -f tag=v<version>
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag of the version on main, for example v1.0.0
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  test:
+    # The tests run first: a commit whose tests fail is not released.
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yml
+
+  release:
+    needs: test
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install the locked packaging CLI
+        working-directory: .github/publish
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build and create the release if it is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANTED: ${{ inputs.tag }}
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
+          if [[ -n "$WANTED" && "$WANTED" != "$tag" ]]; then
+            echo "::error::$WANTED is not the version on main ($tag)."
+            exit 1
+          fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists; leaving it as it is."
+            exit 0
+          fi
+          asset="copy-code-$version.vsix"
+          mkdir dist
+          .github/publish/node_modules/.bin/vsce package --no-dependencies --out "dist/$asset"
+          (cd dist && sha256sum "$asset" > SHA256SUMS)
+          {
+            awk -v head="## $version" '$0 == head {on = 1; next} on && /^## / {exit} on' CHANGELOG.md
+            printf '\n### Install or update\n\n'
+            printf 'Search for **Copy Code for Claude Code** in the Extensions view, or download `%s` below and run **Extensions: Install from VSIX...** in your editor.\n\n' "$asset"
+            printf 'The mod: `claude plugin install copy-code --marketplace r-spring/copy-code`\n'
+          } > notes.md
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Copy Code $version" --notes-file notes.md \
+            "dist/$asset" dist/SHA256SUMS

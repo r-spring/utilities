@@ -1,0 +1,39 @@
+# Checks the extension's JavaScript parses and runs the tests of its link handling (they need no editor).
+# The Release workflow calls this one first, so no release is built from a commit that fails here.
+# The mod's own tests (hooks/register.test.ts) need Claude Code and are run on a developer's computer:
+#   claude plugin test .
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Check the extension parses
+        run: node --check extension.js
+      - name: Run the link handling tests
+        run: node test.js
+      - name: Check the two manifests name the same version
+        run: |
+          extension="$(node -p 'require("./package.json").version')"
+          mod="$(node -p 'require("./.claude-plugin/plugin.json").version')"
+          if [[ "$extension" != "$mod" ]]; then
+            echo "::error::package.json says $extension and .claude-plugin/plugin.json says $mod."
+            exit 1
+          fi

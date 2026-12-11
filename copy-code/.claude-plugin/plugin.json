@@ -1,0 +1,23 @@
+{
+  "name": "copy-code",
+  "version": "1.0.0",
+  "description": "Copy and run buttons for the inline code in Claude's replies",
+  "author": { "name": "Robert Spring" },
+  "homepage": "https://github.com/r-spring/copy-code",
+  "repository": "https://github.com/r-spring/copy-code",
+  "license": "MIT",
+  "userConfig": {
+    "extraPrograms": {
+      "type": "string",
+      "title": "More programs that get a run button",
+      "description": "Names of your own command-line programs, separated by spaces, for example: terraform mytool",
+      "default": ""
+    },
+    "bashPrograms": {
+      "type": "string",
+      "title": "Programs that run in Git Bash (Windows)",
+      "description": "Names of programs that need Git Bash instead of PowerShell, separated by spaces. Each also gets a run button.",
+      "default": ""
+    }
+  }
+}

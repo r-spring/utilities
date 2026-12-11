@@ -1,0 +1,76 @@
+{
+  "name": "copy-code",
+  "displayName": "Copy Code for Claude Code",
+  "description": "Copy and run buttons under Claude Code's replies: one click copies a piece of inline code, one click runs a command in this window's terminal.",
+  "version": "1.0.0",
+  "publisher": "r-spring",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#1c1a17",
+    "theme": "dark"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/r-spring/copy-code"
+  },
+  "bugs": {
+    "url": "https://github.com/r-spring/copy-code/issues"
+  },
+  "homepage": "https://github.com/r-spring/copy-code#readme",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "claude code",
+    "copy",
+    "clipboard",
+    "terminal",
+    "run command"
+  ],
+  "extensionKind": [
+    "ui"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "onUri"
+  ],
+  "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": true
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "copyCode.installMod",
+        "title": "Copy Code: Install the Claude Code Mod"
+      }
+    ],
+    "configuration": {
+      "title": "Copy Code",
+      "properties": {
+        "copyCode.powershellPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "PowerShell to run commands in. Empty means `pwsh` (PowerShell 7) when it is installed, otherwise Windows PowerShell."
+        },
+        "copyCode.bashPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Bash to run commands in. Empty means Git Bash on Windows when it is installed, otherwise `bash` on your PATH."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node test.js"
+  }
+}
