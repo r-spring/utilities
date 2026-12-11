@@ -7,6 +7,7 @@ import { CfrHandler, JadxHandler, VineflowerHandler } from './java.js';
 import { GhidraHandler } from './ghidra.js';
 import { DotnetIlspyHandler } from './dotnet.js';
 import { WasmWabtHandler } from './wasm.js';
+import { LuaListingHandler, LuaUnluacHandler, LuajitDecompilerHandler } from './lua.js';
 
 export interface DefaultHandlerOptions {
   /** How webcrack is loaded; tests pass a stub. */
@@ -27,6 +28,9 @@ export function createDefaultHandlers(opts: DefaultHandlerOptions = {}): Handler
     new CfrHandler(),
     new DotnetIlspyHandler(),
     new WasmWabtHandler(),
+    new LuaUnluacHandler(),
+    new LuajitDecompilerHandler(),
+    new LuaListingHandler(),
     // Ghidra: the user installs it; Java for it can be downloaded.
     new GhidraHandler(),
   ];

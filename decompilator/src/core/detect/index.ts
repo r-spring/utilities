@@ -24,6 +24,7 @@ import { classifyZip } from './zipFamily.js';
 import { pythonVersionFromMagic } from './pyc.js';
 import { JS_EXTENSIONS, classifyJavaScript } from './javascript.js';
 import { readDotnetHost } from './dotnetBundle.js';
+import { probeBytecode } from './bytecode.js';
 
 export { ZIP_FAMILY } from './zipFamily.js';
 export { JS_FORMATS } from './javascript.js';
@@ -97,6 +98,7 @@ export async function detectSource(src: ByteSource, name: string, displayPath: s
     await probeMachO(ctx);
     await probeOle(ctx);
     probeMagic(ctx);
+    await probeBytecode(ctx);
     await probeZip(ctx);
     probeJavaScript(ctx);
     probePyInstallerTail(ctx);
@@ -527,15 +529,7 @@ function probeMagic(ctx: Ctx): void {
       component,
     });
   }
-  if (matchAt(head, 0, '\u001bLua')) {
-    const v = head[4] ?? 0;
-    const version = `${v >> 4}.${v & 0xf}`;
-    out.add('lua-bytecode', `Lua ${version} bytecode`, 1, '"\\x1bLua" magic', { version });
-  }
-  if (matchAt(head, 0, '\u001bLJ')) {
-    const v = head[3] ?? 0;
-    out.add('luajit-bytecode', `LuaJIT bytecode (format ${v})`, 1, '"\\x1bLJ" magic', { version: v, luajit: v === 1 ? '2.0' : '2.1' });
-  }
+  // Lua and LuaJIT: see probeBytecode (detect/bytecode.ts).
   if (matchAt(head, 0, [0xc6, 0x1f, 0xbc, 0x03, 0xc1, 0x03, 0x19, 0x1f])) {
     const v = u32le(head, 8);
     out.add('hermes-bytecode', `Hermes bytecode (React Native, version ${v})`, 1, 'Hermes magic', { version: v });

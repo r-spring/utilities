@@ -310,6 +310,27 @@ export const MANIFEST: ToolManifest = {
       },
     },
   },
+
+  // ───────────────────────────── Bytecode: Lua, LuaJIT, Flash, EVM, .NET deobfuscation ─────────────────────────────
+
+  // unluac is published only on SourceForge, as dated JARs (no GitHub releases).
+  // Hash: self-hashed; the file's MD5 d899ca3cd4cdf32005dfd638d7d447d3 equals the MD5 in
+  // SourceForge's own file feed (https://sourceforge.net/projects/unluac/rss?path=/Unstable).
+  unluac: {
+    id: 'unluac',
+    name: 'unluac',
+    version: '2025.12.23',
+    purpose: 'Decompiles Lua 5.0 to 5.4 bytecode',
+    homepage: 'https://sourceforge.net/projects/unluac/',
+    license: 'MIT',
+    downloads: everywhere({
+      url: 'https://downloads.sourceforge.net/project/unluac/Unstable/unluac_2025_12_23.jar',
+      sha256: '98be0fa84ac73ca66dce2842a2e4512226f4c611b6500dc96415571fc5538fcc',
+      size: 796_256,
+      archive: 'none',
+      entry: 'unluac_2025_12_23.jar',
+    }),
+  },
 };
 
 /** The framework-dependent ilspycmd (one package for every platform it is used on). */
