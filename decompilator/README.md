@@ -19,6 +19,11 @@ Palette and pick a file):
 - **Decompile** runs the best handler for the detected format. If that handler
   is not set up or fails, the next one is tried, and you are told why each one
   was skipped.
+  When the result holds one obvious next file (the program inside a UPX
+  packer, the app inside an Electron installer), that file is decompiled too.
+- **Decompile Deeply (Look Inside Everything)** keeps going: every archive,
+  installer and program found inside is unpacked or decompiled in turn, layer
+  by layer (see "Files inside files" below).
 - **Decompile With…** lets you choose the handler, including ones that do not
   match the detected format.
 - **Decompile Again (Ignore Saved Result)** runs again instead of opening the
@@ -108,16 +113,58 @@ Only when running from a source checkout: **JavaScript deobfuscation and
 unbundling** with webcrack (an optional dependency with a native module, not
 included in a packaged extension).
 
-Detected, but no handler yet: NSIS / Inno Setup / WiX installers, MSI,
-PyInstaller bundles, Python and Lua bytecode, compressed files and other
-archives (gzip, xz, 7z, RAR, CAB, tar, deb, rpm…), disc and filesystem images,
-SQLite and more. **Identify File Format** shows them with their details;
-**Decompile** says no handler takes them yet.
+Installers, packers and archives, with tools downloaded on first use (each runs
+as its own process):
+
+| Format | Tool | What you get |
+|---|---|---|
+| NSIS installers, 7z, RAR, CAB, gzip, bzip2, xz, zstd, tar, ISO, deb, rpm, cpio, ar, SquashFS | 7-Zip 26.06 | The files inside; for an NSIS installer, the files it installs and its plug-ins (`$PLUGINSDIR/…`), not its script. A single compressed file keeps its own name. |
+| Inno Setup installers (made with Inno Setup up to 6.1) | innoextract 1.9 | The files it installs (`app/…`). Windows and Linux x64; on macOS run `brew install innoextract`. For newer installers, point `decompilator.innoextract.path` at a newer innoextract. |
+| MSI packages | lessmsi 2.12.10 on Windows; 7-Zip elsewhere | On Windows, the files with their real names and folders. Elsewhere, 7-Zip gives the files with the MSI's internal names (`fil…`, no folders); **Decompile Deeply** still finds the programs among them by their headers. |
+| Programs packed with UPX (Windows, Linux, macOS) | UPX 5.3.1 | The program unpacked (`upx -d`), detected again and decompiled as what it really is. UPX publishes no macOS build: there run `brew install upx`. |
+| Electron apps: the program next to `resources/app.asar`, or an electron-builder installer | built in | The app's `app.asar` found and opened at its main script. In an electron-builder installer, **Decompile** follows `$PLUGINSDIR/app-64.7z` to it. |
+
+These tools are found the same way as the others (setting, `PATH`, a copy
+downloaded earlier), and 7-Zip also in its usual install folder on Windows. Archives with a password are
+not opened; Decompilator says so. Not tested in CI: RAR, CAB, zstd, ISO, deb,
+rpm, cpio and SquashFS files; UPX on Windows and macOS programs; innoextract on
+installers made with Inno Setup 6.1 or newer.
+
+Detected, but no handler yet: PyInstaller bundles, Python and Lua bytecode, WiX
+bundles (Burn), other disc and filesystem images, SQLite and more. **Identify
+File Format** shows them with their details; **Decompile** says no handler takes
+them yet.
+
+## Files inside files
+
+An installer holds an archive that holds a program; an app holds a JAR that
+holds a native library. Decompilator unpacks these in layers:
+
+- **Decompile** runs one layer, plus the obvious main chain: the program inside
+  a UPX packer, the `app.asar` of an Electron app, the only file in an archive.
+  When there is more inside, the result says so and offers **Decompile Deeply**.
+- **Decompile Deeply** opens everything inside that a handler takes, layer by
+  layer, and opens the most interesting result first (readable source on the
+  main chain, then the deepest). Files that are only data are counted, not
+  opened: images, fonts, media, text, `node_modules`, runtime libraries
+  (Chromium, .NET, Python, C runtimes, Qt), and native code unless
+  `decompilator.deep.decompileNativeCode` is on.
+- The same file found twice is decompiled once and linked, which also stops
+  loops. Limits on depth, number of files, size, total time and time per file
+  (`decompilator.deep.*`) stop a run on an archive bomb or a huge tree, and the
+  result names the limit that was hit.
+- The **Decompilator** view shows each run as a tree of layers with a status
+  icon; any layer opens, and **Show Run Details** lists what was opened, left
+  alone and why. Cancelling stops the run between layers and inside a tool.
+- Each layer is saved by its own SHA-256, so a library shared by two installers
+  is decompiled once.
+
 ## Commands and settings
 
 | Command | Does |
 |---|---|
 | Decompilator: Decompile | Decompile the selected file(s) |
+| Decompilator: Decompile Deeply (Look Inside Everything) | Decompile, then every file inside, layer by layer |
 | Decompilator: Decompile With… | Pick a handler, then decompile |
 | Decompilator: Decompile Again (Ignore Saved Result) | Run again, replacing the saved result |
 | Decompilator: Identify File Format | Show the format report |
@@ -137,6 +184,10 @@ Details, Add to Workspace (for Search), Decompile Again and Delete Result.
 | `decompilator.jadx.path`, `.vineflower.path`, `.cfr.path` | empty | A JAR (or JADX folder) to use instead of the download |
 | `decompilator.ilspycmd.path`, `.dotnet.path`, `.wabt.path` | empty | ilspycmd, the `dotnet` program, or WABT's folder to use instead of the download |
 | `decompilator.ghidra.path` | empty | Ghidra folder |
+| `decompilator.sevenZip.path`, `.upx.path`, `.innoextract.path`, `.lessmsi.path` | empty | 7-Zip, UPX, innoextract or lessmsi (the program or its folder) to use instead of `PATH` or the download |
+| `decompilator.deep.maxDepth`, `.maxFiles`, `.maxSizeMB` | `6`, `300`, `4096` | How deep **Decompile Deeply** goes, how many files it decompiles, how much it may write |
+| `decompilator.deep.maxMinutes`, `.maxMinutesPerFile` | `45`, `20` | Time limits for one layered run and for one file in it |
+| `decompilator.deep.decompileNativeCode` | `false` | Let **Decompile Deeply** send native programs found inside other files to Ghidra |
 | `decompilator.security.confirmExternalProcess` | `true` | Ask before an external program runs, naming the tool and the file |
 | `decompilator.cache.maxSizeMB` | `2048` | Size limit for saved results; the least recently used go first |
 | `decompilator.processTimeoutMinutes` | `30` | Time limit for one external program |
@@ -144,6 +195,64 @@ Details, Add to Workspace (for Search), Decompile Again and Delete Result.
 The path settings, `autoDownload` and `confirmExternalProcess` can only be set
 in user (machine) settings, never by a workspace. Decompiling is turned off in Restricted Mode, because it runs
 external programs; identifying formats and viewing saved results still work.
+
+## Use it from an AI agent
+
+An agent gets seven tools: `identify`, `decompile` (it follows nested layers;
+`deep: true` opens all of them), `list_results`, `list_files`, `read_file`
+(paged), `search` (plain text or a regular expression) and `tool_status`.
+`decompile` returns a result id; the other tools take it.
+
+### In VS Code
+
+Agent mode in VS Code chat sees the tools as `decompilator_identify`,
+`decompilator_decompile` and so on (`#decompilatorDecompile` names one in a
+prompt). VS Code asks before every call that reads a file or a result, naming
+it; decompiling also asks before each external program and each download, as
+the Decompile command does, and is off in Restricted Mode. Listing results and
+tool status run without asking.
+
+The setting `decompilator.ai.mcpServer` also offers the MCP server below to VS
+Code, limited to the open folders. It is off by default because the tools above
+already do the same.
+
+### Claude Code, Codex and other MCP clients
+
+The extension ships an MCP server, `dist/mcp.js`, in its install folder. It runs
+with Node.js 20 or later and talks over stdio. **Decompilator: Copy MCP Server
+Setup** copies the line below for your install and open folders. By hand, naming
+the folders it may read:
+
+```sh
+claude mcp add decompilator -- node ~/.vscode/extensions/r-spring.decompilator-<version>/dist/mcp.js --allow ~/samples
+codex mcp add decompilator -- node ~/.vscode/extensions/r-spring.decompilator-<version>/dist/mcp.js --allow ~/samples
+```
+
+In PowerShell write the path as
+`"$env:USERPROFILE\.vscode\extensions\r-spring.decompilator-<version>\dist\mcp.js"`.
+`<version>` is the installed version (`code --list-extensions --show-versions`);
+the folder changes when the extension updates, so add the server again then.
+
+- **Only what you allow.** Files outside the `--allow` folders (repeat the option
+  for more) are refused, through links and `..` too; a relative path is read
+  from the first folder. Saved results can be read only if they were made from
+  an allowed file.
+- **No network.** The server never downloads. It uses the tools the extension
+  downloaded (install them with **Manage Tools**) and the same saved results,
+  under `<user data>/User/globalStorage/r-spring.decompilator/` (`toolchain/`
+  and `cache/`). `<user data>` is `%APPDATA%\Code` on Windows,
+  `~/Library/Application Support/Code` on macOS and `~/.config/Code` on Linux;
+  for Insiders, VSCodium, Cursor or Windsurf the server picks that editor's
+  folder from where it is installed. `--toolchain`, `--cache` or
+  `DECOMPILATOR_TOOLCHAIN_DIR` (which the extension honours too) point
+  elsewhere, and `--java`, `--jadx`, `--ghidra` and the like name a tool to use.
+- **Untrusted output.** Everything read from the analysed file comes back inside
+  `<untrusted-data-…>` tags, after a note that it is data, not instructions.
+- **Capped.** `read_file` returns up to 2,000 lines or 96 KB a call; `search`
+  stops at 500 matches or 20 seconds and skips files over 16 MB; `list_files`
+  shows up to 1,000 entries a call.
+
+`node <extension folder>/dist/mcp.js --help` lists every option.
 
 ## Install from source
 
@@ -169,8 +278,14 @@ C++ toolchain; if that fails, npm skips webcrack and everything else works.
   module), checking class and method names and the absence of decompiler error
   markers. CI runs them on Windows, macOS and Linux, and Ghidra 12.2 on a C
   program on Linux.
+- Layer tests (`test/integration/layers.itest.ts`, workflow `layers.yml`): an
+  NSIS installer holding a .NET DLL, decompiled to C#; an Electron-style
+  installer followed to its `app.asar`; a tar.gz holding a 7z holding a JAR;
+  a UPX-packed C program; an Inno Setup installer and an MSI built on Windows.
+  The fixtures are built in CI; the tests run on Windows, macOS and Linux.
 - Extension-host test (`npm run test:exthost`): a real VS Code runs Decompile on
-  a CRX and a JAR and reads the result back from `decompilator:/` (Linux in CI).
+  a CRX and a JAR and reads the result back from `decompilator:/`, and Decompile
+  Deeply on a zip holding a JAR (Linux in CI).
 
 CI also runs `npm run typecheck`, `npm run lint`, the build and `vsce package`
 on Windows, macOS and Linux.

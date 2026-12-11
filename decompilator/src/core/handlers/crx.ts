@@ -3,6 +3,7 @@ import { openFileSource } from '../detect/source.js';
 import { parseCrxHeader, type CrxInfo } from '../archive/crx.js';
 import { extractZip } from '../archive/zipExtract.js';
 import { finishArchive } from './zip.js';
+import { budgetLimits } from './common.js';
 
 /** Chrome / Edge extensions (CRX2 and CRX3): check the header, then unpack the ZIP inside. */
 export class CrxExtractHandler implements Handler {
@@ -25,6 +26,7 @@ export class CrxExtractHandler implements Handler {
     }
     ctx.env.logger.info(`CRX${info.version}: archive starts at byte ${info.zipOffset}`);
     const result = await extractZip(ctx.input.path, ctx.outDir, {
+      limits: budgetLimits(ctx),
       signal: ctx.signal,
       onProgress: (done, total) => ctx.progress.report({ message: `unpacking ${done} of ${total} entries` }),
     });
