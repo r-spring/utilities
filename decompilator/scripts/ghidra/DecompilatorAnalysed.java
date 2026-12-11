@@ -13,6 +13,10 @@
 //   functions of the code that vtables point at, then runs Ghidra's
 //   RecoverClassesFromRTTIScript, which names classes, their virtual functions and
 //   vtables from the run-time type information. A failure there is reported, not fatal.
+//   Then the virtual functions it left unnamed are put in their classes by reading the
+//   vtables and typeinfo objects directly (Itanium C++ ABI: gcc and clang).
+// - Rust: a crate namespace with a hash that sits next to the same crate without one
+//   (both manglings in one program) is merged into it.
 // - Prints "#DECOMPILATOR-NOTE <TAB> text" for what it did, and
 //   "#DECOMPILATOR-ANALYSED <TAB> <function count>" so Decompilator knows the import
 //   and analysis finished and the project can be reused.
@@ -22,7 +26,10 @@
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import ghidra.app.script.GhidraScript;
@@ -36,17 +43,22 @@ import ghidra.program.model.listing.Program;
 import ghidra.program.model.mem.Memory;
 import ghidra.program.model.mem.MemoryAccessException;
 import ghidra.program.model.mem.MemoryBlock;
+import ghidra.program.model.symbol.Namespace;
 import ghidra.program.model.symbol.SourceType;
 import ghidra.program.model.symbol.Symbol;
 import ghidra.program.model.symbol.SymbolIterator;
 import ghidra.program.model.symbol.SymbolTable;
+import ghidra.program.model.symbol.SymbolType;
+import ghidra.util.exception.DuplicateNameException;
 
 public class DecompilatorAnalysed extends GhidraScript {
 
 	private static final List<String> MAIN_NAMES = Arrays.asList("main", "_main", "wmain", "_wmain", "WinMain",
 		"wWinMain", "_WinMain@16", "_wWinMain@16", "DllMain", "_DllMain@12");
-	private static final Pattern RUST_DISAMBIGUATOR = Pattern.compile("\\[[0-9a-f]{1,16}\\]");
-	private static final Pattern RUST_CRATE = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]*\\[[0-9a-f]{1,16}\\]$");
+	private static final Pattern RUST_DISAMBIGUATOR = Pattern.compile("\\[[0-9a-f]{6,16}\\]");
+	private static final Pattern RUST_CRATE = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]*\\[[0-9a-f]{6,16}\\]$");
+	/** An Itanium C++ ABI class name as a typeinfo object names it: "6Circle". */
+	private static final Pattern ITANIUM_CLASS = Pattern.compile("^([1-9][0-9]{0,3})([A-Za-z_][A-Za-z0-9_]*)$");
 	private static final int MAX_CREATED = 20_000;
 
 	@Override
@@ -84,6 +96,18 @@ public class DecompilatorAnalysed extends GhidraScript {
 		}
 		if (rtti) {
 			recoverClasses();
+			int tx2 = program.startTransaction("Decompilator: vtables");
+			try {
+				step("vtable names", () -> {
+					int n = nameVtableFunctions(program);
+					if (n > 0) {
+						note(n + " virtual functions put in their classes from the vtables (RTTI recovery had left them unnamed).");
+					}
+				});
+			}
+			finally {
+				program.endTransaction(tx2, true);
+			}
 		}
 		int count = 0;
 		FunctionIterator it = program.getFunctionManager().getFunctions(true);
@@ -427,18 +451,177 @@ public class DecompilatorAnalysed extends GhidraScript {
 			return 0;
 		}
 		int done = 0;
+		int failed = 0;
 		for (Symbol s : todo) {
 			try {
 				String clean = RUST_DISAMBIGUATOR.matcher(s.getName()).replaceAll("");
-				if (!clean.isEmpty() && !clean.equals(s.getName())) {
+				if (clean.isEmpty() || clean.equals(s.getName())) {
+					continue;
+				}
+				try {
 					s.setName(clean, s.getSource());
 					done++;
 				}
+				catch (DuplicateNameException e) {
+					// "hello[7b3d...]" next to a "hello" that legacy-mangled names made: its
+					// contents move into that one.
+					if (mergeNamespace(program, s, clean)) {
+						done++;
+					}
+					else if (failed++ < 5) {
+						emit("Decompilator: Rust name kept: " + s.getName() + " (" + s.getSymbolType() + "): " + e.getMessage());
+					}
+				}
 			}
 			catch (Exception e) {
-				// a name already taken, or a placeholder: keep it
+				// a placeholder, a name not allowed, or a namespace already merged: keep it
+				if (failed++ < 5) {
+					emit("Decompilator: Rust name kept: " + oneLine(String.valueOf(e)));
+				}
 			}
 		}
 		return done;
+	}
+
+	/** Moves what is in the namespace "from" into its sibling called "name"; true if anything moved. */
+	private static boolean mergeNamespace(Program program, Symbol from, String name) {
+		SymbolType type = from.getSymbolType();
+		if (type != SymbolType.NAMESPACE && type != SymbolType.CLASS) {
+			return false;
+		}
+		SymbolTable table = program.getSymbolTable();
+		Namespace target = table.getNamespace(name, from.getParentNamespace());
+		if (target == null) {
+			return false;
+		}
+		List<Symbol> children = new ArrayList<>();
+		SymbolIterator it = table.getChildren(from);
+		while (it.hasNext()) {
+			children.add(it.next());
+		}
+		int moved = 0;
+		for (Symbol c : children) {
+			try {
+				c.setNamespace(target);
+				moved++;
+			}
+			catch (Exception e) {
+				// the same name in both: it stays where it is
+			}
+		}
+		if (moved == children.size()) {
+			from.delete();
+		}
+		return moved > 0;
+	}
+
+	// ---------------------------------------------------------------------------------
+	// C++: vtable functions into their classes (Itanium ABI: gcc, clang)
+	// ---------------------------------------------------------------------------------
+
+	/**
+	 * RTTI recovery can leave virtual functions unnamed. A typeinfo object's second word
+	 * points at the class's mangled name ("6Circle"); a vtable's second word points at the
+	 * typeinfo, and the function pointers follow it. Functions there that still have a
+	 * placeholder name move into the class as vfunctionN (N: the slot).
+	 */
+	private int nameVtableFunctions(Program program) throws Exception {
+		Memory memory = program.getMemory();
+		FunctionManager fm = program.getFunctionManager();
+		AddressSpace space = program.getAddressFactory().getDefaultAddressSpace();
+		int ps = program.getDefaultPointerSize();
+		if (ps != 4 && ps != 8) {
+			return 0;
+		}
+		List<long[]> words = new ArrayList<>();
+		for (MemoryBlock b : memory.getBlocks()) {
+			if (!b.isInitialized() || b.isExecute() || !b.getName().startsWith(".data.rel.ro")) {
+				continue;
+			}
+			Address start = b.getStart();
+			long skip = start.getOffset() % ps == 0 ? 0 : ps - start.getOffset() % ps;
+			for (long off = skip; off + ps <= b.getSize(); off += ps) {
+				Address at = start.add(off);
+				try {
+					words.add(new long[] { at.getOffset(), word(memory, at, ps) });
+				}
+				catch (MemoryAccessException e) {
+					// not readable: skip the word
+				}
+			}
+		}
+		Map<Long, String> classOfTypeinfo = new HashMap<>();
+		for (long[] w : words) {
+			String mangled;
+			try {
+				Address p = space.getAddress(w[1]);
+				MemoryBlock blk = memory.getBlock(p);
+				if (blk == null || blk.isExecute() || !blk.isInitialized()) {
+					continue;
+				}
+				mangled = cString(memory, p, 64);
+			}
+			catch (Exception e) {
+				continue;
+			}
+			Matcher m = ITANIUM_CLASS.matcher(mangled);
+			if (m.matches() && Integer.parseInt(m.group(1)) == m.group(2).length()) {
+				classOfTypeinfo.put(w[0] - ps, m.group(2));
+			}
+		}
+		int named = 0;
+		for (int i = 0; i < words.size(); i++) {
+			String cls = classOfTypeinfo.get(words.get(i)[1]);
+			if (cls == null) {
+				continue;
+			}
+			Namespace ns = null;
+			for (int j = i + 1, slot = 1; j < words.size() && slot <= 256; j++, slot++) {
+				monitor.checkCancelled();
+				if (words.get(j)[0] != words.get(i)[0] + (long) (j - i) * ps) {
+					break;
+				}
+				Address target;
+				try {
+					target = space.getAddress(words.get(j)[1]);
+				}
+				catch (Exception e) {
+					break;
+				}
+				MemoryBlock blk = memory.getBlock(target);
+				if (blk == null) {
+					break;
+				}
+				if (!blk.isExecute()) {
+					if ("EXTERNAL".equals(blk.getName())) {
+						continue; // __cxa_pure_virtual and the like
+					}
+					break;
+				}
+				Function f = fm.getFunctionAt(target);
+				if (f == null || f.getSymbol().getSource() != SourceType.DEFAULT) {
+					continue;
+				}
+				try {
+					if (ns == null) {
+						ns = classNamespace(program, cls);
+					}
+					f.setParentNamespace(ns);
+					f.setName("vfunction" + slot, SourceType.ANALYSIS);
+					named++;
+				}
+				catch (Exception e) {
+					// a name already taken in the class: leave this one
+				}
+			}
+		}
+		return named;
+	}
+
+	private static Namespace classNamespace(Program program, String name) throws Exception {
+		SymbolTable table = program.getSymbolTable();
+		Namespace global = program.getGlobalNamespace();
+		Namespace ns = table.getNamespace(name, global);
+		return ns != null ? ns : table.createClass(global, name, SourceType.ANALYSIS);
 	}
 }
