@@ -4,14 +4,16 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Dispatcher } from '../../src/core/dispatcher.js';
 import type { CacheEntry } from '../../src/core/cache.js';
 import { pycdcQuality, readPycHeader, versionText, type Quality } from '../../src/core/python/pyc.js';
+import { detectFile } from '../../src/core/detect/index.js';
 import { tempDir } from '../helpers/tmp.js';
 import { exists, logger, ok, pipeline } from './setup.js';
 
 /**
- * Real PyInstaller programs (built by test/fixtures/python/build.sh with the Python
- * and PyInstaller of the CI job) through the dispatcher, with pycdc downloaded from
- * its pin. Every name of the fixture must come back: as source where pycdc can, else
- * in the disassembly. Which one is printed, and written to the job summary.
+ * Real Python programs (built by test/fixtures/python/build.sh with the Python and
+ * packagers of the CI job) through the dispatcher, with pycdc downloaded from its pin.
+ * Every name of the fixture must come back: as source where pycdc can, else in the
+ * disassembly. Which one is printed, and written to the job summary. Each part is
+ * tested when the job built it.
  */
 
 const FIXTURES = process.env['DECOMPILATOR_IT_PY_FIXTURES'] ?? path.join(process.cwd(), 'build', 'pyfixtures');
@@ -27,8 +29,8 @@ beforeAll(async () => {
   root = await tempDir('decompilator-py-it-');
   dispatcher = await pipeline(root);
   pyVersion = (await fs.readFile(path.join(FIXTURES, 'python-version.txt'), 'utf8')).trim();
-  pyinstallerVersion = (await fs.readFile(path.join(FIXTURES, 'pyinstaller-version.txt'), 'utf8')).trim();
-  encrypted = !(await exists(path.join(FIXTURES, 'onedir')));
+  pyinstallerVersion = (await fs.readFile(path.join(FIXTURES, 'pyinstaller-version.txt'), 'utf8').catch(() => 'none')).trim();
+  encrypted = await exists(path.join(FIXTURES, 'encrypted'));
   logger.info(`fixtures: Python ${pyVersion}, PyInstaller ${pyinstallerVersion}${encrypted ? ', encrypted' : ''}`);
 });
 
@@ -104,10 +106,17 @@ async function expectPyInstaller(entry: CacheEntry, label: string, layout: RegEx
   expect(summary).toMatch(/\d+ standard-library module\(s\) kept as bytecode only/);
 }
 
+/** Skips the test when this job did not build the fixture. */
+async function fixture(ctx: { skip: () => void }, ...parts: string[]): Promise<string> {
+  const p = path.join(FIXTURES, ...parts);
+  if (!(await exists(p))) ctx.skip();
+  return p;
+}
+
 describe('PyInstaller', () => {
-  it('one-file program', async () => {
-    const entry = ok(await dispatcher.decompile(path.join(FIXTURES, 'onefile', `pyfixture${EXE}`)));
-    await expectPyInstaller(entry, 'one-file', /One-file build/);
+  it('one-file program', async (ctx) => {
+    const entry = ok(await dispatcher.decompile(await fixture(ctx, 'onefile', `pyfixture${EXE}`)));
+    await expectPyInstaller(entry, encrypted ? 'one-file, encrypted' : 'one-file', /One-file build/);
     if (encrypted) {
       const summary = await fs.readFile(path.join(entry.outputDir, '_summary.md'), 'utf8');
       expect(summary).toMatch(/modules were encrypted \(PyInstaller --key, AES-128 (CTR|CFB)\); the key was in the archive/);
@@ -116,33 +125,29 @@ describe('PyInstaller', () => {
   });
 
   it('one-folder program', async (ctx) => {
-    if (encrypted) ctx.skip();
-    const entry = ok(await dispatcher.decompile(path.join(FIXTURES, 'onedir', 'pyfixture', `pyfixture${EXE}`)));
+    const entry = ok(await dispatcher.decompile(await fixture(ctx, 'onedir', 'pyfixture', `pyfixture${EXE}`)));
     await expectPyInstaller(entry, 'one-folder', /One-folder build/);
     await writeReport();
   });
 
   it('macOS .app bundle', async (ctx) => {
-    const exe = path.join(FIXTURES, 'app', 'pyfixture.app', 'Contents', 'MacOS', 'pyfixture');
-    if (!(await exists(exe))) ctx.skip();
-    const entry = ok(await dispatcher.decompile(exe));
+    const entry = ok(await dispatcher.decompile(await fixture(ctx, 'app', 'pyfixture.app', 'Contents', 'MacOS', 'pyfixture')));
     await expectPyInstaller(entry, '.app bundle', /One-folder build/);
     await writeReport();
   });
 });
 
 describe('Python bytecode', () => {
-  it('a single .pyc', async () => {
-    const r = await dispatcher.decompile(path.join(FIXTURES, 'pricing.pyc'));
-    const entry = ok(r);
+  it('a single .pyc', async (ctx) => {
+    const entry = ok(await dispatcher.decompile(await fixture(ctx, 'pricing.pyc')));
     expect(entry.handlerId).toBe('python-pycdc');
     expect(entry.record.primary).toBe('pricing.py');
     await expectNames(entry, '.pyc', 'inventory/pricing', 'pricing');
     await writeReport();
   });
 
-  it('a zip application of bytecode', async () => {
-    const entry = ok(await dispatcher.decompile(path.join(FIXTURES, 'fixture.pyz')));
+  it('a zip application of bytecode', async (ctx) => {
+    const entry = ok(await dispatcher.decompile(await fixture(ctx, 'fixture.pyz')));
     expect(entry.handlerId).toBe('python-archive');
     expect(entry.record.primary).toBe('__main__.py');
     const main = await fs.readFile(path.join(entry.outputDir, '__main__.py'), 'utf8');
@@ -151,5 +156,43 @@ describe('Python bytecode', () => {
     for (const name of NAMES['main'] ?? []) expect(both, name).toContain(name);
     await expectNames(entry, 'zipapp', 'inventory/pricing');
     await writeReport();
+  });
+});
+
+describe('Other packagers', () => {
+  it('py2exe: the scripts and the library come back', async (ctx) => {
+    const entry = ok(await dispatcher.decompile(await fixture(ctx, 'py2exe', 'main.exe')));
+    expect(entry.handlerId).toBe('python-py2exe');
+    expect(entry.record.primary).toBe('main.py');
+    const summary = await fs.readFile(path.join(entry.outputDir, '_summary.md'), 'utf8');
+    expect(summary).toContain(`py2exe program, Python ${pyVersion}`);
+    await expectNames(entry, 'py2exe', 'main', 'main', quality() === 'good');
+    await expectNames(entry, 'py2exe', 'inventory/__init__');
+    await expectNames(entry, 'py2exe', 'inventory/pricing');
+    await writeReport();
+  });
+
+  const expectNuitka = async (file: string, warning: RegExp): Promise<void> => {
+    const report = await detectFile(file);
+    logger.info(`${path.basename(file)}: ${report.matches.map((m) => `${m.id} ${m.confidence}`).join(', ')}`);
+    expect(report.matches.map((m) => m.id)).toContain('nuitka');
+    expect(report.warnings.join(' ')).toMatch(warning);
+  };
+
+  it('Nuitka one-file program: named, only native code comes back', async (ctx) => {
+    await expectNuitka(await fixture(ctx, 'nuitka', 'onefile.bin'), /Built with Nuitka.*one-file launcher/);
+  });
+
+  it('Nuitka standalone program: named, only native code comes back', async (ctx) => {
+    await expectNuitka(await fixture(ctx, 'nuitka', 'standalone.bin'), /Built with Nuitka/);
+  });
+  it('Cython extension module: named, only native code comes back', async (ctx) => {
+    const dir = await fixture(ctx, 'cython');
+    const file = (await fs.readdir(dir)).find((f) => /^pricing.*\.(so|pyd)$/.test(f));
+    if (!file) throw new Error(`no Cython module in ${dir}`);
+    const report = await detectFile(path.join(dir, file));
+    logger.info(`${file}: ${report.matches.map((m) => `${m.id} ${m.confidence} ${JSON.stringify(m.details)}`).join(', ')}`);
+    expect(report.matches.map((m) => m.id)).toContain('cython');
+    expect(report.warnings.join(' ')).toMatch(/Cython extension module/);
   });
 });
