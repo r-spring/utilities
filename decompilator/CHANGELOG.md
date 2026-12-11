@@ -1,5 +1,55 @@
 # Changelog
 
+## 0.3.0 (2026-12-11)
+
+Real tools, zero setup.
+
+- **Tools download on first use.** JADX, Vineflower, CFR, ilspycmd, WABT, and a
+  Java runtime (Temurin JRE 21) or .NET runtime (10.0.16) when the machine has
+  none, are downloaded after one prompt that names each tool, its version, size,
+  licence and host. Every download is pinned by URL, size and SHA-256 (the hash
+  source is noted in `src/core/toolchain/manifest.ts`) and checked while it
+  streams; a mismatch is deleted and never run. There is no switch to turn the
+  check off. Installs are atomic (staging folder, then rename), guarded by a
+  per-tool lock shared by every VS Code window, and marked with the version and
+  hash. `decompilator.toolchain.autoDownload` skips the prompt, never the check.
+- **Each tool is looked for in order:** its machine-scoped setting (used as
+  given; a message says when it is too old), the usual environment variable
+  (`JAVA_HOME`, `DOTNET_ROOT`, `GHIDRA_INSTALL_DIR`), `PATH`, a copy downloaded
+  earlier, then the download. Java and .NET are checked for their version, not
+  just found. New settings `decompilator.jadx.path`, `vineflower.path`,
+  `cfr.path`, `ilspycmd.path`, `dotnet.path`, `wabt.path`; the confirm setting
+  is now machine-scoped too, so no workspace can turn the prompt off.
+- **New commands:** **Manage Tools** (every tool, where it was found, its
+  version, or what would be downloaded; install, update, remove, show the
+  folder, or point a setting at another copy) and **Clear Downloaded Tools**.
+- **.NET:** assemblies become a C# project with ilspycmd (ILSpy). Single-file
+  apps (`dotnet publish -p:PublishSingleFile=true`) are detected in PE, ELF and
+  Mach-O hosts, unpacked into `files/`, and their own assemblies decompiled.
+  ReadyToRun images are detected (the C# comes from the IL; the native code is
+  ignored); mixed-mode assemblies get a warning. A plain app host is named as
+  such, pointing at its `.dll`.
+- **WebAssembly:** `wasm-decompile` pseudo-code opens, with the `wasm2wat` text
+  format beside it.
+- **Java:** JADX runs from the official release with the JVM options of its own
+  launcher; Vineflower is the default for JAR and class files, CFR the fallback.
+  A `.class` file inside its package folders is decompiled with its nested
+  classes. A tool that exits non-zero after writing output is a partial success
+  with a warning.
+- **Ghidra (you install it):** started the way `analyzeHeadless` starts it, but
+  with Java from the toolbox (a JDK 25 is downloaded for Ghidra 12.2 when none is
+  found) and no shell script in between. A new Java post-script (Ghidra 12 no
+  longer ships Jython) writes one C file per function, `index.md` and
+  `functions.tsv` (name, address, size, status), `strings.txt`, `imports.txt`
+  and `exports.txt`, and opens `main` (or `WinMain`, `DllMain`, else an entry
+  point) first.
+- **Detection:** `.tar.gz` reading for tool archives (pax and GNU long names;
+  links become copies of files inside the archive, never real links); class
+  files report their class name; a .NET bundle outranks its native host.
+- **Tests:** unit tests for the toolchain (against a local HTTP server), tar
+  extraction, the toolbox, the manifest and the new detectors. New CI jobs run
+  the real tools on fixtures built in CI on Windows, macOS and Linux, Ghidra
+  12.2 on a C program on Linux, and the extension inside VS Code on Linux.
 ## 0.2.0 (2026-12-11)
 
 Make what exists really work. Fixes the bugs in [docs/REVIEW.md](docs/REVIEW.md).

@@ -105,7 +105,9 @@ describe('.NET', () => {
     const files = await readTexts(entry.outputDir, /\.(cs|csproj)$/);
     expect([...files.keys()].some((f) => f.endsWith('.csproj'))).toBe(true);
     const text = allText(files);
-    for (const name of ['record Point', 'class Geometry', 'FarFromOrigin', 'SumLaterAsync', 'async', 'await', '.Where(']) expect(text, name).toContain(name);
+    for (const name of ['record Point', 'class Geometry', 'FarFromOrigin', 'SumLaterAsync', 'async', 'await']) expect(text, name).toContain(name);
+    // ILSpy turns the LINQ calls back into a query expression (or leaves the method calls).
+    expect(text).toMatch(/\bwhere\s+p\.Length > min\b|\.Where\(/);
     expect(failureMarkers(text)).toEqual([]);
     expect(files.get(entry.record.primary ?? '')).toMatch(/Main\s*\(/);
   });

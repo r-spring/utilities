@@ -229,18 +229,21 @@ export class ToolchainManager {
           const content = path.join(staging, 'content');
           await fs.mkdir(content, { recursive: true });
           opts.onProgress?.(`unpacking ${entry.name}…`);
+          let written: string[] = [];
           if (dl.archive === 'none') {
             await fs.rename(file, path.join(content, ...dl.entry.split('/')));
           } else {
             const options = { signal: opts.signal, mapName: archiveNameMapper(dl), keepExecutable: true };
             const r = dl.archive === 'zip' ? await extractZip(file, content, options) : await extractTar(file, content, options);
             for (const w of r.warnings.slice(0, 20)) this.logger.debug(`${entry.name}: ${w}`);
+            written = r.written;
             await fs.rm(file, { force: true });
           }
           const entryPath = path.join(content, ...dl.entry.split('/'));
           const st = await fs.stat(entryPath).catch(() => undefined);
           if (!st?.isFile()) {
-            throw new UserError(`${entry.name} was downloaded, but "${dl.entry}" is not in it. The pinned download does not match its expected layout.`);
+            const seen = written.length > 0 ? ` It holds ${written.length} file(s), such as ${written.slice(0, 6).join(', ')}.` : ' Nothing was unpacked from it.';
+            throw new UserError(`${entry.name} was downloaded, but "${dl.entry}" is not in it. The pinned download does not match its expected layout.${seen}`);
           }
           if (process.platform !== 'win32') {
             for (const rel of [dl.entry, ...(dl.executables ?? [])]) {
