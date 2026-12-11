@@ -17,6 +17,11 @@ const SETTING_FOR: Record<string, string> = {
   dotnet: 'decompilator.dotnet.path',
   wabt: 'decompilator.wabt.path',
   ghidra: 'decompilator.ghidra.path',
+  '7zip': 'decompilator.sevenZip.path',
+  upx: 'decompilator.upx.path',
+  innoextract: 'decompilator.innoextract.path',
+  lessmsi: 'decompilator.lessmsi.path',
+  pycdc: 'decompilator.pycdc.path',
 };
 
 type Action = vscode.QuickPickItem & { run: () => Promise<void> };

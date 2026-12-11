@@ -342,6 +342,36 @@
           "scope": "machine",
           "markdownDescription": "Ghidra install folder (the one with `ghidraRun`). Leave empty to use `GHIDRA_INSTALL_DIR`, then `PATH`. Ghidra is not downloaded for you; Java for it is, when no suitable JDK is found."
         },
+        "decompilator.sevenZip.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "7-Zip to use instead of the pinned download: `7z`/`7zz` or its folder. Leave empty to use `PATH`, then the usual install folder, then the download. Used for installers (NSIS, MSI), disk images, RAR, 7z, CAB and compressed files."
+        },
+        "decompilator.upx.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "UPX to use instead of the pinned download: `upx` or its folder. UPX publishes no macOS build, so on macOS install it (`brew install upx`) or set this."
+        },
+        "decompilator.innoextract.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "innoextract to use instead of the pinned download (1.9, which reads installers made with Inno Setup up to 6.1). Set this to a newer build to unpack newer Inno Setup installers."
+        },
+        "decompilator.lessmsi.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "lessmsi to use instead of the pinned download (Windows only). It unpacks MSI packages with their real file names; elsewhere 7-Zip unpacks them."
+        },
+        "decompilator.pycdc.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "pycdc (Decompyle++) to use instead of the pinned build: `pycdc` or the folder holding `pycdc` and `pycdas`."
+        },
         "decompilator.security.confirmExternalProcess": {
           "type": "boolean",
           "default": true,
