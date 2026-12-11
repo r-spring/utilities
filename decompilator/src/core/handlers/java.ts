@@ -53,7 +53,7 @@ abstract class JavaToolHandler implements Handler {
     return [];
   }
 
-  protected jvmOptions(java: ResolvedTool, ctx: HandlerContext): string[] {
+  protected jvmOptions(_java: ResolvedTool, ctx: HandlerContext): string[] {
     return ['-Djava.awt.headless=true', '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', `-Djava.io.tmpdir=${ctx.tempDir}`, '-XX:+IgnoreUnrecognizedVMOptions'];
   }
 
