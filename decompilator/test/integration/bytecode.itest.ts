@@ -1,0 +1,158 @@
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { Dispatcher } from '../../src/core/dispatcher.js';
+import { detectBytes } from '../../src/core/detect/index.js';
+import { allFunctions, decodeInstruction, opcodeTable, parseLuaChunk } from '../../src/core/bytecode/lua.js';
+import { luajitOpcodes, parseLuajitChunk } from '../../src/core/bytecode/luajit.js';
+import { tempDir } from '../helpers/tmp.js';
+import { REPO, exists, ok, pipeline } from './setup.js';
+
+/**
+ * The bytecode formats with real compilers and real tools: fixtures built by
+ * test/fixtures/bytecode/build.sh in CI (.github/workflows/bytecode.yml), decompiled
+ * through the same dispatcher the extension uses, every tool downloaded from its pin.
+ */
+
+const BYTECODE = process.env['DECOMPILATOR_IT_BYTECODE'] ?? path.join(REPO, 'build', 'bytecode');
+
+let root: string;
+let dispatcher: Dispatcher;
+
+beforeAll(async () => {
+  root = await tempDir('decompilator-bc-');
+  dispatcher = await pipeline(root);
+  if (!(await exists(path.join(BYTECODE, 'lua', 'lua54.luac')))) {
+    throw new Error(`The bytecode fixtures are missing from ${BYTECODE}; run test/fixtures/bytecode/build.sh first.`);
+  }
+});
+
+async function read(file: string): Promise<Uint8Array> {
+  return fs.readFile(file);
+}
+
+async function primaryText(entry: { outputDir: string; record: { primary?: string | null | undefined } }): Promise<string> {
+  const primary = entry.record.primary;
+  if (!primary) throw new Error('the result has no main file');
+  return fs.readFile(path.join(entry.outputDir, ...primary.split('/')), 'utf8');
+}
+
+// ---------------------------------------------------------------------------
+// Lua 5.1 to 5.4
+// ---------------------------------------------------------------------------
+
+/** Opcode names, in order, from `luac -l -l` (every function, main first, depth first). */
+function luacOps(listing: string): string[] {
+  const ops: string[] = [];
+  for (const line of listing.split(/\r?\n/)) {
+    const m = /^\s+\d+\s+\[[-\d]+\]\s+([A-Z][A-Z0-9_]*)/.exec(line);
+    if (m?.[1]) ops.push(m[1]);
+  }
+  return ops;
+}
+
+/** Names that survive stripping: globals, fields and strings are constants. */
+const LUA_KEPT = ['deposit', 'balance', 'owner', 'decompilator', 'deposit must be positive', 'setmetatable', 'ipairs', 'select'];
+/** Local names, gone from stripped bytecode. */
+const LUA_LOCALS = ['make_counter', 'summarize', 'next_id', 'amount'];
+
+describe('Lua', () => {
+  for (const v of ['51', '52', '53', '54']) {
+    const version = `${v[0]}.${v[1]}`;
+
+    it(`Lua ${version}: the built-in listing reads every instruction luac lists`, async () => {
+      const bytes = await read(path.join(BYTECODE, 'lua', `lua${v}.luac`));
+      const chunk = parseLuaChunk(bytes);
+      expect(chunk.trailing).toBe(0);
+      expect(chunk.header.version).toBe(version);
+      const vb = chunk.header.versionByte;
+      const fns = allFunctions(chunk.main);
+      const ours = fns.flatMap(({ fn }) => fn.code.map((w) => opcodeTable(vb)[decodeInstruction(vb, w).op]?.[0] ?? '?'));
+      const listing = await fs.readFile(path.join(BYTECODE, 'lua', `lua${v}.list`), 'utf8');
+      expect(ours).toEqual(luacOps(listing));
+      expect(fns.length).toBe((listing.match(/^(main|function) </gm) ?? []).length);
+    });
+
+    for (const stripped of [false, true]) {
+      const name = `lua${v}${stripped ? '-stripped' : ''}`;
+
+      it(`Lua ${version}${stripped ? ' stripped' : ''}: detected, decompiled by unluac, listed next to it`, async () => {
+        const file = path.join(BYTECODE, 'lua', `${name}.luac`);
+        const report = await detectBytes(await read(file), `${name}.luac`);
+        expect(report.matches[0]?.id).toBe('lua-bytecode');
+        expect(report.matches[0]?.details).toMatchObject({ version, stripped, format: 0 });
+
+        const entry = ok(await dispatcher.decompile(file));
+        expect(entry.handlerId).toBe('lua-unluac');
+        expect(entry.record.primary).toBe(`${name}.lua`);
+        expect(entry.record.warnings.join(' ')).not.toMatch(/could not decompile/);
+        const code = await primaryText(entry);
+        for (const s of LUA_KEPT) expect(code, s).toContain(s);
+        if (!stripped) for (const s of LUA_LOCALS) expect(code, s).toContain(s);
+        else expect(entry.record.warnings.join(' ')).toMatch(/stripped/);
+        const listing = await fs.readFile(path.join(entry.outputDir, `${name}.listing.txt`), 'utf8');
+        expect(listing).toContain(`Lua ${version} bytecode listing`);
+        expect(listing).not.toMatch(/unknown opcode/);
+      });
+    }
+
+    it(`Lua ${version}: the listing handler on its own`, async () => {
+      const entry = ok(await dispatcher.decompile(path.join(BYTECODE, 'lua', `lua${v}-stripped.luac`), { handlerId: 'lua-listing' }));
+      const text = await primaryText(entry);
+      expect(text).toMatch(/Stripped \(luac -s\)/);
+      expect(text).toContain('"deposit must be positive"');
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// LuaJIT
+// ---------------------------------------------------------------------------
+
+/** Opcode names, in file order, from `luajit -bl` (children before their parent, as in the file). */
+function luajitOps(listing: string): string[] {
+  const ops: string[] = [];
+  for (const line of listing.split(/\r?\n/)) {
+    const m = /^\d{4} (?: {2}|=>) ([A-Z][A-Z0-9]*)\b/.exec(line);
+    if (m?.[1]) ops.push(m[1]);
+  }
+  return ops;
+}
+
+describe('LuaJIT', () => {
+  it('the built-in listing reads every instruction luajit -bl lists', async () => {
+    const chunk = parseLuajitChunk(await read(path.join(BYTECODE, 'lua', 'luajit.ljbc')));
+    expect(chunk.trailing).toBe(0);
+    const ops = luajitOpcodes(chunk.header.formatVersion);
+    const ours = chunk.protos.flatMap((p) => p.code.map((ins) => ops[ins & 0xff]?.[0] ?? '?'));
+    const theirs = luajitOps(await fs.readFile(path.join(BYTECODE, 'lua', 'luajit.list'), 'utf8'));
+    expect(theirs.length).toBeGreaterThan(20);
+    expect(ours).toEqual(theirs);
+  });
+
+  for (const stripped of [false, true]) {
+    const name = `luajit${stripped ? '-stripped' : ''}`;
+
+    it(`${name}: decompiled on Windows, listed elsewhere`, async () => {
+      const file = path.join(BYTECODE, 'lua', `${name}.ljbc`);
+      const report = await detectBytes(await read(file), `${name}.ljbc`);
+      expect(report.matches[0]?.id).toBe('luajit-bytecode');
+      expect(report.matches[0]?.details).toMatchObject({ luajit: '2.1', stripped });
+
+      const entry = ok(await dispatcher.decompile(file));
+      const listing = await fs.readFile(path.join(entry.outputDir, `${name}.listing.txt`), 'utf8');
+      expect(listing).toContain('"deposit must be positive"');
+      if (process.platform === 'win32') {
+        expect(entry.handlerId).toBe('luajit-decompiler-v2');
+        expect(entry.record.primary).toBe(`${name}.lua`);
+        expect(entry.record.warnings.join(' ')).not.toMatch(/could not decompile/);
+        const code = await primaryText(entry);
+        for (const s of LUA_KEPT) expect(code, s).toContain(s);
+        if (!stripped) for (const s of LUA_LOCALS) expect(code, s).toContain(s);
+      } else {
+        expect(entry.handlerId).toBe('lua-listing');
+        expect(entry.record.primary).toBe(`${name}.listing.txt`);
+      }
+    });
+  }
+});
