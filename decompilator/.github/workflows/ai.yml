@@ -90,3 +90,29 @@ jobs:
 
       - name: MCP integration test
         run: npx vitest run --config vitest.integration.config.mjs test/integration/mcp.itest.ts
+
+  # The language model tools in a real VS Code: registered, and called through
+  # vscode.lm.invokeTool. Only test/exthost/ai.test.ts is built here, so the
+  # extension-host run picks up nothing else.
+  exthost:
+    name: language model tools (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Extension host test
+        run: |
+          node test/exthost/build-ai.mjs
+          xvfb-run -a npx vscode-test

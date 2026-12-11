@@ -42,6 +42,13 @@
   extension's tools and saved results, caps every answer, and marks everything
   taken from the analysed file as untrusted data. It bundles the MCP TypeScript
   SDK (MIT) and its dependencies, in `dist/mcp.js` only.
+- **The same tools for agents in VS Code.** Registered as language model tools
+  (`decompilator_identify`, `decompilator_decompile`, ...): VS Code asks before
+  each call that reads a file or a result, decompiling keeps its program and
+  download prompts and is off in Restricted Mode.
+  **Decompilator: Copy MCP Server Setup** copies the `claude mcp add` or
+  `codex mcp add` line for your install; the setting `decompilator.ai.mcpServer`
+  (off by default) also offers the MCP server to VS Code.
 
 ## 0.3.0 (2026-12-11)
 
