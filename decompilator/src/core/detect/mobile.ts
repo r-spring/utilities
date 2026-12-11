@@ -8,7 +8,7 @@ import { il2cppMetadataEra, il2cppMetadataInfo, IL2CPP_METADATA_MAGIC, unityVers
 import { STORE_MAGIC, XALZ_MAGIC, XAZS_MAGIC, discreteAssemblyName } from '../mobile/xamarin.js';
 import { findElfSymbols, readElfImage, elfSymbolFileRange, type ElfSymbol } from '../mobile/elfSymbols.js';
 import { machoEncryption } from '../mobile/fairplay.js';
-import { DART_SNAPSHOT_SYMBOLS, readDartSnapshotHeader } from '../mobile/flutter.js';
+import { DART_SNAPSHOT_SYMBOLS, findDartSnapshots, readDartSnapshotHeader } from '../mobile/flutter.js';
 
 /**
  * Detection for mobile and game frameworks: React Native, .NET for Android and iOS
@@ -222,6 +222,20 @@ async function probeElfPayload(src: ByteSource, name: string, out: MobileSink): 
     }
     out.add('flutter-aot-snapshot', `Flutter app code (Dart AOT snapshot${hdr ? ` ${hdr.hash.slice(0, 8)}` : ''})`, 0.995, 'exports the Dart snapshot symbols', details);
     out.demote(['elf'], 0.9);
+    return;
+  }
+  // libapp.so whose symbols could not be read: the snapshot header itself, by its magic.
+  if (/^libapp\.so$/i.test(name)) {
+    const found = findDartSnapshots(await src.read(0, 64 * 1024 * 1024), 1)[0];
+    if (found) {
+      const h = found.header;
+      out.add('flutter-aot-snapshot', `Flutter app code (Dart AOT snapshot ${h.hash.slice(0, 8)})`, 0.995, 'libapp.so holding a Dart snapshot header', {
+        snapshotHash: h.hash,
+        features: h.features,
+        kind: h.kind,
+      });
+      out.demote(['elf'], 0.9);
+    }
   }
 }
 

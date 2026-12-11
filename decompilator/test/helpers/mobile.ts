@@ -121,8 +121,15 @@ export function storeV2(entries: readonly StoreV2Entry[], opts: { format?: 2 | 3
 /**
  * A 64-bit little-endian ELF shared object with one data section at a virtual address and
  * a dynamic symbol table naming places in it (as .NET for Android and Flutter build them).
+ * With `loaderOnly`, there are no section headers: only program headers, PT_DYNAMIC and a
+ * SysV hash table, which is all the loader needs.
  */
-export function elfWithSymbols(data: Uint8Array, symbols: readonly { name: string; offset: number; size: number }[], opts: { sectionName?: string; machine?: number } = {}): Uint8Array {
+export function elfWithSymbols(
+  data: Uint8Array,
+  symbols: readonly { name: string; offset: number; size: number }[],
+  opts: { sectionName?: string; machine?: number; loaderOnly?: boolean } = {},
+): Uint8Array {
+  if (opts.loaderOnly) return elfLoaderOnly(data, symbols, opts.machine ?? 0xb7);
   const addr = 0x10000;
   const shstr = ['', opts.sectionName ?? '.rodata', '.dynsym', '.dynstr', '.shstrtab'];
   const shstrOff: number[] = [];
@@ -180,6 +187,73 @@ export function elfWithSymbols(data: Uint8Array, symbols: readonly { name: strin
   sh(2, 11, offsets[1] ?? 0, dynsym.length, { link: 3, entsize: 24 });
   sh(3, 3, offsets[2] ?? 0, dynstr.length);
   sh(4, 3, offsets[3] ?? 0, shstrtab.length);
+  return new Uint8Array(file);
+}
+
+function elfLoaderOnly(data: Uint8Array, symbols: readonly { name: string; offset: number; size: number }[], machine: number): Uint8Array {
+  const dataAddr = 0x10000;
+  // Everything after the data is mapped at its file offset plus this.
+  const restBase = 0x400000;
+  let dynstr = Buffer.from('\0', 'latin1');
+  const symbolBlob = Buffer.alloc(24 * (symbols.length + 1));
+  symbols.forEach((sym, i) => {
+    const o = 24 * (i + 1);
+    symbolBlob.writeUInt32LE(dynstr.length, o);
+    dynstr = Buffer.concat([dynstr, Buffer.from(`${sym.name}\0`, 'latin1')]);
+    symbolBlob[o + 4] = 0x11;
+    symbolBlob.writeUInt16LE(7, o + 6); // a section index that does not exist here
+    symbolBlob.writeBigUInt64LE(BigInt(dataAddr + sym.offset), o + 8);
+    symbolBlob.writeBigUInt64LE(BigInt(sym.size), o + 16);
+  });
+  const nsyms = symbols.length + 1;
+  const hash = Buffer.alloc(8 + 4 + 4 * nsyms); // nbucket 1, nchain nsyms, bucket, chains
+  hash.writeUInt32LE(1, 0);
+  hash.writeUInt32LE(nsyms, 4);
+  const phnum = 3;
+  const dataOff = (64 + phnum * 56 + 15) & ~15;
+  const symOff = (dataOff + data.length + 7) & ~7;
+  const strOff = symOff + symbolBlob.length;
+  const hashOff = (strOff + dynstr.length + 7) & ~7;
+  const dynOff = (hashOff + hash.length + 7) & ~7;
+  const dyn = Buffer.alloc(16 * 6);
+  [
+    [6, restBase + symOff],
+    [5, restBase + strOff],
+    [10, dynstr.length],
+    [11, 24],
+    [4, restBase + hashOff],
+    [0, 0],
+  ].forEach(([tag, val], i) => {
+    dyn.writeBigUInt64LE(BigInt(tag ?? 0), i * 16);
+    dyn.writeBigUInt64LE(BigInt(val ?? 0), i * 16 + 8);
+  });
+  const size = dynOff + dyn.length;
+  const file = Buffer.alloc(size);
+  Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]).copy(file, 0);
+  file.writeUInt16LE(3, 16);
+  file.writeUInt16LE(machine, 18);
+  file.writeUInt32LE(1, 20);
+  file.writeBigUInt64LE(64n, 32); // phoff
+  file.writeUInt16LE(64, 52);
+  file.writeUInt16LE(56, 54);
+  file.writeUInt16LE(phnum, 56);
+  const ph = (i: number, type: number, offset: number, vaddr: number, filesz: number): void => {
+    const o = 64 + i * 56;
+    file.writeUInt32LE(type, o);
+    file.writeBigUInt64LE(BigInt(offset), o + 8);
+    file.writeBigUInt64LE(BigInt(vaddr), o + 16);
+    file.writeBigUInt64LE(BigInt(vaddr), o + 24);
+    file.writeBigUInt64LE(BigInt(filesz), o + 32);
+    file.writeBigUInt64LE(BigInt(filesz), o + 40);
+  };
+  ph(0, 1, dataOff, dataAddr, data.length);
+  ph(1, 1, symOff, restBase + symOff, size - symOff);
+  ph(2, 2, dynOff, restBase + dynOff, dyn.length);
+  Buffer.from(data).copy(file, dataOff);
+  symbolBlob.copy(file, symOff);
+  dynstr.copy(file, strOff);
+  hash.copy(file, hashOff);
+  dyn.copy(file, dynOff);
   return new Uint8Array(file);
 }
 

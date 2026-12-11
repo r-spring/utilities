@@ -5,6 +5,28 @@ import type { Dispatcher } from '../../src/core/dispatcher.js';
 import type { LayeredOutcome } from '../../src/core/pipeline.js';
 import { tempDir } from '../helpers/tmp.js';
 import { allText, pipeline, readTexts } from './setup.js';
+import { openFileSource } from '../../src/core/detect/source.js';
+import { dynamicSymbolTable, findElfSymbols, readElfImage } from '../../src/core/mobile/elfSymbols.js';
+import { DART_SNAPSHOT_SYMBOLS } from '../../src/core/mobile/flutter.js';
+
+/** How the real libapp.so is laid out: sections, segments and where its symbols are found. */
+async function describeElf(file: string): Promise<string> {
+  const src = await openFileSource(file);
+  try {
+    const img = await readElfImage(src);
+    if (!img) return 'not an ELF image';
+    const syms = await findElfSymbols(src, img, new Set(DART_SNAPSHOT_SYMBOLS));
+    const dyn = await dynamicSymbolTable(src, img);
+    return [
+      `sections (${img.sections.length}): ${img.sections.map((x) => `${x.name || '-'}:${x.type}`).join(' ')}`,
+      `segments: ${img.segments.map((x) => x.type.toString(16)).join(' ')}`,
+      `PT_DYNAMIC symbol table: ${dyn ? `${dyn.count} symbols` : 'none'}`,
+      `snapshot symbols found: ${[...syms.keys()].join(' ') || 'none'}`,
+    ].join('\n');
+  } finally {
+    await src.close();
+  }
+}
 
 /**
  * Real apps built in CI (test/fixtures/mobile/flutter.sh and dotnet-android.sh), opened
@@ -30,6 +52,7 @@ describe('apps built here', () => {
     const r = done(await dispatcher.decompileLayers(path.join(DIR, 'flutter.apk'), { mode: 'follow' }));
     expect(r.layers.nodes[0]?.handler?.id).toBe('mobile-app');
     const app = r.layers.nodes.find((n) => n.path === 'lib/arm64-v8a/libapp.so');
+    console.log(`libapp.so layout:\n${await describeElf(path.join(r.entry.outputDir, 'lib', 'arm64-v8a', 'libapp.so'))}`);
     expect(app?.status, JSON.stringify(app)).toBe('ok');
     expect(app?.handler?.id).toBe('mobile-flutter');
     const entry = app ? r.entries.get(app.id) : undefined;

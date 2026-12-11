@@ -17,13 +17,14 @@ const HASH = '0123456789abcdef0123456789abcdef';
 const FEATURES = 'product no-code_comments no-dwarf_stack_traces_mode arm64 android compressed-pointers';
 
 /** libapp.so: the VM snapshot, then the isolate snapshot with the app's names and strings. */
-function libapp(objects: string): Uint8Array {
+function libapp(objects: string, opts: { loaderOnly?: boolean; noSymbols?: boolean } = {}): Uint8Array {
   const vm = dartSnapshot(HASH, FEATURES);
   const isolate = Buffer.concat([Buffer.from(dartSnapshot(HASH, FEATURES)), Buffer.from(objects, 'latin1')]);
-  return elfWithSymbols(Buffer.concat([Buffer.from(vm), isolate]), [
+  const symbols = [
     { name: '_kDartVmSnapshotData', offset: 0, size: vm.length },
     { name: '_kDartIsolateSnapshotData', offset: vm.length, size: isolate.length },
-  ]);
+  ];
+  return elfWithSymbols(Buffer.concat([Buffer.from(vm), isolate]), opts.noSymbols ? [] : symbols, { loaderOnly: opts.loaderOnly });
 }
 
 describe('Flutter app code', () => {
@@ -77,5 +78,26 @@ describe('Flutter app code', () => {
     const index = await fs.readFile(path.join(entry.outputDir, 'index.md'), 'utf8');
     expect(index).toContain('- Dart: unknown (the Flutter engine is not next to this file)');
     expect(entry.record.warnings.join(' ')).toMatch(/--obfuscate/);
+  });
+
+  it('finds the snapshot symbols through PT_DYNAMIC when libapp.so has no section headers', async () => {
+    const root = await tempDir();
+    const file = await writeFile(root, 'libapp.so', libapp('\u0000package:space_game/main.dart\u0000HangarScreen\u0000', { loaderOnly: true }));
+    const entry = ok(await harness(root, createDefaultHandlers()).dispatcher.decompile(file));
+    expect(entry.handlerId).toBe('mobile-flutter');
+    const index = await fs.readFile(path.join(entry.outputDir, 'index.md'), 'utf8');
+    expect(index).toContain(`- Snapshot: full-aot, version hash ${HASH}`);
+    expect(index).toContain("- The app's own package: space_game");
+  });
+
+  it('recognises libapp.so by its snapshot header when no symbol can be read', async () => {
+    const root = await tempDir();
+    const file = await writeFile(root, 'libapp.so', libapp('\u0000package:space_game/main.dart\u0000HangarScreen\u0000', { noSymbols: true }));
+    const entry = ok(await harness(root, createDefaultHandlers()).dispatcher.decompile(file));
+    expect(entry.handlerId).toBe('mobile-flutter');
+    const index = await fs.readFile(path.join(entry.outputDir, 'index.md'), 'utf8');
+    expect(index).toContain(`- Snapshot: full-aot, version hash ${HASH}`);
+    const strings = await fs.readFile(path.join(entry.outputDir, 'strings.txt'), 'utf8');
+    expect(strings).toContain('HangarScreen\n');
   });
 });
