@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'node:path';
 import type { ConfirmRequest } from '../core/dispatcher.js';
-import { Toolbox, type DownloadRequest } from '../core/toolchain/toolbox.js';
+import { Toolbox, hasLargeDownload, type DownloadRequest } from '../core/toolchain/toolbox.js';
 import { formatBytes } from '../core/util/bytes.js';
 import { readConfig } from './config.js';
 
@@ -47,28 +47,33 @@ export async function forgetAllowedTools(context: vscode.ExtensionContext): Prom
 
 /**
  * Before a tool is downloaded: a modal naming each tool, its version, size, licence
- * and host. `decompilator.toolchain.autoDownload` skips the question; the size and
- * SHA-256 check that follows the download is never skipped.
+ * and host. `decompilator.toolchain.autoDownload` skips the question, except for a
+ * large download (Ghidra), which is always asked about; the size and SHA-256 check
+ * that follows the download is never skipped.
  */
 export function createDownloadConfirm(storageDir: string): (req: DownloadRequest) => Promise<boolean> {
   return async ({ downloads, purpose }) => {
-    if (readConfig().autoDownload) return true;
+    const large = hasLargeDownload(downloads);
+    if (readConfig().autoDownload && !large) return true;
     const hosts = [...new Set(downloads.map((d) => d.host))].join(' and ');
     const total = downloads.reduce((n, d) => n + d.size, 0);
     const lines = downloads.map((d) => `• ${d.name} ${d.version}, ${formatBytes(d.size)}, ${d.license}\n  ${d.url}`);
     const download = 'Download';
     const always = 'Download, and Do Not Ask Again';
+    const largeNote = large
+      ? `${formatBytes(total)} is a large download; it takes about twice that on disk once unpacked. Decompilator asks before every large download, even with "Do Not Ask Again".\n\n`
+      : '';
     const choice = await vscode.window.showWarningMessage(
       `Download ${Toolbox.describeDownloads(downloads)} from ${hosts}?`,
       {
         modal: true,
         detail:
           `To ${purpose}, Decompilator needs ${downloads.length === 1 ? 'this tool' : 'these tools'} (${formatBytes(total)} in all):\n\n${lines.join('\n')}\n\n` +
+          largeNote +
           `Each file is checked against the size and SHA-256 recorded in Decompilator before it is unpacked into:\n${storageDir}\n\n` +
           'It is downloaded once and reused. "Decompilator: Manage Tools" lists, updates and removes downloaded tools.',
       },
-      download,
-      always,
+      ...(large ? [download] : [download, always]),
     );
     if (choice === always) {
       await vscode.workspace.getConfiguration('decompilator').update('toolchain.autoDownload', true, vscode.ConfigurationTarget.Global);

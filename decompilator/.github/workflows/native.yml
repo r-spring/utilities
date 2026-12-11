@@ -1,0 +1,88 @@
+name: Native
+
+# Native code: Ghidra on programs compiled here with gcc (Linux), clang (macOS) and
+# MSVC with and without a PDB (Windows), plus C++, Go and Rust programs.
+# Linux always starts from an empty tool folder, so the pinned Ghidra and JDK
+# downloads are tested on every run; Windows and macOS cache them (macOS also caches
+# the decompiler it builds, until the build code changes).
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: native (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            parts: c cpp cpp-stripped go go-stripped rust
+            cache: false
+          - os: windows-latest
+            parts: go rust
+            cache: true
+          - os: macos-latest
+            parts: c cpp go rust
+            cache: true
+    env:
+      DECOMPILATOR_IT_FIXTURES: ${{ github.workspace }}/build/fixtures
+      DECOMPILATOR_IT_TOOLCHAIN: ${{ github.workspace }}/build/toolchain
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Install
+        run: npm ci
+
+      - name: Compiler versions
+        shell: bash
+        run: |
+          (cc --version || true) | head -n 1
+          (c++ --version || true) | head -n 1
+          go version
+          rustc --version
+
+      # Before the MSVC environment: with it, rustc would pick up the wrong link.exe.
+      - name: Build the fixtures
+        shell: bash
+        run: bash test/fixtures/native/build.sh build/fixtures ${{ matrix.parts }}
+
+      - name: MSVC environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Build the MSVC fixtures
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./test/fixtures/native/build-msvc.ps1 build/fixtures
+
+      - name: Cache the downloaded tools
+        if: matrix.cache
+        uses: actions/cache@v6
+        with:
+          path: build/toolchain
+          key: native-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/core/toolchain/manifest.ts', 'src/core/native/ghidraNatives.ts') }}
+
+      - name: Native integration tests
+        run: npx vitest run --config vitest.integration.config.mjs test/integration/native.itest.ts
