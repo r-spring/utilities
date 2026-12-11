@@ -20,7 +20,7 @@ import { availabilityOf, exists, extensionForFormat, findFirst, hasAnyFile, line
 
 type JarId = 'jadx' | 'vineflower' | 'cfr';
 
-interface StagedInput {
+export interface StagedInput {
   /** Files or folders to hand to the tool. */
   inputs: string[];
   /** Root folder of the staged package tree (for tools that take a folder). */
@@ -232,12 +232,12 @@ function threads(): string {
 }
 
 export class JadxHandler extends JavaToolHandler {
-  readonly id = 'android-jadx';
-  readonly displayName = 'JADX (Android and Java decompiler)';
+  readonly id: string = 'android-jadx';
+  readonly displayName: string = 'JADX (Android and Java decompiler)';
   readonly formats = ['android-apk', 'android-aab', 'dex', 'java-jar', 'java-class'];
-  readonly priority = 100;
+  readonly priority: number = 100;
   /** For plain Java, Vineflower (90) and CFR (80) usually read better; JADX comes after Vineflower. */
-  readonly formatPriority = { 'java-jar': 85, 'java-class': 85 };
+  readonly formatPriority: Readonly<Record<string, number>> = { 'java-jar': 85, 'java-class': 85 };
   readonly externalTool = { id: 'jadx', name: 'JADX' };
   protected readonly jarId = 'jadx' as const;
   protected readonly toolName = 'JADX';

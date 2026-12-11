@@ -11,6 +11,7 @@
 #         list (Vault.hashes.txt), from evm/Vault.sol with solc ($SOLC or PATH).
 # swf:    swf/demo.swf (zlib), demo-fws.swf (none) and demo-zws.swf (LZMA), ActionScript 3
 #         from the Haxe sources in swf/ (haxe on PATH), with inner.swf embedded.
+# java:   java/obfuscated.jar, classes with obfuscator-style names (javac and jar on PATH).
 # A part whose compiler is missing fails the script.
 set -euo pipefail
 
@@ -92,6 +93,17 @@ alone = lzma.compress(data[8:], format=lzma.FORMAT_ALONE, filters=[{'id': lzma.F
 props, packed = alone[:5], alone[13:]
 open(sys.argv[2], 'wb').write(b'ZWS' + data[3:8] + struct.pack('<I', len(packed)) + props + packed)
 PY
+      cat "$d/versions.txt"
+      ;;
+    java)
+      # Names like an obfuscator leaves them (package a, class a, methods a and b), for
+      # JADX's renaming. javac and jar from the JDK on PATH.
+      d="$out/java"
+      rm -rf "$d"
+      mkdir -p "$d/classes"
+      javac -version > "$d/versions.txt" 2>&1
+      javac --release 8 -d "$d/classes" "$here/java/a/a.java" "$here/java/a/b.java"
+      jar --create --file "$d/obfuscated.jar" -C "$d/classes" .
       cat "$d/versions.txt"
       ;;
     *)

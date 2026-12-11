@@ -192,11 +192,16 @@ others, and always from their pins):
 | Ethereum (EVM) bytecode: raw (`.bin`, `.evm`) or hex text, with or without `0x` | heimdall 0.9.3 | Solidity-like source (`.sol`), and always a listing: creation code split from runtime code, the compiler metadata decoded (solc version, IPFS or Swarm hash), the disassembly, and the function selectors with the names of well-known ones. |
 | Flash `.swf`: uncompressed, zlib or LZMA | JPEXS FFDec 26.6.0 (runs on Java) | ActionScript 1, 2 and 3 under `scripts/`, opened at the document class; a listing of the movie (stage, classes, symbols, tags, which tool made it); its images, sounds and binary data under `assets/`. A Flash movie hidden in binary data (a loader) is offered as the next layer. Without FFDec, the listing and the assets. |
 | Compiled AutoIt scripts: programs made with Aut2Exe (32- and 64-bit), `.a3x` | built in (a port of autoit-ripper) | The `.au3` script and every file it embeds with `FileInstall`, under `files/` and offered as the next layer, with a listing of the archive. AutoIt 3.2.6 and later store the script as tokens: code, names and strings come back, comments and layout do not. Programs from AutoIt 3.2.0 to 3.2.5 hold the script text itself. |
+| Obfuscated .NET assemblies | de4dot 3.2.0, then ILSpy, on Windows; ILSpy elsewhere | **Identify File Format** names the obfuscator from its marks (ConfuserEx and its version, Dotfuscator, .NET Reactor, SmartAssembly, Babel, Eazfuscator.NET) or says the names look machine-made. On Windows, de4dot cleans the assembly first: invisible and unusable names become placeholders such as `Class0` and `method_0`, and the cleaned copy is kept under `de4dot/`. de4dot only decrypts what it can without running the program. On macOS and Linux (de4dot runs on Windows only), ILSpy decompiles the file as it is, and the result names the obfuscator. |
+| Java and Android code with obfuscated names | JADX with renaming (`--deobf`), on request | **Decompile With…** → *JADX with renaming*: names like `a`, `b` and `c` get unique ones, with the old name in a comment, so the code can be searched. |
 
 Not tested in CI: Lua 5.0; big-endian LuaJIT; Scaleform GFx movies (detected and
 listed, unit-tested only); AutoIt programs packed with UPX (UPX unpacks them
 first) or made with a modified AutoIt; heimdall and LuaJIT on Intel Macs and
-Linux on ARM.
+Linux on ARM; obfuscators other than ConfuserEx on real programs (their marks are
+unit-tested). Nothing here undoes a virtualising protector (VMProtect, Themida,
+.NET Reactor's virtualisation): code it turned into its own bytecode does not come
+back.
 
 Detected, but no handler yet: WiX bundles (Burn), other disc and filesystem
 images, SQLite and more. **Identify File Format** shows them with their details;

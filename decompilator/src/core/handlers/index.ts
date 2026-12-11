@@ -14,6 +14,8 @@ import { AutoitHandler } from './autoit.js';
 import { MobileAppHandler } from './mobileApp.js';
 import { BinaryPlistHandler, XamarinAssemblyHandler } from './mobileFiles.js';
 import { HermesHandler } from './hermes.js';
+import { DotnetDe4dotHandler } from './de4dot.js';
+import { JadxDeobfHandler } from './jadxDeobf.js';
 import { Il2CppHandler } from './il2cpp.js';
 import { FlutterHandler } from './flutter.js';
 import { UnityBundleHandler } from './unityBundle.js';
@@ -60,6 +62,8 @@ export function createDefaultHandlers(opts: DefaultHandlerOptions = {}): Handler
     new SwfFfdecHandler(),
     new SwfListingHandler(),
     new AutoitHandler(),
+    new DotnetDe4dotHandler(),
+    new JadxDeobfHandler(),
     new PyInstallerHandler(),
     new Py2exeHandler(),
     new PycHandler(),

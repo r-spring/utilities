@@ -374,6 +374,17 @@ table, compiled AutoIt scripts with a built-in port of autoit-ripper. Each is te
 `bytecode.yml` on files compiled in CI by the real compilers. ljd, the other LuaJIT decompiler, was
 left out because it is Python.
 
+**Status (unreleased):** item 9 is done for .NET and JADX. Detection reads the assembly's metadata
+and names ConfuserEx (with its version), Dotfuscator, .NET Reactor, SmartAssembly, Babel and
+Eazfuscator.NET from their marks, or reports machine-made names. On Windows, de4dot 3.2.0 (the
+maintained fork; GPL-3, run as a separate program, static string decryption only) cleans the
+assembly before ILSpy; on macOS and Linux ILSpy decompiles it as it is, with the obfuscator named.
+JADX `--deobf` is offered as **Decompile With…** → *JADX with renaming*. CI obfuscates a C# program
+with ConfuserEx 1.6.0 and builds a JAR with obfuscator-style names. Not done: a separate Java
+deobfuscator (java-deobfuscator needs a configuration naming the obfuscator's transformers, so it
+cannot run unattended), de4dot outside Windows, and virtualising protectors, whose code cannot come
+back.
+
 ## Phase 5. Native code: quality, not just coverage
 
 Native binaries are the hard case and where the output is weakest. One big `.c` file is not enough.

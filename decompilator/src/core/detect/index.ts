@@ -29,6 +29,7 @@ import { readDotnetHost } from './dotnetBundle.js';
 import { detectJsExtra } from './jsExtra.js';
 import { probeBytecode } from './bytecode.js';
 import { probeMobileApp, probeMobileFile } from './mobile.js';
+import { probeDotnetObfuscation } from './dotnetObfuscator.js';
 import { findElectronApp } from './electron.js';
 
 export { ZIP_FAMILY } from './zipFamily.js';
@@ -214,6 +215,7 @@ async function probePe(ctx: Ctx): Promise<void> {
       ilOnly: pe.clr.ilOnly,
       readyToRun: pe.clr.readyToRun,
     });
+    await probeDotnetObfuscation(src, pe, out);
     if (pe.clr.readyToRun) {
       out.note('ReadyToRun: the assembly also carries precompiled native code. The IL is still complete, so the C# comes back in full; the native code is ignored.');
     }
