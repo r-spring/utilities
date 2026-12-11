@@ -169,7 +169,7 @@ jobs:
         run: npm ci
 
       - name: Build the test
-        run: node test/exthost/build-js.mjs
+        run: node test/exthost-js/build.mjs
 
       - name: Extension host test
         run: xvfb-run -a npx vscode-test --config .vscode-test-js.mjs
