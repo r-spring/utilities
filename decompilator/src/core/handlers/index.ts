@@ -7,6 +7,10 @@ import { CfrHandler, JadxHandler, VineflowerHandler } from './java.js';
 import { GhidraHandler } from './ghidra.js';
 import { DotnetIlspyHandler } from './dotnet.js';
 import { WasmWabtHandler } from './wasm.js';
+import { SevenZipHandler } from './sevenzip.js';
+import { InnoextractHandler, LessmsiHandler } from './installers.js';
+import { UpxHandler } from './upx.js';
+import { ElectronAppHandler } from './electron.js';
 
 export interface DefaultHandlerOptions {
   /** How webcrack is loaded; tests pass a stub. */
@@ -20,6 +24,7 @@ export function createDefaultHandlers(opts: DefaultHandlerOptions = {}): Handler
     new CrxExtractHandler(),
     new ZipExtractHandler(),
     new AsarExtractHandler(),
+    new ElectronAppHandler(),
     opts.webcrackLoader ? new WebcrackHandler(opts.webcrackLoader) : new WebcrackHandler(),
     // External tools: found on the machine or downloaded on first use (pinned and checked).
     new JadxHandler(),
@@ -27,6 +32,11 @@ export function createDefaultHandlers(opts: DefaultHandlerOptions = {}): Handler
     new CfrHandler(),
     new DotnetIlspyHandler(),
     new WasmWabtHandler(),
+    // Archives, installers and packers: external programs, pinned downloads.
+    new SevenZipHandler(),
+    new InnoextractHandler(),
+    new LessmsiHandler(),
+    new UpxHandler(),
     // Ghidra: the user installs it; Java for it can be downloaded.
     new GhidraHandler(),
   ];
