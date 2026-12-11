@@ -9,6 +9,7 @@ import { formatBytes } from '../util/bytes.js';
 import { DEFAULT_LIMITS, LimitError, type ExtractLimits } from './limits.js';
 import { OutputTree } from './outputTree.js';
 import type { ExtractOptions, ExtractResult } from './zipExtract.js';
+import { XzDecodeStream } from './xz.js';
 
 /**
  * Streaming tar reader (ustar, GNU long names, pax headers), for `.tar` and
@@ -24,8 +25,10 @@ import type { ExtractOptions, ExtractResult } from './zipExtract.js';
 export class TarFormatError extends UserError {}
 
 export interface TarExtractOptions extends ExtractOptions {
-  /** `.tar.gz` (default) or plain `.tar`. */
+  /** `.tar.gz` (default) or plain `.tar`. Ignored when `compression` is set. */
   gzip?: boolean | undefined;
+  /** gzip (default), xz (decoded in memory: for small tool downloads) or none. */
+  compression?: 'gzip' | 'xz' | 'none' | undefined;
   /** Keep the executable bit (POSIX only): files with any x bit become 0o755. */
   keepExecutable?: boolean | undefined;
   /** Rename or drop entries before they are checked: return undefined to skip one. */
@@ -33,6 +36,9 @@ export interface TarExtractOptions extends ExtractOptions {
 }
 
 const BLOCK = 512;
+/** `.tar.xz` is decoded in memory, so it is only for small archives such as tool downloads. */
+const XZ_MAX_INPUT = 256 * 1024 * 1024;
+const XZ_MAX_OUTPUT = 1024 * 1024 * 1024;
 
 interface Header {
   name: string;
@@ -168,7 +174,11 @@ export async function extractTar(file: string, outDir: string, opts: TarExtractO
   const tree = new OutputTree(outDir);
   const input = fs.createReadStream(file);
   const counter = new CountingStream();
-  const decoded: Readable = opts.gzip === false ? input.pipe(counter) : input.pipe(counter).pipe(zlib.createGunzip());
+  const compression = opts.compression ?? (opts.gzip === false ? 'none' : 'gzip');
+  const decoded: Readable =
+    compression === 'none'
+      ? input.pipe(counter)
+      : input.pipe(counter).pipe(compression === 'xz' ? new XzDecodeStream(XZ_MAX_INPUT, Math.min(limits.maxTotalBytes + BLOCK * 4, XZ_MAX_OUTPUT)) : zlib.createGunzip());
   const errors: Error[] = [];
   for (const s of [input, counter, decoded]) s.on('error', (err: Error) => errors.push(err));
   const puller = new Puller(decoded as AsyncIterable<Buffer>);

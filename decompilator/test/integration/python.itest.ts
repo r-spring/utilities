@@ -186,11 +186,11 @@ describe('Other packagers', () => {
   };
 
   it('Nuitka one-file program: named, only native code comes back', async (ctx) => {
-    await expectNuitka(await fixture(ctx, 'nuitka', 'onefile.bin'), /Built with Nuitka.*one-file launcher/);
+    await expectNuitka(await fixture(ctx, 'nuitka', 'onefile.bin'), /Compiled with Nuitka.*one-file launcher/);
   });
 
   it('Nuitka standalone program: named, only native code comes back', async (ctx) => {
-    await expectNuitka(await fixture(ctx, 'nuitka', 'standalone.bin'), /Built with Nuitka/);
+    await expectNuitka(await fixture(ctx, 'nuitka', 'standalone.bin'), /Compiled with Nuitka/);
   });
   it('Cython extension module: named, only native code comes back', async (ctx) => {
     const dir = await fixture(ctx, 'cython');
@@ -198,7 +198,7 @@ describe('Other packagers', () => {
     if (!file) throw new Error(`no Cython module in ${dir}`);
     const report = await detectFile(path.join(dir, file));
     logger.info(`${file}: ${report.matches.map((m) => `${m.id} ${m.confidence} ${JSON.stringify(m.details)}`).join(', ')}`);
-    expect(report.matches.map((m) => m.id)).toContain('cython');
-    expect(report.warnings.join(' ')).toMatch(/Cython extension module/);
+    expect(report.matches.map((m) => m.id)).toContain('cython-module');
+    expect(report.warnings.join(' ')).toMatch(/Compiled with Cython/);
   });
 });

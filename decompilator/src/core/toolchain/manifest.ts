@@ -28,6 +28,8 @@ const TEMURIN_JDK = `${GH}/adoptium/temurin25-binaries/releases/download/jdk-25.
 const WABT = `${GH}/WebAssembly/wabt/releases/download/1.0.41`;
 const NUGET = 'https://api.nuget.org/v3-flatcontainer';
 const DOTNET = 'https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16';
+const SEVEN_ZIP = `${GH}/ip7z/7zip/releases/download/26.06`;
+const UPX = `${GH}/upx/upx/releases/download/v5.3.1`;
 const PYCDC = `${GH}/r-spring/decompilator/releases/download/tools-pycdc-b4289760`;
 
 export const MANIFEST: ToolManifest = {
@@ -308,6 +310,169 @@ export const MANIFEST: ToolManifest = {
         strip: 1,
         entry: 'bin/wasm-decompile',
         executables: ['bin/wasm2wat', 'bin/wat2wasm'],
+      },
+    },
+  },
+
+  // ───────────────────────────── Archives, installers and packers ─────────────────────────────
+
+  // 7-Zip's reduced console program (7z format only). On Windows it unpacks the official
+  // 7-Zip installer, which is itself a 7z archive, so 7-Zip is used without being installed.
+  // Hash: GitHub digest.
+  '7zr': {
+    id: '7zr',
+    name: '7-Zip (7zr, for unpacking 7-Zip itself)',
+    version: '26.06',
+    purpose: 'Unpacks the official 7-Zip download on Windows',
+    homepage: 'https://www.7-zip.org',
+    license: 'LGPL-2.1-or-later',
+    downloads: {
+      'win32-x64': {
+        url: `${SEVEN_ZIP}/7zr.exe`,
+        sha256: 'e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc',
+        size: 600_064,
+        archive: 'none',
+        entry: '7zr.exe',
+      },
+    },
+  },
+
+  // The general extractor: installers (NSIS, MSI, CAB), disk images, RAR, 7z, tar and the
+  // compressors. Always run as its own process, never linked. The unRAR code inside it may
+  // be used to unpack RAR files but not to recreate the RAR compression algorithm.
+  // Hashes: GitHub digest.
+  '7zip': {
+    id: '7zip',
+    name: '7-Zip',
+    version: '26.06',
+    purpose: 'Unpacks installers (NSIS, MSI), disk images, RAR, 7z, CAB, tar and compressed files',
+    homepage: 'https://www.7-zip.org',
+    license: 'LGPL-2.1-or-later AND BSD-3-Clause AND LicenseRef-unRAR-restriction',
+    downloads: {
+      'win32-x64': {
+        url: `${SEVEN_ZIP}/7z2606-x64.exe`,
+        sha256: '9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec',
+        size: 1_659_704,
+        archive: '7z',
+        extractWith: '7zr',
+        entry: '7z.exe',
+      },
+      'linux-x64': {
+        url: `${SEVEN_ZIP}/7z2606-linux-x64.tar.xz`,
+        sha256: '2b539cf067b2ad48e1baa5093dbaa8818b73542d1222a0ffde9dc5f2922ea62e',
+        size: 1_575_552,
+        archive: 'tar.xz',
+        entry: '7zzs',
+      },
+      'linux-arm64': {
+        url: `${SEVEN_ZIP}/7z2606-linux-arm64.tar.xz`,
+        sha256: 'edcc408aacce77da5223728f2eceb5e9f6dc713b8a9df934ad21e2a7f7560627',
+        size: 1_326_668,
+        archive: 'tar.xz',
+        entry: '7zzs',
+      },
+      'darwin-arm64': {
+        url: `${SEVEN_ZIP}/7z2606-mac.tar.xz`,
+        sha256: 'b6f17920b4240940461dac8ef4009891881ac44d2a5ead625ede2ec8472185dd',
+        size: 965_712,
+        archive: 'tar.xz',
+        entry: '7zz',
+      },
+      'darwin-x64': {
+        url: `${SEVEN_ZIP}/7z2606-mac-x64.tar.xz`,
+        sha256: '3af68b124052da7fc2a246c96b0bea6a68bfee389baa788f4cead1a133445586',
+        size: 1_025_228,
+        archive: 'tar.xz',
+        entry: '7zz',
+      },
+    },
+  },
+
+  // Unpacks executables packed with UPX (`upx -d`), so the real program can be decompiled.
+  // Run as its own process. UPX publishes no macOS build; there UPX is found on PATH
+  // (`brew install upx`) or through its setting. Hashes: GitHub digest.
+  upx: {
+    id: 'upx',
+    name: 'UPX',
+    version: '5.3.1',
+    purpose: 'Unpacks executables compressed with UPX',
+    homepage: 'https://upx.github.io',
+    license: 'GPL-2.0-or-later WITH LicenseRef-UPX-exception',
+    downloads: {
+      'win32-x64': {
+        url: `${UPX}/upx-5.3.1-win64.zip`,
+        sha256: '9ff51d1646153b33e8c595b02a4f042fe76be6e7f0abcb752918373ac1f9af04',
+        size: 692_987,
+        archive: 'zip',
+        strip: 1,
+        entry: 'upx.exe',
+      },
+      'linux-x64': {
+        url: `${UPX}/upx-5.3.1-amd64_linux.tar.xz`,
+        sha256: 'a559745c9de96101f77cab4a71c396556181b748fcade73e51cc5a6268dcecad',
+        size: 676_336,
+        archive: 'tar.xz',
+        strip: 1,
+        entry: 'upx',
+      },
+      'linux-arm64': {
+        url: `${UPX}/upx-5.3.1-arm64_linux.tar.xz`,
+        sha256: 'e227cff8f0458b9754c9fa8747d094237b34be0ad5466d6fc89d7cee542963a8',
+        size: 686_316,
+        archive: 'tar.xz',
+        strip: 1,
+        entry: 'upx',
+      },
+    },
+  },
+
+  // Unpacks Inno Setup installers. 1.9 (2020) is the newest release; it reads installers
+  // made with Inno Setup up to 6.1. Newer installers need a newer innoextract built from
+  // source, set in its setting. Builds exist only for Windows and Linux x64.
+  // Hashes: self-hashed (the 2020 release has no GitHub digest).
+  innoextract: {
+    id: 'innoextract',
+    name: 'innoextract',
+    version: '1.9',
+    purpose: 'Unpacks Inno Setup installers (made with Inno Setup up to 6.1)',
+    homepage: 'https://constexpr.org/innoextract/',
+    license: 'Zlib',
+    downloads: {
+      'win32-x64': {
+        url: `${GH}/dscharrer/innoextract/releases/download/1.9/innoextract-1.9-windows.zip`,
+        sha256: '6989342c9b026a00a72a38f23b62a8e6a22cc5de69805cf47d68ac2fec993065',
+        size: 520_705,
+        archive: 'zip',
+        entry: 'innoextract.exe',
+      },
+      'linux-x64': {
+        url: `${GH}/dscharrer/innoextract/releases/download/1.9/innoextract-1.9-linux.tar.xz`,
+        sha256: '008efe5011476ccc4aae17c3e22038b5a1bc5c7aad2b9d4d869537bf3874d21f',
+        size: 890_320,
+        archive: 'tar.xz',
+        strip: 1,
+        entry: 'bin/amd64/innoextract',
+      },
+    },
+  },
+
+  // Unpacks Windows Installer (MSI) packages with their real file and folder names, which
+  // it reads from the MSI tables. Windows only (it uses the system's MSI library); elsewhere
+  // 7-Zip unpacks MSI files with the internal names. Hash: GitHub digest.
+  lessmsi: {
+    id: 'lessmsi',
+    name: 'lessmsi',
+    version: '2.12.10',
+    purpose: 'Unpacks Windows Installer (MSI) packages with their real file names',
+    homepage: 'https://github.com/activescott/lessmsi',
+    license: 'MIT',
+    downloads: {
+      'win32-x64': {
+        url: `${GH}/activescott/lessmsi/releases/download/v2.12.10/lessmsi-v2.12.10.zip`,
+        sha256: 'b4848a10ddd66ef34310d1266b69a4cc96b77aba7c35297c490a34ea52b17016',
+        size: 742_702,
+        archive: 'zip',
+        entry: 'lessmsi.exe',
       },
     },
   },

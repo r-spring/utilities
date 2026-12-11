@@ -21,7 +21,8 @@ import { findScriptResource, parseScriptResource } from '../python/py2exe.js';
  * - A bare PYZ archive (PyInstaller's module archive, "PYZ\0").
  * - py2exe: the PYTHONSCRIPT resource.
  * - Nuitka and Cython: Python compiled to machine code, named so the user is told plainly
- *   that only native code can come back. Ranked below the native host on purpose.
+ *   that only native code can come back; no handler takes them, so the native host's
+ *   decompiler (Ghidra) runs. Adds to the general probe in detect/index.ts.
  */
 
 /** The part of the detection collector this probe uses. */
@@ -196,7 +197,19 @@ async function stringRegions(src: ByteSource, head: Uint8Array, kind: 'pe' | 'el
   return regions;
 }
 
+// The same words as the general probe (detect/index.ts), which runs first on PE and ELF.
+const NUITKA_WARNING =
+  'Compiled with Nuitka: the Python was translated to C and compiled, so no Python bytecode or source is inside. Only native code comes back (Ghidra shows it as C).';
+const CYTHON_WARNING =
+  'Compiled with Cython: the Python was translated to C and compiled, so no Python source is inside. Only native code comes back (Ghidra shows it as C).';
+
+/**
+ * Adds what the general probe does not see: Mach-O files, Nuitka's runtime type names,
+ * its one-file launcher (named so the user knows the program is still packed inside),
+ * Cython's version.
+ */
 async function probeCompiledPython({ src, head, out }: PythonProbeInput, kind: 'pe' | 'elf' | 'macho'): Promise<void> {
+  const known = new Set(out.matches.map((m) => m.id));
   const found = new Set<string>();
   const needles = ['NUITKA_ONEFILE_PARENT', 'compiled_function', 'compiled_generator', 'cython_runtime', 'PyInit_', '__pyx_'];
   let budget = SCAN_LIMIT;
@@ -220,22 +233,25 @@ async function probeCompiledPython({ src, head, out }: PythonProbeInput, kind: '
     const at = Number(new DataView(end.buffer, end.byteOffset, 8).getBigUint64(0, true));
     if (at > 0 && at < src.size - 8) onefile = latin1(await src.read(at, 2)) === 'KA';
   }
-  const nuitka = onefile || (found.has('compiled_function') && found.has('compiled_generator'));
+  const nuitka = onefile || known.has('nuitka') || (found.has('compiled_function') && found.has('compiled_generator'));
   if (nuitka) {
-    out.add('nuitka', onefile ? 'Nuitka one-file program' : 'Nuitka-compiled Python', 0.85, onefile ? 'Nuitka one-file launcher' : 'Nuitka runtime types (compiled_function, compiled_generator)');
-    out.warn(
-      `Built with Nuitka: the Python code was compiled to C and then to machine code, so there is no Python bytecode or source inside. Only native code can come back (with Ghidra, if it is set up); module, function and text names can still be read in its strings.${
-        onefile ? ' This is the one-file launcher: the program itself is packed inside it, compressed, and is not unpacked here.' : ''
-      }`,
-    );
+    if (!known.has('nuitka')) {
+      const evidence = onefile ? 'Nuitka one-file launcher (payload offset at the end of the file)' : 'Nuitka runtime types (compiled_function, compiled_generator)';
+      out.add('nuitka', onefile ? 'Nuitka one-file program' : 'Python program compiled with Nuitka', 0.96, evidence);
+      out.demote(NATIVE_HOSTS, 0.9);
+      out.warn(NUITKA_WARNING);
+    }
+    if (onefile) {
+      out.warn("This is Nuitka's one-file launcher: the program itself is packed inside it, compressed, and is not unpacked here, so a native decompiler sees only the launcher.");
+    }
     return;
   }
+  if (known.has('cython-module')) return;
   const cython = found.has('cython_runtime') || found.has('cython-version') || (found.has('__pyx_') && found.has('PyInit_'));
   if (cython) {
     const version = [...found].find((f) => f.startsWith('Cython '));
-    out.add('cython', `Cython extension module${version ? ` (${version})` : ''}`, 0.85, 'Cython runtime names (cython_runtime, _cython_x_y)', version ? { cython: version.slice(7) } : {});
-    out.warn(
-      'A Cython extension module: Python code compiled to C and then to machine code, so there is no Python bytecode or source inside. Only native code can come back (with Ghidra, if it is set up); function and text names can still be read in its strings.',
-    );
+    out.add('cython-module', `Python extension module compiled with Cython${version ? ` (${version})` : ''}`, 0.95, 'Cython runtime names (cython_runtime, _cython_x_y)', version ? { cython: version.slice(7) } : {});
+    out.demote(NATIVE_HOSTS, 0.9);
+    out.warn(CYTHON_WARNING);
   }
 }

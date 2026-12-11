@@ -393,6 +393,8 @@ describe('Python handlers through the dispatcher', () => {
     ]);
     expect(entry.record.primary).toBe('myapp.py');
     expect(await fs.readFile(path.join(entry.outputDir, 'helpers.py'), 'utf8')).toContain('"from-helpers"');
+    // A layered run looks only at the files the program carries, not at the modules again.
+    expect(entry.record.children).toEqual({ scan: ['_files'] });
   });
 
   it('a single .pyc without pycdc: an outline', async () => {
@@ -416,6 +418,7 @@ describe('Python handlers through the dispatcher', () => {
     const entry = ok(await defaults(root).dispatcher.decompile(await writeFile(root, 'demo-1.0-py3-none-any.whl', whl)));
     expect(entry.handlerId).toBe('python-archive-unpack');
     expect(entry.record.primary).toBe('demo/__init__.py');
+    expect(entry.record.children).toEqual({ scan: true });
   });
 
   it('a zip application of bytecode: __main__ comes back as an outline', async () => {
@@ -428,6 +431,7 @@ describe('Python handlers through the dispatcher', () => {
     expect(entry.handlerId).toBe('python-archive-unpack');
     expect(entry.record.primary).toBe('__main__.py');
     expect(await listFiles(entry.outputDir)).toEqual(expect.arrayContaining(['__main__.py', 'lib/util.py']));
+    expect(entry.record.children).toBeUndefined();
   });
 });
 
@@ -541,9 +545,9 @@ describe('py2exe', () => {
 describe('Python compiled to machine code', () => {
   it('names Nuitka and says only native code comes back', async () => {
     const r = await detectBytes(buildElf({ sections: [{ name: '.rodata', data: 'compiled_function\u0000compiled_generator\u0000' }] }), 'app.bin');
-    expect(r.matches.find((x) => x.id === 'nuitka')?.label).toBe('Nuitka-compiled Python');
-    expect(r.matches[0]?.id).toBe('elf');
-    expect(r.warnings.join(' ')).toMatch(/Built with Nuitka.*Only native code can come back/);
+    expect(r.matches.find((x) => x.id === 'nuitka')?.label).toBe('Python program compiled with Nuitka');
+    expect(r.matches.map((x) => x.id)).toEqual(['nuitka', 'elf']);
+    expect(r.warnings.join(' ')).toMatch(/Compiled with Nuitka.*Only native code comes back/);
   });
 
   it('finds the Nuitka one-file launcher by its payload', async () => {
@@ -557,13 +561,21 @@ describe('Python compiled to machine code', () => {
 
   it('names a Cython extension module', async () => {
     const r = await detectBytes(buildElf({ sections: [{ name: '.rodata', data: 'cython_runtime\u0000_cython_3_0_11\u0000PyInit_fast\u0000' }] }), 'fast.so');
-    expect(r.matches.find((x) => x.id === 'cython')).toMatchObject({ label: 'Cython extension module (Cython 3.0.11)', details: { cython: '3.0.11' } });
-    expect(r.warnings.join(' ')).toMatch(/Cython extension module.*Only native code can come back/);
+    expect(r.matches.find((x) => x.id === 'cython-module')).toMatchObject({ label: 'Python extension module compiled with Cython (Cython 3.0.11)', details: { cython: '3.0.11' } });
+    expect(r.warnings.join(' ')).toMatch(/Compiled with Cython.*Only native code comes back/);
   });
 
   it('says nothing about ordinary programs', async () => {
     const r = await detectBytes(buildElf({ sections: [{ name: '.rodata', data: 'hello world\u0000' }] }), 'hello');
     expect(r.matches.map((x) => x.id)).not.toContain('nuitka');
-    expect(r.matches.map((x) => x.id)).not.toContain('cython');
+    expect(r.matches.map((x) => x.id)).not.toContain('cython-module');
+  });
+
+  it('adds the one-file note when the general probe already named Nuitka, once', async () => {
+    const elf = buildElf({ sections: [{ name: '.rodata', data: 'NUITKA_ONEFILE_PARENT\u0000' }] });
+    const r = await detectBytes(elf, 'app.bin');
+    expect(r.matches.filter((x) => x.id === 'nuitka')).toHaveLength(1);
+    expect(r.warnings.filter((w) => /Compiled with Nuitka/.test(w))).toHaveLength(1);
+    expect(r.warnings.join(' ')).toMatch(/one-file launcher/);
   });
 });

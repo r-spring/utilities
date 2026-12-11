@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import type { Availability, Handler, HandlerContext, HandlerEnvironment, HandlerOutcome, ToolInfo } from '../types.js';
 import { extractZip } from '../archive/zipExtract.js';
 import { availabilityOf, toolInfo } from './common.js';
+import { archiveChildren } from './zip.js';
 import { FILES_FOLDER, writeFrozenApp, type FrozenApp } from '../python/frozen.js';
 import { extractPy2exe } from '../python/py2exe.js';
 import { extractPyInstaller } from '../python/pyinstaller.js';
@@ -80,7 +81,10 @@ abstract class FrozenHandler extends PythonHandler {
       processTimeoutMs: ctx.env.processTimeoutMs,
     });
     if (ctx.signal.aborted) return { ok: false, message: 'Cancelled.', tool };
-    return { ok: true, primary: out.primary, language: out.language, warnings: out.warnings, tool };
+    // The modules are decompiled here; a layered run looks only at the other files the
+    // program carries (data, archives, libraries), where the Python runtime is skipped.
+    const hasFiles = await fs.stat(filesDir).then((s) => s.isDirectory(), () => false);
+    return { ok: true, primary: out.primary, language: out.language, warnings: out.warnings, tool, ...(hasFiles ? { children: { scan: [FILES_FOLDER] } } : {}) };
   }
 }
 
@@ -295,7 +299,10 @@ export class PythonArchiveHandler extends PythonHandler {
     }
     const produced = new Set(results.filter((r) => r.source !== 'none').map((r) => r.job.displayName));
     const primary = await pickPythonPrimary(ctx.outDir, ctx.format.id, written, produced);
-    return { ok: true, primary, language: primary?.endsWith('.py') ? 'python' : undefined, warnings, tool };
+    // An archive of plain files (a wheel holds source) is looked through like any other; one
+    // with bytecode is not, or every .pyc decompiled here would be decompiled again.
+    const children = result.written.some((r) => /\.py[co]$/i.test(r)) ? undefined : archiveChildren(result.written);
+    return { ok: true, primary, language: primary?.endsWith('.py') ? 'python' : undefined, warnings, tool, ...(children ? { children } : {}) };
   }
 }
 

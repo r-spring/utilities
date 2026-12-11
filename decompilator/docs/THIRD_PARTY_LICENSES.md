@@ -10,12 +10,24 @@ A download that does not match its pin is deleted and never run.
 
 ## In-process libraries
 
-The packaged extension bundles no third-party library: ZIP, CRX, asar, tar and
-Android binary XML are read by the extension's own code.
+The extension itself (`dist/extension.js`) bundles no third-party library: ZIP,
+CRX, asar, tar, xz and Android binary XML are read by the extension's own code.
+The MCP server (`dist/mcp.js`) bundles the MCP TypeScript SDK and the libraries
+it needs, listed below; CI (`.github/workflows/ai.yml`) lists what was bundled
+and fails on a licence outside MIT, ISC, BSD or Apache-2.0, or on a library
+missing from this table.
 
 | Library | License | Repo | Note |
 |---|---|---|---|
 | webcrack | MIT | https://github.com/j4k0xb/webcrack | optional dependency, used only when running from a source checkout; not in the packaged extension |
+| @modelcontextprotocol/sdk | MIT | https://github.com/modelcontextprotocol/typescript-sdk | the MCP server, in `dist/mcp.js` only |
+| zod | MIT | https://github.com/colinhacks/zod | MCP SDK dependency (message schemas), in `dist/mcp.js` only |
+| zod-to-json-schema | ISC | https://github.com/StefanTerdell/zod-to-json-schema | MCP SDK dependency, in `dist/mcp.js` only |
+| ajv | MIT | https://github.com/ajv-validator/ajv | MCP SDK dependency (JSON Schema checks), in `dist/mcp.js` only |
+| ajv-formats | MIT | https://github.com/ajv-validator/ajv-formats | ajv dependency, in `dist/mcp.js` only |
+| fast-deep-equal | MIT | https://github.com/epoberezkin/fast-deep-equal | ajv dependency, in `dist/mcp.js` only |
+| fast-uri | BSD-3-Clause | https://github.com/fastify/fast-uri | ajv dependency, in `dist/mcp.js` only |
+| json-schema-traverse | MIT | https://github.com/epoberezkin/json-schema-traverse | ajv dependency, in `dist/mcp.js` only |
 
 ## Tools downloaded on first use
 
@@ -29,6 +41,10 @@ Android binary XML are read by the extension's own code.
 | ilspycmd (ILSpy) | 11.2.0.10050 | MIT | https://github.com/icsharpcode/ILSpy, packages from https://www.nuget.org/packages/ilspycmd | .NET assemblies and single-file bundles |
 | .NET runtime | 10.0.16 | MIT | https://github.com/dotnet/runtime, files from https://builds.dotnet.microsoft.com | runs ilspycmd on macOS and Linux ARM64 when no .NET 10+ is installed |
 | WABT | 1.0.41 | Apache-2.0 | https://github.com/WebAssembly/wabt | WebAssembly (`wasm-decompile`, `wasm2wat`) |
+| 7-Zip | 26.06 | LGPL-2.1-or-later, parts BSD-3-Clause, unRAR restriction | https://github.com/ip7z/7zip (https://www.7-zip.org) | NSIS installers, MSI outside Windows, 7z, RAR, CAB, gzip, bzip2, xz, zstd, tar, ISO, deb, rpm, cpio, SquashFS. On Windows the official installer is downloaded and unpacked with 7-Zip's own `7zr.exe` (same version, LGPL-2.1-or-later) |
+| UPX | 5.3.1 | GPL-2.0-or-later with the UPX exception | https://github.com/upx/upx | unpacking programs packed with UPX (`upx -d`); Windows and Linux builds (none is published for macOS) |
+| innoextract | 1.9 | Zlib | https://github.com/dscharrer/innoextract (https://constexpr.org/innoextract/) | Inno Setup installers (up to Inno Setup 6.1); Windows and Linux x64 builds |
+| lessmsi | 2.12.10 | MIT | https://github.com/activescott/lessmsi | MSI packages on Windows, with their real file names |
 | pycdc and pycdas (Decompyle++) | commit b4289760 | GPL-3.0-only | https://github.com/zrax/pycdc; built by this repository's CI from that commit and published, with the exact source, in the pre-release https://github.com/r-spring/decompilator/releases/tag/tools-pycdc-b4289760 | Python bytecode to source, and its disassembly |
 
 The Java runtimes are GPL with the Classpath Exception. Decompilator only starts
@@ -48,6 +64,14 @@ never ships them.
   extension.
 - **GPL-2.0 with Classpath Exception (Temurin)**: downloaded unchanged from
   Adoptium's releases and run as a separate program.
+- **LGPL-2.1 (7-Zip)**: downloaded unchanged from the 7-Zip releases on GitHub
+  and run as a separate program; its licence file (`License.txt`) comes with it.
+  7-Zip's RAR code carries the unRAR restriction: it may be used to unpack RAR
+  files, never to rebuild the RAR compressor. Decompilator only unpacks.
+- **GPL-2.0 with the UPX exception (UPX)**: downloaded unchanged from the UPX
+  releases and run as a separate program (`upx -d`); never linked or shipped.
+- **Zlib (innoextract)**: downloaded unchanged; its licence files are in the
+  archive.
 - **GPL-3.0 (pycdc, pycdas)**: upstream publishes no binaries, so this
   repository's CI builds them from the pinned upstream commit and attaches the
   binaries, the GPL text and the corresponding source archive to the helper
