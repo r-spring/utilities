@@ -6,6 +6,7 @@ import type { HandlerRegistry } from '../core/registry.js';
 import type { Toolbox } from '../core/toolchain/toolbox.js';
 import { errorMessage, type Logger } from '../core/types.js';
 import { PromptPolicy, createAiService, describeCall, renderOutput, type AiService, type AiToolDefinition } from '../core/ai/index.js';
+import { validateInput } from '../core/ai/schema.js';
 import { serverArgs, setupCommand, type SetupTarget } from '../mcp/cli.js';
 import { readConfig } from './config.js';
 
@@ -79,7 +80,10 @@ function textResult(text: string): vscode.LanguageModelToolResult {
 function languageModelTool(svc: AiService, def: AiToolDefinition, logger: Logger): vscode.LanguageModelTool<Record<string, unknown>> {
   return {
     async prepareInvocation(options) {
-      const d = await describeCall(svc, def.name, options.input ?? {});
+      // A call with bad arguments is not asked about: invoke answers it with the reason.
+      const input = validateInput(def.inputSchema, options.input);
+      if (!input.ok) return { invocationMessage: `Decompilator: ${def.title.toLowerCase()}` };
+      const d = await describeCall(svc, def.name, input.value);
       if (!d.confirm) return { invocationMessage: d.invocation };
       const message = new vscode.MarkdownString();
       d.confirm.paragraphs.forEach((p, i) => {
