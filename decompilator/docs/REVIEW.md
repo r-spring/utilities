@@ -343,6 +343,25 @@ and strings, and UnityFS asset bundles are listed and unpacked. Not built: blutt
 version) and AssetRipper (GPL; asset objects are not read). Tested in CI on real files: Hermes, the
 IL2CPP games, a Flutter and a .NET for Android app; the rest on synthetic files.
 
+**Status (unreleased):** item 4 is done with pycdc, not PyLingual. PyInstaller programs (2.0 to 6.x,
+one-file and one-folder, Windows, Linux, macOS and `.app`; encrypted modules of PyInstaller 3 to 5
+decrypted with the key the program carries) and py2exe programs are unpacked by Decompilator's own
+reader, with no Python needed, and their modules decompiled with pycdc and pycdas (built here from
+commit b4289760, downloaded on first use); `.pyc`, zip applications, eggs, wheels and cx_Freeze
+libraries too. This is also Phase 3's PyInstaller chain, in one step. CI builds a program with
+PyInstaller 6 on Python 3.8, 3.11 and 3.13 on three systems, PyInstaller 5 with `--key` on 3.10,
+PyInstaller 6.22 on 3.14, py2exe on Windows, Nuitka and Cython on Linux. pycdc is good up to 3.8,
+fair on 3.9 and 3.10 and weak on 3.11 to 3.13; it cannot read 3.14, which gets an outline. Not done:
+PyLingual (it needs Python, PyTorch and its models, or a web service), decompyle3 (needs Python,
+stops at 3.8), unpacking Nuitka's one-file payload.
+
+**Status (unreleased):** item 8 is done: Lua 5.1 to 5.4 with unluac, LuaJIT with LuaJIT Decompiler
+v2 (Windows only; a bytecode listing elsewhere), Flash SWF with JPEXS FFDec, Ethereum bytecode with
+heimdall on all three systems (its Windows build made in this repository's CI), and, beyond the
+table, compiled AutoIt scripts with a built-in port of autoit-ripper. Each is tested in
+`bytecode.yml` on files compiled in CI by the real compilers. ljd, the other LuaJIT decompiler, was
+left out because it is Python.
+
 ## Phase 5. Native code: quality, not just coverage
 
 Native binaries are the hard case and where the output is weakest. One big `.c` file is not enough.

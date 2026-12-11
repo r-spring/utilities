@@ -32,6 +32,7 @@ const SEVEN_ZIP = `${GH}/ip7z/7zip/releases/download/26.06`;
 const UPX = `${GH}/upx/upx/releases/download/v5.3.1`;
 const PYCDC = `${GH}/r-spring/decompilator/releases/download/tools-pycdc-b4289760`;
 const CPP2IL = `${GH}/SamboyCoding/Cpp2IL/releases/download/2022.1.0-pre-release.21`;
+const HEIMDALL = `${GH}/Jon-Becker/heimdall-rs/releases/download/0.9.3`;
 
 export const MANIFEST: ToolManifest = {
   // ───────────────────────────── Java runtimes ─────────────────────────────
@@ -602,6 +603,121 @@ export const MANIFEST: ToolManifest = {
         size: 15_719_263,
         archive: 'none',
         entry: 'Cpp2IL',
+      },
+    },
+  },
+
+  // ───────────────────────────── Bytecode: Lua, LuaJIT, Flash, EVM, .NET deobfuscation ─────────────────────────────
+
+  // unluac is published only on SourceForge, as dated JARs (no GitHub releases).
+  // Hash: self-hashed; the file's MD5 d899ca3cd4cdf32005dfd638d7d447d3 equals the MD5 in
+  // SourceForge's own file feed (https://sourceforge.net/projects/unluac/rss?path=/Unstable).
+  unluac: {
+    id: 'unluac',
+    name: 'unluac',
+    version: '2025.12.23',
+    purpose: 'Decompiles Lua 5.0 to 5.4 bytecode',
+    homepage: 'https://sourceforge.net/projects/unluac/',
+    license: 'MIT',
+    downloads: everywhere({
+      url: 'https://downloads.sourceforge.net/project/unluac/Unstable/unluac_2025_12_23.jar',
+      sha256: '98be0fa84ac73ca66dce2842a2e4512226f4c611b6500dc96415571fc5538fcc',
+      size: 796_256,
+      archive: 'none',
+      entry: 'unluac_2025_12_23.jar',
+    }),
+  },
+
+  // LuaJIT Decompiler v2 is Windows-only (MSVC, Windows API), and its own release assets
+  // are replaced in place, so they cannot be pinned. This zip is built in this
+  // repository's CI (.github/workflows/tools-bytecode.yml) from
+  // upstream commit 6a8a0cec48fdf175dddaca5d3fbfe3aa59b5550a, with the one-line change
+  // described there, and holds the program, its MIT licence and BUILD.txt.
+  // Hash: GitHub digest of the helper pre-release asset.
+  'luajit-decompiler-v2': {
+    id: 'luajit-decompiler-v2',
+    name: 'LuaJIT Decompiler v2',
+    version: '6a8a0ce',
+    purpose: 'Decompiles LuaJIT bytecode (Windows only)',
+    homepage: 'https://github.com/marsinator358/luajit-decompiler-v2',
+    license: 'MIT',
+    downloads: {
+      'win32-x64': {
+        url: `${GH}/r-spring/decompilator/releases/download/tools-luajit-decompiler-v2-6a8a0ce/luajit-decompiler-v2-6a8a0ce-win-x64.zip`,
+        sha256: 'c1e8ba0de1a549bb64455a2b7070a7e9cf1141712c128c112aa17331698a2768',
+        size: 223_345,
+        archive: 'zip',
+        entry: 'luajit-decompiler-v2.exe',
+      },
+    },
+  },
+
+  // JPEXS FFDec: the official release zip (ffdec.jar at the top, its libraries in lib/).
+  // GPL-3: run only as a separate Java process, never bundled.
+  // Hash: GitHub digest of the release asset.
+  ffdec: {
+    id: 'ffdec',
+    name: 'JPEXS FFDec',
+    version: '26.6.0',
+    purpose: 'Decompiles Flash SWF ActionScript 1, 2 and 3',
+    homepage: 'https://github.com/jindrapetrik/jpexs-decompiler',
+    license: 'GPL-3.0-or-later',
+    downloads: everywhere({
+      url: `${GH}/jindrapetrik/jpexs-decompiler/releases/download/version26.6.0/ffdec_26.6.0.zip`,
+      sha256: '91ca988d223ba111e0c73b70b2c4929e1d042083cae9c5be13bf605c5f5c2615',
+      size: 23_557_555,
+      archive: 'zip',
+      entry: 'ffdec.jar',
+    }),
+  },
+
+  // heimdall publishes single binaries for Linux and macOS, none for Windows.
+  // Hashes: GitHub digests of the 0.9.3 release assets (tag commit 13ae7cb0).
+  // Windows: built from that same tag commit in this repository's CI
+  // (.github/workflows/tools-bytecode.yml, unchanged source, static CRT) and attached to
+  // the helper pre-release tools-heimdall-13ae7cb; hash: GitHub digest of that asset.
+  heimdall: {
+    id: 'heimdall',
+    name: 'heimdall',
+    version: '0.9.3',
+    purpose: 'Decompiles Ethereum (EVM) bytecode',
+    homepage: 'https://github.com/Jon-Becker/heimdall-rs',
+    license: 'MIT',
+    downloads: {
+      'win32-x64': {
+        url: `${GH}/r-spring/decompilator/releases/download/tools-heimdall-13ae7cb/heimdall-0.9.3-13ae7cb-win-x64.zip`,
+        sha256: 'e4450c636ee135cdeb196f231dc24c2d6aedc30b87a7fae2111902079de582a5',
+        size: 5_765_615,
+        archive: 'zip',
+        entry: 'heimdall.exe',
+      },
+      'linux-x64': {
+        url: `${HEIMDALL}/heimdall-linux-amd64`,
+        sha256: '8d58c97f56d584d5d0737d0d0895fc8c68b7b8b2b680f2a7842245789f0b4868',
+        size: 14_273_536,
+        archive: 'none',
+        entry: 'heimdall',
+      },
+      'linux-arm64': {
+        url: `${HEIMDALL}/heimdall-linux-arm64`,
+        sha256: 'ef1d236e5e194e1722e12552b66303d3172e0c4cc267b096f7bc8a053f168df8',
+        size: 13_474_592,
+        archive: 'none',
+        entry: 'heimdall',
+      },
+      'darwin-x64': {
+        url: `${HEIMDALL}/heimdall-macos-amd64`,
+        sha256: '5fd05a7ef935896592a81c99db031e887369897d482c408eb86ccdd53310be53',
+        size: 11_773_264,
+        archive: 'none',
+        entry: 'heimdall',
+      },
+      'darwin-arm64': {
+        url: `${HEIMDALL}/heimdall-macos-arm64`,
+        sha256: 'c279e92aa5a2178cb6327861f206eddee5d53209bb19a863915159b844cc0d23',
+        size: 11_773_328,
+        archive: 'none',
+        entry: 'heimdall',
       },
     },
   },

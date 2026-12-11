@@ -49,6 +49,33 @@
   **Decompilator: Copy MCP Server Setup** copies the `claude mcp add` or
   `codex mcp add` line for your install; the setting `decompilator.ai.mcpServer`
   (off by default) also offers the MCP server to VS Code.
+- **Python: PyInstaller programs** (Windows, Linux and macOS executables, one-file
+  and one-folder builds, the program inside a macOS `.app`; PyInstaller 2.0 to
+  6.x) are unpacked by Decompilator's own reader, with no Python needed. The
+  cookie is checked field by field and also found before a macOS code signature.
+  Modules come back as `.py`, the program's main script opens first, every module
+  is also kept as a `.pyc` with its header rebuilt in `_bytecode/`, the other files
+  go to `_files/`, and `_summary.md` lists what came back and what did not.
+  Encrypted modules (PyInstaller 3 to 5, `--key`) are decrypted with the key the
+  program carries (AES CFB and CTR); when it is missing, the summary says so.
+- **Python: py2exe programs**: the scripts in the `PYTHONSCRIPT` resource and the
+  library (beside the program or appended to it) come back the same way.
+- **Python bytecode** (`.pyc`, `.pyo`), **zip applications** (`.pyz`), **eggs**,
+  **wheels** and the `library.zip` of cx_Freeze: `.pyc` files are decompiled
+  with pycdc (Decompyle++), downloaded on first use like the other tools, and
+  pycdas writes the exact disassembly beside each file. Functions pycdc could not
+  finish are marked in the file and listed in the summary; definitions it never
+  reached are outlined at the end. The result says plainly how good pycdc is for
+  the version: good up to 3.8, fair for 3.9 and 3.10, weak for 3.11 to 3.13, and
+  3.14 gets an outline of classes, functions, names and strings. Declining the
+  download still gives the unpacked files and the outlines.
+- **Nuitka and Cython** binaries are named, with a plain message that they are
+  machine code and only native code can come back, now also in macOS programs;
+  Nuitka's one-file launcher is named as such (the program packed inside it is
+  not unpacked).
+- **Decompile Deeply** on a PyInstaller or py2exe program also looks through the
+  files it carries (`_files/`); a wheel of plain source is looked through like
+  any archive.
 - **Ghidra downloads too.** When no Ghidra is installed, Decompilator offers the
   pinned Ghidra 12.2 release (about 570 MB) with the JDK it needs, and asks every
   time, naming the size, even with `autoDownload` on. A Ghidra you installed still
@@ -91,6 +118,28 @@
 - **iOS apps**: binary property lists become XML; an executable the App Store
   encrypted (FairPlay) is reported as such, since only an iOS device can decrypt
   it; unencrypted executables go to Ghidra.
+- **Lua and LuaJIT bytecode.** Lua 5.1 to 5.4 decompile with unluac 2025.12.23
+  (on Java), LuaJIT with LuaJIT Decompiler v2 on Windows. Every chunk also gets a
+  listing of its functions, instructions and constants, which opens when no
+  decompiler can run (LuaJIT on macOS and Linux) or the decompiler fails.
+  Identify File Format names the version, the format and whether the file is
+  stripped (its local names and line numbers gone for good).
+- **Ethereum (EVM) bytecode**, raw or as hex text: heimdall 0.9.3 gives
+  Solidity-like source on Windows, macOS and Linux; the listing splits creation
+  from runtime code, decodes the compiler metadata (solc version, IPFS hash) and
+  lists the function selectors, naming well-known ones. heimdall publishes no
+  Windows build, so this repository's CI builds one from its 0.9.3 tag.
+- **Flash SWF** (uncompressed, zlib and LZMA): JPEXS FFDec 26.6.0 decompiles
+  ActionScript 1, 2 and 3; Decompilator itself lists the movie (stage, classes,
+  symbols, tags), saves its images, sounds and binary data, and offers a Flash
+  movie hidden in binary data as the next layer. Scaleform GFx files are
+  recognised.
+- **Compiled AutoIt scripts** (programs made with Aut2Exe, `.a3x` files): the
+  script and the files it embeds with `FileInstall` come back, built in (a port
+  of autoit-ripper). AutoIt 3.2.6 and later store tokens, so comments and layout
+  are lost; code, names and strings are the original ones.
+- **Manage Tools** lists unluac, LuaJIT Decompiler v2 (Windows), JPEXS FFDec and
+  heimdall.
 
 ## 0.3.0 (2026-12-11)
 

@@ -172,10 +172,63 @@ APK containers other than the .NET for Android test app, AABs, IPAs and .NET iOS
 apps, Unity Mono games, Unity IL2CPP on Android and iOS, Flutter on iOS, FairPlay
 detection, binary property lists and asset bundles.
 
-Detected, but no handler yet: PyInstaller bundles, Python and Lua bytecode, WiX
-bundles (Burn), other disc and filesystem images, SQLite and more. **Identify
-File Format** shows them with their details; **Decompile** says no handler takes
-them yet.
+Bytecode and compiled scripts (the tools are downloaded on first use like the
+others, and always from their pins):
+
+| Format | Tool | What you get |
+|---|---|---|
+| Lua 5.1 to 5.4 bytecode (`.luac`) | unluac 2025.12.23 (runs on Java) | Lua source, with a listing of every function's instructions, constants and upvalues beside it. Stripped bytecode is named as such: local names and line numbers are not in the file, so they cannot come back. If unluac fails, the listing opens instead. |
+| LuaJIT 2.0 and 2.1 bytecode | LuaJIT Decompiler v2 on Windows; a listing elsewhere | Lua source on Windows. On macOS and Linux, the listing: the LuaJIT decompiler used here is a Windows program. |
+| Ethereum (EVM) bytecode: raw (`.bin`, `.evm`) or hex text, with or without `0x` | heimdall 0.9.3 | Solidity-like source (`.sol`), and always a listing: creation code split from runtime code, the compiler metadata decoded (solc version, IPFS or Swarm hash), the disassembly, and the function selectors with the names of well-known ones. |
+| Flash `.swf`: uncompressed, zlib or LZMA | JPEXS FFDec 26.6.0 (runs on Java) | ActionScript 1, 2 and 3 under `scripts/`, opened at the document class; a listing of the movie (stage, classes, symbols, tags, which tool made it); its images, sounds and binary data under `assets/`. A Flash movie hidden in binary data (a loader) is offered as the next layer. Without FFDec, the listing and the assets. |
+| Compiled AutoIt scripts: programs made with Aut2Exe (32- and 64-bit), `.a3x` | built in (a port of autoit-ripper) | The `.au3` script and every file it embeds with `FileInstall`, under `files/` and offered as the next layer, with a listing of the archive. AutoIt 3.2.6 and later store the script as tokens: code, names and strings come back, comments and layout do not. Programs from AutoIt 3.2.0 to 3.2.5 hold the script text itself. |
+
+Not tested in CI: Lua 5.0; big-endian LuaJIT; Scaleform GFx movies (detected and
+listed, unit-tested only); AutoIt programs packed with UPX (UPX unpacks them
+first) or made with a modified AutoIt; heimdall and LuaJIT on Intel Macs and
+Linux on ARM.
+
+Detected, but no handler yet: WiX bundles (Burn), other disc and filesystem
+images, SQLite and more. **Identify File Format** shows them with their details;
+**Decompile** says no handler takes them yet.
+
+### Python
+
+No Python is needed: Decompilator reads the archives itself, and pycdc
+(Decompyle++) is downloaded on first use like the other tools (Windows x64,
+macOS, Linux).
+
+| Format | What you get |
+|---|---|
+| PyInstaller programs: Windows, Linux and macOS executables, one-file and one-folder builds, the program inside a macOS `.app` | The program's scripts and modules as `.py`, the main script opened first, each with its exact disassembly (`.dis.txt`, pycdas) beside it. `_bytecode/` holds every module as a `.pyc` with its header rebuilt, `_files/` the libraries and data, `_summary.md` what came back and what did not. Modules encrypted with PyInstaller's `--key` (versions 3 to 5) are decrypted with the key the program carries. Python's own library stays bytecode. |
+| py2exe programs | The same, from the scripts inside the program and the `library.zip` beside it. |
+| `.pyc` files | Source and disassembly. |
+| Zip applications (`.pyz`) | Unpacked; each `.pyc` decompiled next to it (a `__pycache__` file into its package). |
+
+How good the source is depends on the Python version, and each file says so:
+pycdc does well up to Python 3.8, fairly on 3.9 and 3.10, and weakly on 3.11 to
+3.13 (names, classes and signatures, but many function bodies incomplete; the
+disassembly is exact). It cannot read 3.14 yet: those files are outlines of the
+classes, functions, names and strings. Functions pycdc could not finish are
+marked in the file and listed in `_summary.md`; definitions it never reached are
+outlined at the end of the file. Comments and formatting never come back. If you
+decline the download, the built-in unpacker still gives the files and outlines.
+
+Nuitka programs and Cython modules are named, with a plain message: they are
+machine code, so no Python comes back, only Ghidra's C.
+
+CI builds the same program with PyInstaller 6.11.1 on Python 3.8, 3.11 and 3.13
+(Windows, macOS, Linux; one-file, one-folder and `.app`), PyInstaller 5.13.2 with
+`--key` on Python 3.10, PyInstaller 6.22.3 on Python 3.14, py2exe 0.14 on
+Windows, and Nuitka and Cython on Linux, and checks that every class and
+function name comes back, in the source or the disassembly. Not tested in CI:
+PyInstaller 2 to 4 and Python 2 (their formats are unit-tested), eggs, wheels
+and cx_Freeze libraries from real tools, Intel Macs and Linux on ARM.
+
+Only pycdc is used. decompyle3 and uncompyle6 need a Python installation and stop
+at Python 3.8, where pycdc is already good; PyLingual needs Python, PyTorch and
+large model downloads, or sends the code to a web service. None of them is
+zero-setup.
 
 ## Files inside files
 
@@ -332,6 +385,17 @@ C++ toolchain; if that fails, npm skips webcrack and everything else works.
   real Cpp2IL and ILSpy, then (on Linux) the Ghidra script that names the 2019
   game's native functions, run with Ghidra 12.2; a Flutter app and a .NET for Android app built in CI
   from `test/fixtures/mobile/` and decompiled. Windows, macOS and Linux.
+- Bytecode tests (`test/integration/bytecode.itest.ts`, workflow `bytecode.yml`):
+  Lua 5.1 to 5.4 and LuaJIT compiled from the same script, plain and stripped;
+  a Solidity contract compiled with solc; Flash movies compiled with Haxe in all
+  three compressions; AutoIt scripts compiled with AutoIt's own Aut2Exe (3.3 and
+  3.2) on Windows. Each is decompiled with the downloaded tool on Windows, macOS
+  and Linux and checked for the original names and strings.
+- Python integration tests (`.github/workflows/python.yml`): a small program
+  built in CI by `test/fixtures/python/build.sh` with PyInstaller, py2exe,
+  Nuitka and Cython on several Python versions, decompiled with the downloaded
+  pycdc; the job summary lists, for every name, whether it came back as source,
+  outline or disassembly.
 - Extension-host test (`npm run test:exthost`): a real VS Code runs Decompile on
   a CRX and a JAR and reads the result back from `decompilator:/`, and Decompile
   Deeply on a zip holding a JAR (Linux in CI).
