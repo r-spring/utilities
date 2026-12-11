@@ -1,9 +1,12 @@
 import * as fs from 'node:fs/promises';
+import { constants as fsConstants } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { Availability, Handler, HandlerContext, HandlerEnvironment, HandlerOutcome, Logger, ToolInfo } from '../types.js';
 import { runProcess, describeRunFailure } from '../process/run.js';
 import type { Lookup } from '../toolchain/toolbox.js';
+import { findSiblingPdb, readNativeTraits, type NativeTraits } from '../detect/native.js';
+import { prepareGhidra } from '../native/ghidraNatives.js';
 import { availabilityOf, exists, extensionForFormat, lineSplitter, stageInput, toolInfo } from './common.js';
 
 /** Seconds Ghidra may spend on one function before the script moves on. */
@@ -34,11 +37,13 @@ const FALLBACK_VMARGS = [
 ];
 
 /**
- * Ghidra headless (user-installed; never downloaded). Ghidra is started the way its
- * `analyzeHeadless` launcher starts it, but with Java from the toolbox and without a
- * shell script in between: `java <launch.properties VM args> -cp Utility.jar
- * ghidra.Ghidra ghidra.app.util.headless.AnalyzeHeadless ...`. Ghidra needs a JDK
- * (it compiles the post-script); the toolbox finds one or downloads Temurin JDK 25.
+ * Ghidra headless: the user's installation, else the pinned Ghidra download (after a
+ * prompt naming its size). Ghidra is started the way its `analyzeHeadless` launcher
+ * starts it, but with Java from the toolbox and without a shell script in between:
+ * `java <launch.properties VM args> -cp Utility.jar ghidra.Ghidra
+ * ghidra.app.util.headless.AnalyzeHeadless ...`. Ghidra needs a JDK (it compiles the
+ * post-script); the toolbox finds one or downloads Temurin JDK 25. A PDB next to a
+ * Windows program is handed to Ghidra with it.
  *
  * The post-script `scripts/ghidra/DecompilatorExport.java` writes one C file per
  * function, an index (functions, addresses, sizes, decompile status), the defined
@@ -55,8 +60,10 @@ export class GhidraHandler implements Handler {
 
   private async lookups(env: HandlerEnvironment): Promise<Lookup[]> {
     const ghidra = await env.toolbox.lookupGhidra();
-    if (!ghidra.found) return [ghidra];
-    return [ghidra, await env.toolbox.lookupJava(ghidra.tool.javaMin ?? 21, true)];
+    // Not installed and not downloadable: nothing else matters.
+    if (!ghidra.found && !ghidra.download) return [ghidra];
+    // Found, or offered as a download: the JDK it needs is asked about in the same prompt.
+    return [ghidra, await env.toolbox.lookupJava(env.toolbox.ghidraJavaMin(ghidra), true)];
   }
 
   async available(env: HandlerEnvironment): Promise<Availability> {
@@ -85,8 +92,12 @@ export class GhidraHandler implements Handler {
     if (!(await exists(utilityJar))) {
       return { ok: false, message: `This Ghidra installation is incomplete: ${utilityJar} is missing.`, tool };
     }
+    // macOS and Linux ARM64: build the decompiler and demangler once (managed Ghidra only).
+    const prepWarnings = await prepareGhidra(ghidra, { signal: ctx.signal, progress: ctx.progress, logger });
 
     const staged = await stageInput(ctx, extensionForFormat(ctx.format.id, ctx.input.name));
+    const traits = await readNativeTraits(ctx.input.path).catch(() => undefined);
+    const pdbNote = await stagePdb(ctx.input.path, staged, traits, logger);
     const projectDir = path.join(ctx.tempDir, 'project');
     await fs.mkdir(projectDir, { recursive: true });
     const scriptLog = path.join(ctx.tempDir, 'ghidra-script.log');
@@ -173,7 +184,8 @@ export class GhidraHandler implements Handler {
       const hint = scriptErrors ? ` Script log: ${scriptErrors}` : '';
       return { ok: false, message: `${describeRunFailure(r, 'Ghidra', processTimeoutMs)}${details}${hint}`, tool };
     }
-    const warnings: string[] = [];
+    const warnings: string[] = [...prepWarnings];
+    if (pdbNote) warnings.push(pdbNote);
     if (!r.ok) {
       warnings.push(
         r.timedOut ? 'Ghidra ran out of time; the output is incomplete.' : `Ghidra exited with code ${r.exitCode ?? '?'}; the output may be incomplete.`,
@@ -191,6 +203,28 @@ export class GhidraHandler implements Handler {
     const primary = status?.primary && (await exists(path.join(ctx.outDir, ...status.primary.split('/')))) ? status.primary : 'index.md';
     return { ok: true, primary, language: primary.endsWith('.c') ? 'c' : 'markdown', warnings, tool };
   }
+}
+
+/**
+ * Ghidra finds a PDB next to the program it imports. The program is staged under a
+ * safe name, so the PDB it names (or `<program>.pdb`) is copied from beside the
+ * original into the staging folder under the name the program records. Returns a
+ * warning when a PDB is named but not found.
+ */
+export async function stagePdb(original: string, staged: string, traits: NativeTraits | undefined, logger: Logger): Promise<string | undefined> {
+  if (traits?.format !== 'pe') return undefined;
+  const recorded = traits.pdb?.path;
+  const found = await findSiblingPdb(original, recorded);
+  if (!found) {
+    return recorded
+      ? `The program names the debug symbols "${recorded}", which were not found next to it; names and types come from analysis only. Put the .pdb file next to the program and run "Decompile Again".`
+      : undefined;
+  }
+  const base = recorded?.split(/[\\/]/).pop();
+  const name = base && /^[A-Za-z0-9 _.()+-]{1,120}\.pdb$/i.test(base) ? base : `${path.basename(staged, path.extname(staged))}.pdb`;
+  await fs.copyFile(found, path.join(path.dirname(staged), name), fsConstants.COPYFILE_FICLONE);
+  logger.info(`using debug symbols ${found}`);
+  return undefined;
 }
 
 /** Ghidra's VM arguments for this platform, from its own LaunchSupport. */

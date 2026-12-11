@@ -3,7 +3,7 @@ import { folderStats } from '../core/cache.js';
 import type { ToolchainManager } from '../core/toolchain/manager.js';
 import { forgetJavaInfo } from '../core/toolchain/runtimes.js';
 import { describeRow, toolRows, type ToolRow } from '../core/toolchain/status.js';
-import type { Toolbox } from '../core/toolchain/toolbox.js';
+import { LARGE_DOWNLOAD_BYTES, type Toolbox } from '../core/toolchain/toolbox.js';
 import { errorMessage, type Logger } from '../core/types.js';
 import { formatBytes } from '../core/util/bytes.js';
 
@@ -66,7 +66,20 @@ function actionsFor(row: ToolRow, manager: ToolchainManager, logger: Logger): Ac
     actions.push({
       label: `$(cloud-download) ${verb}`,
       description: `${formatBytes(dl.size)} from ${dl.host}, ${dl.license}`,
-      run: () => install(manager, row.managedId ?? '', `${dl.name} ${dl.version}`, logger),
+      run: async () => {
+        if (dl.size >= LARGE_DOWNLOAD_BYTES) {
+          const ok = await vscode.window.showWarningMessage(
+            `Download ${dl.name} ${dl.version} (${formatBytes(dl.size)}) from ${dl.host}?`,
+            {
+              modal: true,
+              detail: `${dl.url}\n${dl.license}\n\nIt takes about twice that on disk once unpacked, in:\n${manager.root}\n\nThe file is checked against the size and SHA-256 recorded in Decompilator before it is unpacked.`,
+            },
+            'Download',
+          );
+          if (ok !== 'Download') return;
+        }
+        await install(manager, row.managedId ?? '', `${dl.name} ${dl.version}`, logger);
+      },
     });
   }
   if (row.installed && row.managedId) {

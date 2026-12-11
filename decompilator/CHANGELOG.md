@@ -49,6 +49,18 @@
   **Decompilator: Copy MCP Server Setup** copies the `claude mcp add` or
   `codex mcp add` line for your install; the setting `decompilator.ai.mcpServer`
   (off by default) also offers the MCP server to VS Code.
+- **Ghidra downloads too.** When no Ghidra is installed, Decompilator offers the
+  pinned Ghidra 12.2 release (about 570 MB) with the JDK it needs, and asks every
+  time, naming the size, even with `autoDownload` on. A Ghidra you installed still
+  comes first. On macOS and Linux ARM64, where Ghidra's release has no decompiler
+  program, it is built once from the sources inside the release.
+- **What a native program carries** is shown by Identify File Format: a PDB or
+  DWARF debug information, symbols or none, C++ RTTI, Go, Rust or Swift, with
+  plain notes on which names will come back. A PDB next to a Windows program is
+  handed to Ghidra. On macOS, `main` is found under its own name instead of
+  `entry`.
+- **Native tests on three systems**: a new workflow compiles C and C++ programs with
+  MSVC (with and without a PDB), clang and gcc and decompiles them with Ghidra.
 - **Mobile apps and game engines.** An APK, AAB or IPA built with React Native,
   .NET for Android / MAUI, Unity or Flutter is recognised, and **Decompile** takes
   out what the app is written in and follows it: the Hermes bundle, the .NET
