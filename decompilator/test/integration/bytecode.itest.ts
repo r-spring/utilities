@@ -303,6 +303,63 @@ describe('Flash SWF', () => {
     expect(entry.record.primary).toBe('demo-fws.listing.txt');
     const text = await primaryText(entry);
     for (const c of HAXE_CLASSES) expect(text, c).toContain(c);
-    expect(text).toMatch(/Uncompressed \(FWS\), SWF version 11/);
+    // Haxe's --swf-version names the Flash Player version; the file's own version differs.
+    expect(text).toMatch(/Uncompressed \(FWS\), SWF version \d+, \d+ bytes unpacked/);
   });
+});
+// ---------------------------------------------------------------------------
+// AutoIt: compiled in CI by Aut2Exe (test/fixtures/bytecode/autoit/build.ps1)
+// ---------------------------------------------------------------------------
+
+/** Code lines without comments, directives or blank lines; spaces and case ignored (AutoIt ignores case). */
+function au3Code(text: string): string[] {
+  return text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith(';') && !l.startsWith('#'))
+    .map((l) => l.replace(/\s+/g, '').toLowerCase());
+}
+
+describe('AutoIt', () => {
+  const dir = path.join(BYTECODE, 'autoit');
+  const cases = [
+    { file: 'fixture-x86.exe', version: 'EA06', form: 'tokens' },
+    { file: 'fixture-x64.exe', version: 'EA06', form: 'tokens' },
+    { file: 'fixture.a3x', version: 'EA06', form: 'tokens' },
+    { file: 'fixture-3.2.exe', version: 'EA05', form: 'text' },
+    { file: 'fixture-3.2u.exe', version: 'EA05', form: undefined },
+  ];
+
+  for (const c of cases) {
+    it(`${c.file}: ${c.version}, the script and its FileInstall file recovered`, async () => {
+      const full = path.join(dir, c.file);
+      const report = await detectBytes(await read(full), c.file);
+      const match = report.matches[0];
+      expect(match?.id, report.matches.map((m) => m.id).join(', ')).toBe('autoit-script');
+      expect(match?.details).toMatchObject({ version: c.version, files: 1 });
+      if (c.form) expect(match?.details['scriptForm']).toBe(c.form);
+      if (c.file.endsWith('.exe')) expect(match?.details['container']).toBe('program');
+
+      const entry = ok(await dispatcher.decompile(full));
+      expect(entry.handlerId).toBe('autoit-ripper');
+      expect(entry.record.warnings.join(' ')).not.toMatch(/AU3 archive:|could not be recovered/);
+      expect(entry.record.primary).toMatch(/\.au3$/);
+      const script = await primaryText(entry);
+      expect(script).not.toContain('the script stops here');
+      expect(script).toContain('deposit must be positive');
+      expect(script).toContain('decompilator');
+      expect(script).toMatch(/Func\s+Deposit\s*\(/i);
+      // Every line of code comes back; only comments and layout may differ.
+      const source = await fs.readFile(path.join(dir, 'src', 'fixture.au3'), 'utf8');
+      expect(au3Code(script)).toEqual(au3Code(source));
+      if (c.form === 'tokens') expect(entry.record.warnings.join(' ')).toMatch(/comments, blank lines/);
+
+      expect(entry.record.children?.files?.map((f) => f.path)).toEqual(['files/payload.txt']);
+      const payload = await read(path.join(entry.outputDir, 'files', 'payload.txt'));
+      expect(Buffer.from(payload).equals(Buffer.from(await read(path.join(dir, 'src', 'payload.txt'))))).toBe(true);
+      const listing = await fs.readFile(path.join(entry.outputDir, `${c.file}.autoit.txt`), 'utf8');
+      expect(listing).toContain(`AU3 archive ${c.version}`);
+      expect(listing).toContain('-> files/payload.txt');
+    });
+  }
 });

@@ -51,11 +51,51 @@ jobs:
           path: build/bytecode
           if-no-files-found: error
 
+  # Compiled AutoIt scripts, made with AutoIt's own Aut2Exe (Windows only). AutoIt is
+  # freeware whose licence allows copying it and freely distributing compiled scripts;
+  # it is used here only, never shipped. AutoIt publishes no checksums, so the hashes
+  # are from our own download of these archive files.
+  autoit-fixtures:
+    name: autoit fixtures (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download AutoIt 3.3.18.0 and 3.2.4.9
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pins = @(
+            @{ Url = 'https://www.autoitscript.com/autoit3/files/archive/autoit/autoit-v3.3.18.0.zip'; Sha = 'ceb666a993a9f62621c3a0d4ee602774b2e7f543de1f08ec0380632ee3f89beb'; Size = 17324391; Dir = 'build/autoit33' },
+            @{ Url = 'https://www.autoitscript.com/autoit3/files/archive/autoit/autoit-v3.2.4.9.zip'; Sha = '38619bb8ee2dd428fec49a0776bdfdcdea3d348acaac1aafcf64c2f6b91b2958'; Size = 6014601; Dir = 'build/autoit32' }
+          )
+          foreach ($pin in $pins) {
+            $zip = "$($pin.Dir).zip"
+            New-Item -ItemType Directory -Force (Split-Path $zip) | Out-Null
+            Invoke-WebRequest -Uri $pin.Url -OutFile $zip -MaximumRetryCount 3 -RetryIntervalSec 5
+            $size = (Get-Item $zip).Length
+            $sha = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+            if ($size -ne $pin.Size -or $sha -ne $pin.Sha) { throw "$($pin.Url): got $size bytes, sha256 $sha" }
+            Expand-Archive $zip -DestinationPath $pin.Dir
+          }
+
+      - name: Compile the AutoIt fixtures
+        run: ./test/fixtures/bytecode/autoit/build.ps1 -Out build/bytecode/autoit -AutoIt33 build/autoit33/install -AutoIt32 build/autoit32
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: autoit-fixtures
+          path: build/bytecode/autoit
+          if-no-files-found: error
+
   # The pipeline with every tool downloaded from its pin, on every OS. The toolbox
   # sees an empty environment, so nothing installed on the runner is used.
   integration:
     name: integration (${{ matrix.os }})
-    needs: fixtures
+    needs: [fixtures, autoit-fixtures]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -80,6 +120,11 @@ jobs:
         with:
           name: bytecode-fixtures
           path: build/bytecode
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: autoit-fixtures
+          path: build/bytecode/autoit
 
       - name: Cache the downloaded tools
         uses: actions/cache@v6

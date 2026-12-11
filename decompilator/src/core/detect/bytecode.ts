@@ -5,6 +5,7 @@ import { describeLua } from '../bytecode/lua.js';
 import { describeLuajit } from '../bytecode/luajit.js';
 import { analyzeEvm, plausibleEvm, readEvmInput } from '../bytecode/evm.js';
 import { documentClass, obfuscatedNames, parseSwf, swfHeader, swfSummary, type SwfHeader } from '../bytecode/swf.js';
+import { AU3_MAGIC, SCRIPT_TOKENS, SCRIPT_UNICODE, findAu3, readAu3 } from '../bytecode/autoit.js';
 
 /**
  * Detection for the bytecode formats: Lua, LuaJIT, Flash SWF, EVM. Called from detect/index.ts with
@@ -33,7 +34,43 @@ export async function probeBytecode(ctx: BytecodeProbeContext): Promise<void> {
   if (matchAt(ctx.head, 0, '\u001bLua')) await probeLua(ctx);
   else if (matchAt(ctx.head, 0, '\u001bLJ')) await probeLuajit(ctx);
   else if (swf) await probeSwf(ctx, swf);
-  else await probeEvm(ctx);
+  else if (!(await probeAutoit(ctx))) await probeEvm(ctx);
+}
+
+// ---------------------------------------------------------------------------
+// Compiled AutoIt scripts: an AU3 archive in a Windows program, or an .a3x file
+// ---------------------------------------------------------------------------
+
+/** Programs up to this size are searched for the AU3 marker. */
+const AU3_SCAN_LIMIT = 64 * 1024 * 1024;
+
+async function probeAutoit({ src, head, out }: BytecodeProbeContext): Promise<boolean> {
+  // Only Windows programs and bare .a3x archives; the search reads the whole file.
+  if (!matchAt(head, 0, 'MZ') && !matchAt(head, 0, [...AU3_MAGIC])) return false;
+  if (src.size < 64 || src.size > AU3_SCAN_LIMIT) return false;
+  const bytes = src.size <= head.length ? head.subarray(0, src.size) : await src.read(0, src.size);
+  const found = findAu3(bytes);
+  const first = found[0];
+  if (!first) return false;
+  const archive = readAu3(bytes, first, { contents: false });
+  const script = archive.entries.find((e) => e.kind === 'script');
+  const files = archive.entries.filter((e) => e.kind === 'file');
+  const scriptName = script?.name ? script.name.split(/[\\/]/).pop() : undefined;
+  const details: Record<string, DetailValue> = {
+    version: first.version,
+    offset: first.offset,
+    container: first.offset === 0 ? 'a3x' : 'program',
+    files: files.length,
+  };
+  if (scriptName) details['script'] = scriptName;
+  if (script) details['scriptForm'] = script.type === SCRIPT_TOKENS ? 'tokens' : script.type === SCRIPT_UNICODE ? 'unicode text' : 'text';
+  if (archive.problems.length) details['problems'] = archive.problems;
+  if (found.length > 1) out.note(`${found.length} AU3 archives were found; the first is read.`);
+  const traits = [first.version === 'EA05' ? 'AutoIt 3.2.0 to 3.2.5' : 'AutoIt 3.2.6 or later', scriptName ?? '', files.length ? `${files.length} embedded file${files.length === 1 ? '' : 's'}` : ''].filter(Boolean);
+  const confidence = script ? 0.99 : 0.6;
+  if (!script) out.note(`The AU3 marker is there but no script could be read from it: ${archive.problems[0] ?? 'it may come from a modified AutoIt'}`);
+  out.add('autoit-script', `Compiled AutoIt script (${traits.join(', ')})`, confidence, `"AU3!${first.version}" archive at byte ${first.offset}`, details);
+  return true;
 }
 
 async function wholeFile(src: ByteSource, head: Uint8Array): Promise<Uint8Array | undefined> {
