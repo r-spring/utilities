@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MANIFEST, ilspyNeedsDotnet } from '../src/core/toolchain/manifest.js';
 import { PLATFORMS } from '../src/core/toolchain/types.js';
 
-const ALLOWED_HOSTS = ['github.com', 'api.nuget.org', 'builds.dotnet.microsoft.com'];
+const ALLOWED_HOSTS = ['github.com', 'api.nuget.org', 'builds.dotnet.microsoft.com', 'downloads.sourceforge.net'];
 
 describe('the pinned tool manifest', () => {
   it('pins every download by https URL, SHA-256 and size', () => {

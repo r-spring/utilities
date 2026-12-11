@@ -1,0 +1,1 @@
+decompilator payload: a file the script embeds with FileInstall.

@@ -1,0 +1,136 @@
+name: Bytecode
+
+# Real compilers and real tools for the bytecode formats (Lua, LuaJIT, Flash, EVM,
+# AutoIt, obfuscated .NET). Unit tests for their parsers run in ci.yml with the rest.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bytecode-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Fixtures compiled here from test/fixtures/bytecode, shared by every OS below.
+  fixtures:
+    name: fixtures (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      # Haxe compiles the Flash fixtures (it writes SWF itself; no Adobe SDK).
+      - name: Install Lua 5.1 to 5.4, LuaJIT and Haxe
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends lua5.1 lua5.2 lua5.3 lua5.4 luajit xxd haxe
+
+      # The Solidity compiler, for the fixtures only.
+      - name: Download solc
+        env:
+          SOLC_URL: https://github.com/argotorg/solidity/releases/download/v0.9.0/solc-static-linux
+          # GitHub digest of the release asset.
+          SOLC_SHA256: 6e88607e4b42b2bf5094d2e4722c2b0f00da68221887f2a65ceaec6e68e1e08c
+        run: |
+          mkdir -p build/bin
+          curl -fsSL --retry 3 -o build/bin/solc "$SOLC_URL"
+          echo "$SOLC_SHA256  build/bin/solc" | sha256sum -c -
+          chmod +x build/bin/solc
+
+      - name: Build the fixtures
+        run: SOLC="$PWD/build/bin/solc" bash test/fixtures/bytecode/build.sh build/bytecode lua evm swf
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bytecode-fixtures
+          path: build/bytecode
+          if-no-files-found: error
+
+  # Compiled AutoIt scripts, made with AutoIt's own Aut2Exe (Windows only). AutoIt is
+  # freeware whose licence allows copying it and freely distributing compiled scripts;
+  # it is used here only, never shipped. AutoIt publishes no checksums, so the hashes
+  # are from our own download of these archive files.
+  autoit-fixtures:
+    name: autoit fixtures (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download AutoIt 3.3.18.0 and 3.2.4.9
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pins = @(
+            @{ Url = 'https://www.autoitscript.com/autoit3/files/archive/autoit/autoit-v3.3.18.0.zip'; Sha = 'ceb666a993a9f62621c3a0d4ee602774b2e7f543de1f08ec0380632ee3f89beb'; Size = 17324391; Dir = 'build/autoit33' },
+            @{ Url = 'https://www.autoitscript.com/autoit3/files/archive/autoit/autoit-v3.2.4.9.zip'; Sha = '38619bb8ee2dd428fec49a0776bdfdcdea3d348acaac1aafcf64c2f6b91b2958'; Size = 6014601; Dir = 'build/autoit32' }
+          )
+          foreach ($pin in $pins) {
+            $zip = "$($pin.Dir).zip"
+            New-Item -ItemType Directory -Force (Split-Path $zip) | Out-Null
+            Invoke-WebRequest -Uri $pin.Url -OutFile $zip -MaximumRetryCount 3 -RetryIntervalSec 5
+            $size = (Get-Item $zip).Length
+            $sha = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+            if ($size -ne $pin.Size -or $sha -ne $pin.Sha) { throw "$($pin.Url): got $size bytes, sha256 $sha" }
+            Expand-Archive $zip -DestinationPath $pin.Dir
+          }
+
+      - name: Compile the AutoIt fixtures
+        run: ./test/fixtures/bytecode/autoit/build.ps1 -Out build/bytecode/autoit -AutoIt33 build/autoit33/install -AutoIt32 build/autoit32
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: autoit-fixtures
+          path: build/bytecode/autoit
+          if-no-files-found: error
+
+  # The pipeline with every tool downloaded from its pin, on every OS. The toolbox
+  # sees an empty environment, so nothing installed on the runner is used.
+  integration:
+    name: integration (${{ matrix.os }})
+    needs: [fixtures, autoit-fixtures]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      DECOMPILATOR_IT_BYTECODE: ${{ github.workspace }}/build/bytecode
+      DECOMPILATOR_IT_TOOLCHAIN: ${{ github.workspace }}/build/toolchain
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: bytecode-fixtures
+          path: build/bytecode
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: autoit-fixtures
+          path: build/bytecode/autoit
+
+      - name: Cache the downloaded tools
+        uses: actions/cache@v6
+        with:
+          path: build/toolchain
+          key: toolchain-bytecode-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/core/toolchain/manifest.ts') }}
+
+      - name: Integration tests
+        run: npx vitest run --config vitest.integration.config.mjs test/integration/bytecode.itest.ts

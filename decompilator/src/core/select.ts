@@ -138,6 +138,11 @@ export function interestRank(formatId: string | undefined): number {
       'javascript-metro',
       'wasm',
       'upx-packed',
+      'lua-bytecode',
+      'luajit-bytecode',
+      'evm-bytecode',
+      'swf',
+      'autoit-script',
     ].includes(formatId)
   ) {
     return 0;
