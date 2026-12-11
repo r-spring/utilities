@@ -91,18 +91,36 @@ gets a message saying so. **Decompilator: Manage Tools** shows where each tool
 was found, its version or what would be downloaded, and installs, updates or
 removes downloads; **Clear Downloaded Tools** deletes them all.
 
-You install Ghidra yourself (it is about 570 MB):
+Native programs use Ghidra. A Ghidra you installed comes first
+(`decompilator.ghidra.path`, `GHIDRA_INSTALL_DIR`, or `ghidraRun` on `PATH`);
+otherwise Decompilator offers to download Ghidra 12.2 (about 570 MB, about
+twice that unpacked). It asks before that download every time and names its
+size, even when `decompilator.toolchain.autoDownload` is on.
 
 | Format | Tool | What you get |
 |---|---|---|
 | PE (EXE, DLL), ELF, Mach-O | Ghidra 11.x or 12.x, headless | One C file per function under `functions/`, `index.md` and `functions.tsv` (name, address, size, decompile status), `strings.txt`, `imports.txt`, `exports.txt`. `main` (or `WinMain`, `DllMain`, else an entry point) opens first. |
 
-Point `decompilator.ghidra.path` at the Ghidra folder, or set
-`GHIDRA_INSTALL_DIR`, or put `ghidraRun` on `PATH`. Ghidra needs a JDK (Ghidra
-12.2 needs JDK 25); when none is found, Decompilator downloads Temurin JDK 25
-the same way as the other tools. Each function gets up to 60 seconds; the ones
-that fail or time out are marked in the index. CI runs Ghidra 12.2 on Linux;
-Ghidra 11.x and other operating systems are not tested.
+Ghidra needs a JDK (Ghidra 12.2 needs JDK 25); when none is found, Decompilator
+downloads Temurin JDK 25 with it. Ghidra's release has its decompiler program
+only for Windows x64 and Linux x64, so on macOS and Linux ARM64 Decompilator
+builds it once from the sources inside the downloaded release (CI tests this on
+macOS; Linux ARM64 is not tested). That needs a C++ compiler: on macOS, Apple's
+command line developer tools (`xcode-select --install`). A Ghidra you installed
+yourself must have it already (Ghidra's `support/buildNatives`).
+
+A PDB next to a Windows program (under the name the program records, or
+`<program>.pdb`) gives Ghidra the function names and types. **Identify File
+Format** shows what a native program carries: a PDB or DWARF debug information,
+a symbol table or none, C++ run-time type information, Go, Rust or Swift. Without
+symbols, functions get placeholder names such as `FUN_140001000`: the logic
+decompiles, the original names do not come back.
+
+Each function gets up to 60 seconds; the ones that fail or time out are marked
+in the index. CI compiles small C and C++ programs and decompiles them with the
+downloaded Ghidra 12.2 on Windows (MSVC, with and without a PDB), macOS (clang)
+and Linux (gcc; the download starts from an empty folder on every run). Ghidra
+11.x is not tested.
 
 Every external program runs with a time limit
 (`decompilator.processTimeoutMinutes`), and cancelling stops it and everything
@@ -196,6 +214,64 @@ The path settings, `autoDownload` and `confirmExternalProcess` can only be set
 in user (machine) settings, never by a workspace. Decompiling is turned off in Restricted Mode, because it runs
 external programs; identifying formats and viewing saved results still work.
 
+## Use it from an AI agent
+
+An agent gets seven tools: `identify`, `decompile` (it follows nested layers;
+`deep: true` opens all of them), `list_results`, `list_files`, `read_file`
+(paged), `search` (plain text or a regular expression) and `tool_status`.
+`decompile` returns a result id; the other tools take it.
+
+### In VS Code
+
+Agent mode in VS Code chat sees the tools as `decompilator_identify`,
+`decompilator_decompile` and so on (`#decompilatorDecompile` names one in a
+prompt). VS Code asks before every call that reads a file or a result, naming
+it; decompiling also asks before each external program and each download, as
+the Decompile command does, and is off in Restricted Mode. Listing results and
+tool status run without asking.
+
+The setting `decompilator.ai.mcpServer` also offers the MCP server below to VS
+Code, limited to the open folders. It is off by default because the tools above
+already do the same.
+
+### Claude Code, Codex and other MCP clients
+
+The extension ships an MCP server, `dist/mcp.js`, in its install folder. It runs
+with Node.js 20 or later and talks over stdio. **Decompilator: Copy MCP Server
+Setup** copies the line below for your install and open folders. By hand, naming
+the folders it may read:
+
+```sh
+claude mcp add decompilator -- node ~/.vscode/extensions/r-spring.decompilator-<version>/dist/mcp.js --allow ~/samples
+codex mcp add decompilator -- node ~/.vscode/extensions/r-spring.decompilator-<version>/dist/mcp.js --allow ~/samples
+```
+
+In PowerShell write the path as
+`"$env:USERPROFILE\.vscode\extensions\r-spring.decompilator-<version>\dist\mcp.js"`.
+`<version>` is the installed version (`code --list-extensions --show-versions`);
+the folder changes when the extension updates, so add the server again then.
+
+- **Only what you allow.** Files outside the `--allow` folders (repeat the option
+  for more) are refused, through links and `..` too; a relative path is read
+  from the first folder. Saved results can be read only if they were made from
+  an allowed file.
+- **No network.** The server never downloads. It uses the tools the extension
+  downloaded (install them with **Manage Tools**) and the same saved results,
+  under `<user data>/User/globalStorage/r-spring.decompilator/` (`toolchain/`
+  and `cache/`). `<user data>` is `%APPDATA%\Code` on Windows,
+  `~/Library/Application Support/Code` on macOS and `~/.config/Code` on Linux;
+  for Insiders, VSCodium, Cursor or Windsurf the server picks that editor's
+  folder from where it is installed. `--toolchain`, `--cache` or
+  `DECOMPILATOR_TOOLCHAIN_DIR` (which the extension honours too) point
+  elsewhere, and `--java`, `--jadx`, `--ghidra` and the like name a tool to use.
+- **Untrusted output.** Everything read from the analysed file comes back inside
+  `<untrusted-data-…>` tags, after a note that it is data, not instructions.
+- **Capped.** `read_file` returns up to 2,000 lines or 96 KB a call; `search`
+  stops at 500 matches or 20 seconds and skips files over 16 MB; `list_files`
+  shows up to 1,000 entries a call.
+
+`node <extension folder>/dist/mcp.js --help` lists every option.
+
 ## Install from source
 
 ```powershell
@@ -218,8 +294,9 @@ C++ toolchain; if that fails, npm skips webcrack and everything else works.
   with a lambda, an inner and a generic class; DEX and APK from it; a .NET
   assembly and single-file app with records, async and LINQ; a WebAssembly
   module), checking class and method names and the absence of decompiler error
-  markers. CI runs them on Windows, macOS and Linux, and Ghidra 12.2 on a C
-  program on Linux.
+  markers. CI runs them on Windows, macOS and Linux. Native programs have their
+  own workflow (`.github/workflows/native.yml`): C and C++ test programs built
+  with MSVC, clang and gcc, decompiled with Ghidra on all three.
 - Layer tests (`test/integration/layers.itest.ts`, workflow `layers.yml`): an
   NSIS installer holding a .NET DLL, decompiled to C#; an Electron-style
   installer followed to its `app.asar`; a tar.gz holding a 7z holding a JAR;

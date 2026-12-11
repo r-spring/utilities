@@ -1,0 +1,255 @@
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { detectBytes } from '../src/core/detect/index.js';
+import { findSiblingPdb, goBuildVersion, nativeTraits, readNativeTraits } from '../src/core/detect/native.js';
+import { parsePe } from '../src/core/detect/pe.js';
+import { bufferSource } from '../src/core/detect/source.js';
+import { GhidraHandler, stagePdb } from '../src/core/handlers/ghidra.js';
+import { decompilerSources, ghidraOsDir, mapLimit, nativePaths, prepareGhidra } from '../src/core/native/ghidraNatives.js';
+import { MARKER, ToolchainManager } from '../src/core/toolchain/manager.js';
+import { Toolbox, hasLargeDownload } from '../src/core/toolchain/toolbox.js';
+import { nullLogger } from '../src/core/types.js';
+import { buildElf, buildMachO64, buildPe } from './helpers/binaries.js';
+import { harness } from './helpers/handlers.js';
+import { tempDir, writeFile } from './helpers/tmp.js';
+
+/** A PE whose debug directory names `pdbPath` (a CodeView RSDS record in .rdata). */
+async function peWithPdb(pdbPath: string): Promise<Uint8Array> {
+  const pe = Buffer.from(buildPe({ sections: [{ name: '.text', data: 'code' }, { name: '.rdata', data: new Uint8Array(400) }] }));
+  const info = await parsePe(bufferSource(pe), pe.subarray(0, 65536));
+  const rdata = info?.sections[1];
+  if (!rdata) throw new Error('no .rdata');
+  const at = rdata.rawOffset;
+  const age = Buffer.alloc(4);
+  age.writeUInt32LE(3);
+  const cv = Buffer.concat([Buffer.from('RSDS', 'latin1'), Buffer.from('00112233445566778899aabbccddeeff', 'hex'), age, Buffer.from(`${pdbPath}\u0000`, 'utf8')]);
+  pe.writeUInt32LE(2, at + 12); // IMAGE_DEBUG_TYPE_CODEVIEW
+  pe.writeUInt32LE(cv.length, at + 16);
+  pe.writeUInt32LE(rdata.virtualAddress + 28, at + 20);
+  pe.writeUInt32LE(at + 28, at + 24);
+  cv.copy(pe, at + 28);
+  const dirs = 0x80 + 24 + 112; // 64-bit optional header data directories
+  pe.writeUInt32LE(rdata.virtualAddress, dirs + 6 * 8);
+  pe.writeUInt32LE(28, dirs + 6 * 8 + 4);
+  return new Uint8Array(pe);
+}
+
+/** Write a fake managed Ghidra install (marker + application.properties). */
+async function fakeManagedGhidra(toolchain: string): Promise<string> {
+  const dir = path.join(toolchain, 'ghidra', '12.2');
+  await writeFile(dir, 'Ghidra/application.properties', 'application.name=Ghidra\napplication.version=12.2\napplication.java.min=25\n');
+  await writeFile(
+    dir,
+    MARKER,
+    JSON.stringify({ schema: 1, id: 'ghidra', version: '12.2', sha256: 'x', url: 'u', size: 1, entry: 'Ghidra/application.properties', platform: 'linux-x64', installedAt: new Date().toISOString() }),
+  );
+  return dir;
+}
+
+describe('native traits', () => {
+  it('reads the PDB a Windows program names, and finds it next to the program', async () => {
+    const pe = await peWithPdb('D:\\build\\out\\Prog.pdb');
+    const traits = await nativeTraits(bufferSource(pe));
+    expect(traits).toMatchObject({ format: 'pe', symbols: 'pdb', debugInfo: 'PDB' });
+    expect(traits?.pdb).toEqual({ path: 'D:\\build\\out\\Prog.pdb', guid: '33221100-5544-7766-8899-AABBCCDDEEFF', age: 3 });
+    expect(traits?.notes.join(' ')).toMatch(/names the PDB "D:\\build\\out\\Prog\.pdb"/);
+
+    const root = await tempDir();
+    const exe = await writeFile(root, 'app/tool.exe', pe);
+    expect(await findSiblingPdb(exe, traits?.pdb?.path)).toBeUndefined();
+    await writeFile(root, 'app/tool.pdb', 'pdb');
+    expect(await findSiblingPdb(exe, traits?.pdb?.path)).toBe(path.join(root, 'app', 'tool.pdb'));
+    await writeFile(root, 'app/Prog.pdb', 'pdb');
+    expect(await findSiblingPdb(exe, traits?.pdb?.path)).toBe(path.join(root, 'app', 'Prog.pdb'));
+    // A hostile recorded name never leaves the folder.
+    expect(await findSiblingPdb(exe, '..\\..\\secret:stream.pdb')).toBe(path.join(root, 'app', 'tool.pdb'));
+  });
+
+  it('says plainly when a Windows program has no symbols at all', async () => {
+    const traits = await nativeTraits(bufferSource(buildPe()));
+    expect(traits).toMatchObject({ symbols: 'stripped', debugInfo: 'none', cppRtti: false });
+    expect(traits?.notes.join(' ')).toMatch(/placeholder names such as FUN_/);
+  });
+
+  it('sees MSVC RTTI and a Go build in a PE', async () => {
+    const cpp = await nativeTraits(bufferSource(buildPe({ sections: [{ name: '.text', data: 'c' }, { name: '.rdata', data: '..?AVCircle@@..' }] })));
+    expect(cpp).toMatchObject({ cppRtti: true, languages: ['C++'] });
+    const go = await nativeTraits(
+      bufferSource(buildPe({ sections: [{ name: '.text', data: '\u00ff Go build ID: "abc"' }, { name: '.data', data: goBuildInfo('go1.23.4') }] })),
+    );
+    expect(go).toMatchObject({ languages: ['Go'], goVersion: 'go1.23.4' });
+  });
+
+  it('reads DWARF, symbols and C++ RTTI from an ELF, and says when it is stripped', async () => {
+    const rich = buildElf({
+      sections: [
+        { name: '.text', data: 'code' },
+        { name: '.dynstr', type: 3, data: '\u0000_ZTVN10__cxxabiv117__class_type_infoE\u0000__cxa_throw\u0000' },
+        { name: '.symtab', type: 2, data: new Uint8Array(48) },
+        { name: '.strtab', type: 3, data: '\u0000main\u0000' },
+        { name: '.debug_info', data: 'dwarf' },
+      ],
+    });
+    expect(await nativeTraits(bufferSource(rich))).toMatchObject({ symbols: 'present', debugInfo: 'DWARF', cppRtti: true, languages: ['C++'] });
+
+    const stripped = await nativeTraits(bufferSource(buildElf({ sections: [{ name: '.text', data: 'code' }] })));
+    expect(stripped).toMatchObject({ symbols: 'stripped', debugInfo: 'none' });
+    expect(stripped?.notes.join(' ')).toMatch(/Stripped: .*FUN_/);
+
+    const go = await nativeTraits(bufferSource(buildElf({ sections: [{ name: '.text', data: 'code' }, { name: '.go.buildinfo', data: goBuildInfo('go1.25.1') }] })));
+    expect(go).toMatchObject({ languages: ['Go'], goVersion: 'go1.25.1', symbols: 'stripped' });
+    // Go's own metadata names the functions, so no "stripped" warning.
+    expect(go?.notes.join(' ')).not.toMatch(/Stripped/);
+    expect(go?.notes.join(' ')).toMatch(/Go \(go1\.25\.1\)/);
+  });
+
+  it('names Swift in a Mach-O and adds the traits to the detection report', async () => {
+    expect(await nativeTraits(bufferSource(buildMachO64({ sections: ['__text', '__swift5_types'] })))).toMatchObject({ format: 'macho', languages: ['Swift'] });
+    const r = await detectBytes(buildElf({ sections: [{ name: '.text', data: 'x' }, { name: '.debug_info', data: 'd' }, { name: '.symtab', type: 2, data: new Uint8Array(24) }] }), 'prog');
+    expect(r.matches[0]?.details).toMatchObject({ symbols: 'present', debugInfo: 'DWARF', cppRtti: false });
+    expect(r.notes.join(' ')).toMatch(/DWARF/);
+  });
+
+  it('reads the Go version from build information', () => {
+    expect(goBuildVersion(goBuildInfo('go1.22.5'))).toBe('go1.22.5');
+    expect(goBuildVersion(new Uint8Array(64))).toBeUndefined();
+  });
+
+  it('is undefined for files that are not native programs', async () => {
+    const root = await tempDir();
+    expect(await readNativeTraits(await writeFile(root, 'a.txt', 'hello'))).toBeUndefined();
+  });
+});
+
+/** Go 1.18+ build information: magic, pointer size, flags (inline strings), then the version. */
+function goBuildInfo(version: string): Uint8Array {
+  const head = Buffer.alloc(32);
+  Buffer.from('\u00ff Go buildinf:', 'latin1').copy(head, 0);
+  head[14] = 8;
+  head[15] = 2;
+  return new Uint8Array(Buffer.concat([Buffer.from('pad'), head, Buffer.from([version.length]), Buffer.from(version, 'latin1'), Buffer.from([0])]));
+}
+
+describe('Ghidra from the toolchain', () => {
+  it('offers the pinned Ghidra with the JDK it needs in one prompt, naming its size', async () => {
+    const root = await tempDir();
+    const manager = new ToolchainManager(path.join(root, 'toolchain'), { platform: 'linux-x64' });
+    const toolbox = new Toolbox({ manager, settings: () => ({}), env: {} });
+    const lookup = await toolbox.lookupGhidra();
+    expect(lookup.found).toBe(false);
+    expect(!lookup.found && lookup.download?.id).toBe('ghidra');
+    expect(!lookup.found && lookup.reason).toMatch(/Decompilator can download Ghidra 12\.2 \(\d+ MB, after asking\)/);
+    expect(toolbox.ghidraJavaMin(lookup)).toBe(25);
+
+    const resources = path.join(root, 'ext');
+    await writeFile(resources, 'scripts/ghidra/DecompilatorExport.java', '// script');
+    const h = harness(root, [], { manager, settings: {}, resourcesDir: resources });
+    const a = await new GhidraHandler().available(h.env);
+    expect(a.available && a.downloads?.map((d) => d.id)).toEqual(['ghidra', 'temurin-jdk']);
+    expect(a.available && hasLargeDownload(a.downloads ?? [])).toBe(true);
+    expect(hasLargeDownload([manager.downloadInfo('temurin-jdk')].filter((d) => d !== undefined))).toBe(false);
+  });
+
+  it('uses a downloaded Ghidra, and a user setting before it', async () => {
+    const root = await tempDir();
+    const toolchain = path.join(root, 'toolchain');
+    const dir = await fakeManagedGhidra(toolchain);
+    const manager = new ToolchainManager(toolchain, { platform: 'linux-x64' });
+    const managed = await new Toolbox({ manager, settings: () => ({}), env: {} }).lookupGhidra();
+    expect(managed).toMatchObject({ found: true, tool: { home: dir, managed: true, source: 'downloaded', version: '12.2', javaMin: 25 } });
+
+    const own = path.join(root, 'my-ghidra');
+    await writeFile(own, 'Ghidra/application.properties', 'application.version=11.4\napplication.java.min=21\n');
+    const preferred = await new Toolbox({ manager, settings: () => ({ ghidraPath: own }), env: {} }).lookupGhidra();
+    expect(preferred).toMatchObject({ found: true, tool: { home: own, managed: false, version: '11.4' } });
+    const fromEnv = await new Toolbox({ manager, settings: () => ({}), env: { GHIDRA_INSTALL_DIR: own } }).lookupGhidra();
+    expect(fromEnv).toMatchObject({ found: true, tool: { home: own, source: 'GHIDRA_INSTALL_DIR' } });
+  });
+
+  it('copies the PDB a program names into the staging folder under its recorded name', async () => {
+    const root = await tempDir();
+    const pe = await peWithPdb('C:\\src\\bin\\Hello.pdb');
+    const original = await writeFile(root, 'drop/hello.exe', pe);
+    const staged = await writeFile(root, 'stage/in/input.exe', pe);
+    const traits = await readNativeTraits(original);
+    const missing = await stagePdb(original, staged, traits, nullLogger);
+    expect(missing).toMatch(/names the debug symbols "C:\\src\\bin\\Hello\.pdb", which were not found next to it/);
+    await writeFile(root, 'drop/Hello.pdb', 'PDB bytes');
+    expect(await stagePdb(original, staged, traits, nullLogger)).toBeUndefined();
+    expect(await fs.readFile(path.join(root, 'stage', 'in', 'Hello.pdb'), 'utf8')).toBe('PDB bytes');
+  });
+});
+
+describe('Ghidra native helpers', () => {
+  it('maps platforms to Ghidra folder names', () => {
+    expect(ghidraOsDir('win32', 'x64')).toBe('win_x86_64');
+    expect(ghidraOsDir('linux', 'x64')).toBe('linux_x86_64');
+    expect(ghidraOsDir('linux', 'arm64')).toBe('linux_arm_64');
+    expect(ghidraOsDir('darwin', 'arm64')).toBe('mac_arm_64');
+    expect(ghidraOsDir('darwin', 'x64')).toBe('mac_x86_64');
+    const p = nativePaths('/g', 'mac_arm_64', 'darwin');
+    expect(p.decompiler.split(path.sep).join('/')).toBe('/g/Ghidra/Features/Decompiler/os/mac_arm_64/decompile');
+    expect(p.demangler.split(path.sep).join('/')).toBe('/g/GPL/DemanglerGnu/os/mac_arm_64/demangler_gnu_v2_41');
+  });
+
+  it("lists the decompiler's sources from its build.gradle, skipping commented ones and the sleigh tool", () => {
+    const gradle = [
+      'decompile(NativeExecutableSpec) {',
+      '  include "marshal.cc"',
+      '\t\t\t\tinclude "space.cc"',
+      '  //       include "callgraph.cc"   // debug',
+      '  include "xml.cc"',
+      '  // include "grammar.cc"',
+      '}',
+      'sleigh(NativeExecutableSpec) {',
+      '  include "sleigh.cc"',
+      '}',
+    ].join('\n');
+    expect(decompilerSources(gradle)).toEqual(['marshal.cc', 'space.cc', 'xml.cc']);
+    expect(decompilerSources('nothing here')).toEqual([]);
+  });
+
+  it('tells the owner of a Ghidra without a decompiler for this platform how to build it', async () => {
+    const root = await tempDir();
+    const home = path.join(root, 'ghidra');
+    await writeFile(home, 'Ghidra/application.properties', 'application.version=12.2\n');
+    const tool = { id: 'ghidra', name: 'Ghidra', path: home, home, source: 'setting', managed: false };
+    await expect(prepareGhidra(tool)).rejects.toThrow(/support\/buildNatives/);
+    const paths = nativePaths(home);
+    await writeFile(path.dirname(paths.decompiler), path.basename(paths.decompiler), 'bin');
+    expect((await prepareGhidra(tool)).join(' ')).toMatch(/no GNU demangler/);
+    await writeFile(path.dirname(paths.demangler), path.basename(paths.demangler), 'bin');
+    expect(await prepareGhidra(tool)).toEqual([]);
+  });
+
+  it('prepares a downloaded Ghidra once: compiled language files become newer than their sources', async () => {
+    const root = await tempDir();
+    const home = await fakeManagedGhidra(path.join(root, 'tc'));
+    const paths = nativePaths(home);
+    await writeFile(path.dirname(paths.decompiler), path.basename(paths.decompiler), 'bin');
+    await writeFile(path.dirname(paths.demangler), path.basename(paths.demangler), 'bin');
+    const sla = await writeFile(home, 'Ghidra/Processors/x86/data/languages/x86.sla', 'sla');
+    const old = new Date('2020-01-01T00:00:00Z');
+    await fs.utimes(sla, old, old);
+    const tool = { id: 'ghidra', name: 'Ghidra', path: home, home, version: '12.2', source: 'downloaded', managed: true };
+    expect(await prepareGhidra(tool)).toEqual([]);
+    expect((await fs.stat(sla)).mtimeMs).toBeGreaterThan(old.getTime());
+    expect(JSON.parse(await fs.readFile(path.join(home, '.decompilator-prepared.json'), 'utf8'))).toMatchObject({ version: '12.2' });
+  });
+
+  it('runs work with a limit, in order, and stops at the first error', async () => {
+    let running = 0;
+    let peak = 0;
+    const out = await mapLimit([5, 1, 3, 2, 4], 2, async (n) => {
+      running++;
+      peak = Math.max(peak, running);
+      await new Promise((r) => setTimeout(r, n * 3));
+      running--;
+      return n * 10;
+    });
+    expect(out).toEqual([50, 10, 30, 20, 40]);
+    expect(peak).toBe(2);
+    await expect(mapLimit([1, 2, 3], 2, (n) => (n === 2 ? Promise.reject(new Error('two')) : Promise.resolve(n)))).rejects.toThrow('two');
+  });
+});

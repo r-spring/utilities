@@ -23,7 +23,7 @@ describe('the pinned tool manifest', () => {
   });
 
   it('covers every platform for Java and the Java decompilers, and gives ilspycmd its runtime', () => {
-    for (const id of ['temurin-jre', 'temurin-jdk', 'jadx', 'vineflower', 'cfr', 'ilspycmd']) {
+    for (const id of ['temurin-jre', 'temurin-jdk', 'jadx', 'vineflower', 'cfr', 'ilspycmd', 'ghidra']) {
       for (const p of PLATFORMS) expect(MANIFEST[id]?.downloads[p], `${id} ${p}`).toBeDefined();
     }
     for (const p of PLATFORMS) {
@@ -40,5 +40,7 @@ describe('the pinned tool manifest', () => {
     expect(Number(MANIFEST['temurin-jre']?.version.split('.')[0])).toBeGreaterThanOrEqual(17);
     // Ghidra 12.2 needs Java 25.
     expect(Number(MANIFEST['temurin-jdk']?.version.split('.')[0])).toBeGreaterThanOrEqual(25);
+    // The JDK download must satisfy the Ghidra download.
+    expect(Number(MANIFEST['temurin-jdk']?.version.split('.')[0])).toBeGreaterThanOrEqual(MANIFEST['ghidra']?.javaMin ?? 99);
   });
 });
