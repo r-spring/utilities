@@ -598,11 +598,7 @@ function probeMagic(ctx: Ctx): void {
     const v = u32le(head, 8);
     out.add('hermes-bytecode', `Hermes bytecode (React Native, version ${v})`, 1, 'Hermes magic', { version: v });
   }
-  if ((matchAt(head, 0, 'FWS') || matchAt(head, 0, 'CWS') || matchAt(head, 0, 'ZWS')) && (head[3] ?? 0) > 0 && (head[3] ?? 0) < 60) {
-    const c = latin1(head, 0, 1);
-    const compression = c === 'F' ? 'none' : c === 'C' ? 'zlib' : 'LZMA';
-    out.add('swf', `Adobe Flash movie (SWF ${head[3] ?? 0})`, 0.95, `"${latin1(head, 0, 3)}" header`, { version: head[3] ?? 0, compression });
-  }
+  // Flash SWF and Scaleform GFx: see probeBytecode (detect/bytecode.ts).
   if (matchAt(head, 0, [0x42, 0x43, 0xc0, 0xde])) out.add('llvm-bitcode', 'LLVM bitcode', 1, '"BC" 0xC0DE magic');
   else if (matchAt(head, 0, [0xde, 0xc0, 0x17, 0x0b])) out.add('llvm-bitcode', 'LLVM bitcode (wrapper)', 1, 'bitcode wrapper magic');
 

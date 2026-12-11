@@ -4,9 +4,10 @@ import { matchAt } from '../util/bytes.js';
 import { describeLua } from '../bytecode/lua.js';
 import { describeLuajit } from '../bytecode/luajit.js';
 import { analyzeEvm, plausibleEvm, readEvmInput } from '../bytecode/evm.js';
+import { documentClass, obfuscatedNames, parseSwf, swfHeader, swfSummary, type SwfHeader } from '../bytecode/swf.js';
 
 /**
- * Detection for the bytecode formats: Lua, LuaJIT, EVM. Called from detect/index.ts with
+ * Detection for the bytecode formats: Lua, LuaJIT, Flash SWF, EVM. Called from detect/index.ts with
  * its context; reads the whole file when it is small enough to parse, so the report
  * can say whether debug information was stripped.
  */
@@ -28,8 +29,10 @@ export interface BytecodeProbeContext {
 const PARSE_LIMIT = 32 * 1024 * 1024;
 
 export async function probeBytecode(ctx: BytecodeProbeContext): Promise<void> {
+  const swf = swfHeader(ctx.head);
   if (matchAt(ctx.head, 0, '\u001bLua')) await probeLua(ctx);
   else if (matchAt(ctx.head, 0, '\u001bLJ')) await probeLuajit(ctx);
+  else if (swf) await probeSwf(ctx, swf);
   else await probeEvm(ctx);
 }
 
@@ -125,6 +128,72 @@ async function probeLuajit({ src, head, out }: BytecodeProbeContext): Promise<vo
   if (h.bigEndian) out.note('Big-endian LuaJIT bytecode: the listing reads it; LuaJIT Decompiler v2 does not.');
   const traits = [h.stripped ? 'stripped' : 'with debug info', h.ffi ? 'FFI' : ''].filter(Boolean);
   out.add('luajit-bytecode', `LuaJIT ${h.luajit} bytecode (${traits.join(', ')})`, confidence, `"\\x1bLJ" signature, format ${h.formatVersion}`, details);
+}
+
+// ---------------------------------------------------------------------------
+// Flash SWF and Scaleform GFx
+// ---------------------------------------------------------------------------
+
+/** Detection unpacks at most this much of a compressed movie. */
+const SWF_DETECT_UNPACKED = 256 * 1024 * 1024;
+
+async function probeSwf({ src, head, out }: BytecodeProbeContext, header: SwfHeader): Promise<void> {
+  const details: Record<string, DetailValue> = {
+    version: header.version,
+    compression: header.compression === 'lzma' ? 'LZMA' : header.compression,
+    size: header.fileLength,
+  };
+  if (header.scaleform) details['scaleform'] = true;
+  const traits: string[] = [`SWF ${header.version}`];
+  const bytes = await wholeFile(src, head);
+  if (!bytes) out.note('The movie is large, so only its header was read during detection.');
+  else {
+    try {
+      const movie = parseSwf(bytes, SWF_DETECT_UNPACKED);
+      const s = swfSummary(movie);
+      Object.assign(details, {
+        frames: movie.frameCount,
+        frameRate: movie.frameRate,
+        width: movie.width,
+        height: movie.height,
+        actionScript: s.as,
+        classes: s.classes,
+        actionBlocks: movie.actions.length,
+      });
+      const count = (kind: string): number => movie.characters.filter((c) => c.kind === kind).length;
+      for (const [key, kind] of [
+        ['binaryData', 'binary data'],
+        ['images', 'image'],
+        ['sounds', 'sound'],
+        ['fonts', 'font'],
+      ] as const) {
+        const n = count(kind);
+        if (n) details[key] = n;
+      }
+      const doc = documentClass(movie);
+      if (doc) details['documentClass'] = doc;
+      if (movie.product) details['product'] = movie.product;
+      traits.push(s.as === 'none' ? 'no ActionScript' : `ActionScript ${s.as}`);
+      if (s.classes) traits.push(`${s.classes} class${s.classes === 1 ? '' : 'es'}`);
+      if (movie.problems.length) {
+        details['problems'] = movie.problems;
+        out.note(`SWF: ${movie.problems.slice(0, 3).join(' ')}`);
+      }
+      const odd = obfuscatedNames(movie);
+      if (odd.length) {
+        details['obfuscatedNames'] = odd.length;
+        out.warn(`${odd.length} ActionScript class name(s) are not valid identifiers: the movie was run through an obfuscator. The original names cannot be recovered.`);
+      }
+      const inner = movie.characters.filter((c) => c.kind === 'binary data' && /Flash movie/.test(c.detail ?? ''));
+      if (inner.length) {
+        out.note(`${inner.length === 1 ? 'One binary data block holds' : `${inner.length} binary data blocks hold`} another Flash movie: a loader. "Decompile Deeply" decompiles ${inner.length === 1 ? 'it' : 'them'} too.`);
+      }
+    } catch (err) {
+      details['parseError'] = err instanceof Error ? err.message : String(err);
+      out.warn(`The movie could not be read: ${details['parseError']}.`);
+    }
+  }
+  out.add('swf', `${header.scaleform ? 'Scaleform GFx movie' : 'Adobe Flash movie'} (${traits.join(', ')})`, 0.95, `"${header.signature}" header`, details);
 }
 
 // ---------------------------------------------------------------------------

@@ -564,6 +564,25 @@ export const MANIFEST: ToolManifest = {
     },
   },
 
+  // JPEXS FFDec: the official release zip (ffdec.jar at the top, its libraries in lib/).
+  // GPL-3: run only as a separate Java process, never bundled.
+  // Hash: GitHub digest of the release asset.
+  ffdec: {
+    id: 'ffdec',
+    name: 'JPEXS FFDec',
+    version: '26.6.0',
+    purpose: 'Decompiles Flash SWF ActionScript 1, 2 and 3',
+    homepage: 'https://github.com/jindrapetrik/jpexs-decompiler',
+    license: 'GPL-3.0-or-later',
+    downloads: everywhere({
+      url: `${GH}/jindrapetrik/jpexs-decompiler/releases/download/version26.6.0/ffdec_26.6.0.zip`,
+      sha256: '91ca988d223ba111e0c73b70b2c4929e1d042083cae9c5be13bf605c5f5c2615',
+      size: 23_557_555,
+      archive: 'zip',
+      entry: 'ffdec.jar',
+    }),
+  },
+
   // heimdall publishes single binaries for Linux and macOS, none for Windows.
   // Hashes: GitHub digests of the 0.9.3 release assets (tag commit 13ae7cb0).
   heimdall: {

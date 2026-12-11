@@ -99,7 +99,9 @@ export class EvmHeimdallHandler implements Handler {
       warnings.push(
         'heimdall rebuilds the logic from the bytecode: names of functions, variables and events are not in the bytecode, so they are invented (functions are named by selector; known selectors are listed at the top).',
       );
-      return { ok: true, primary: `${base}.sol`, language: 'solidity', warnings, tool };
+      // No language id: VS Code has no built-in Solidity, and an unknown id stops the file
+      // from opening. A Solidity extension, if installed, picks ".sol" up by itself.
+      return { ok: true, primary: `${base}.sol`, warnings, tool };
     }
     const why = r.ok ? 'heimdall wrote no code' : describeRunFailure(r, 'heimdall', ctx.env.processTimeoutMs).split('\n')[0];
     const detail = tailText(r);

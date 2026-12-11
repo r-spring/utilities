@@ -9,6 +9,8 @@
 # evm:    evm/Vault.bin (creation code, hex), Vault.runtime.hex, Vault.runtime.evm (raw),
 #         Vault.deploy.hex (creation code + constructor arguments) and solc's selector
 #         list (Vault.hashes.txt), from evm/Vault.sol with solc ($SOLC or PATH).
+# swf:    swf/demo.swf (zlib), demo-fws.swf (none) and demo-zws.swf (LZMA), ActionScript 3
+#         from the Haxe sources in swf/ (haxe on PATH), with inner.swf embedded.
 # A part whose compiler is missing fails the script.
 set -euo pipefail
 
@@ -62,6 +64,35 @@ for part in "$@"; do
       args+="6465636f6d70696c61746f720000000000000000000000000000000000000000"
       printf '0x%s%s\n' "$(tr -d '\n' < "$d/solc/Vault.bin")" "$args" > "$d/Vault.deploy.hex"
       cat "$d/versions.txt" "$d/Vault.hashes.txt"
+      ;;
+    swf)
+      # Haxe writes SWF itself, with no Adobe SDK. demo.swf is ActionScript 3 with
+      # demo.Main, demo.Account and demo.Payload, which embeds inner.swf as binary data
+      # (the way loaders hide the real movie). The movie is written zlib-compressed
+      # (demo.swf, as Haxe writes it), uncompressed (demo-fws.swf) and LZMA-compressed
+      # (demo-zws.swf, from demo-fws.swf with Python's lzma, as Flash's ZWS layout wants).
+      d="$out/swf"
+      rm -rf "$d"
+      mkdir -p "$d/src"
+      cp -R "$here/swf/." "$d/src/"
+      (
+        cd "$d/src"
+        haxe --version > ../versions.txt 2>&1
+        haxe --class-path . --main Inner --swf inner.swf --swf-version 11
+        haxe --class-path . --main demo.Main --swf ../demo.swf --swf-version 11 -D swf-header=550:400:24:336699
+        haxe --class-path . --main demo.Main --swf ../demo-fws.swf --swf-version 11 -D no-swf-compress
+      )
+      python3 - "$d/demo-fws.swf" "$d/demo-zws.swf" <<'PY'
+import lzma, struct, sys
+data = open(sys.argv[1], 'rb').read()
+assert data[:3] == b'FWS', data[:3]
+# .lzma ("alone") is 5 property bytes, an 8-byte size, then the stream; ZWS keeps the
+# 8-byte SWF header, then the stream's length, the properties and the stream.
+alone = lzma.compress(data[8:], format=lzma.FORMAT_ALONE, filters=[{'id': lzma.FILTER_LZMA1, 'dict_size': 1 << 20}])
+props, packed = alone[:5], alone[13:]
+open(sys.argv[2], 'wb').write(b'ZWS' + data[3:8] + struct.pack('<I', len(packed)) + props + packed)
+PY
+      cat "$d/versions.txt"
       ;;
     *)
       echo "unknown part: $part" >&2

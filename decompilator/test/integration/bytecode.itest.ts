@@ -7,8 +7,10 @@ import { allFunctions, decodeInstruction, opcodeTable, parseLuaChunk } from '../
 import { luajitOpcodes, parseLuajitChunk } from '../../src/core/bytecode/luajit.js';
 import { analyzeEvm, evmListing, readEvmInput } from '../../src/core/bytecode/evm.js';
 import { toHex } from '../../src/core/bytecode/keccak.js';
+import { parseSwf } from '../../src/core/bytecode/swf.js';
 import { tempDir } from '../helpers/tmp.js';
-import { REPO, exists, ok, pipeline } from './setup.js';
+import { buildSwf, tag, traceActions } from '../helpers/swf.js';
+import { REPO, allText, exists, failureMarkers, ok, pipeline, readTexts } from './setup.js';
 
 /**
  * The bytecode formats with real compilers and real tools: fixtures built by
@@ -233,4 +235,78 @@ describe('EVM', () => {
       }
     });
   }
+});
+
+// ---------------------------------------------------------------------------
+// Flash SWF
+// ---------------------------------------------------------------------------
+
+describe('Flash SWF', () => {
+  const dir = path.join(BYTECODE, 'swf');
+  const HAXE_CLASSES = ['demo.Main', 'demo.Account', 'demo.Payload'];
+
+  it('reads the Haxe movie alike in all three compressions; LZMA unpacks to the same bytes', async () => {
+    const movies = await Promise.all(['demo.swf', 'demo-fws.swf', 'demo-zws.swf'].map(async (f) => parseSwf(await read(path.join(dir, f)))));
+    expect(movies.map((m) => m.header.signature)).toEqual(['CWS', 'FWS', 'ZWS']);
+    for (const m of movies) {
+      expect(m.problems).toEqual([]);
+      const classes = m.abc.flatMap((a) => a.classes.map((c) => c.name));
+      for (const c of HAXE_CLASSES) expect(classes, c).toContain(c);
+      const payload = m.characters.find((c) => c.name === 'demo.Payload');
+      expect(payload?.kind).toBe('binary data');
+      expect(payload?.detail).toMatch(/a Flash movie/);
+    }
+    const [, fws, zws] = movies;
+    expect(Buffer.from(zws?.data ?? []).equals(Buffer.from(fws?.data ?? [0]))).toBe(true);
+    expect(movies[0]?.width).toBe(550);
+    expect(movies[0]?.background).toBe('#336699');
+  });
+
+  for (const file of ['demo.swf', 'demo-zws.swf']) {
+    it(`${file}: detected, ActionScript 3 decompiled by FFDec, assets listed and the embedded movie offered`, async () => {
+      const full = path.join(dir, file);
+      const report = await detectBytes(await read(full), file);
+      expect(report.matches[0]?.id).toBe('swf');
+      expect(report.matches[0]?.details).toMatchObject({ actionScript: '3', binaryData: 1 });
+
+      const entry = ok(await dispatcher.decompile(full));
+      expect(entry.handlerId).toBe('swf-ffdec');
+      expect(entry.record.warnings.join(' ')).not.toMatch(/could not decompile|stopped with an error/);
+      expect(entry.record.primary).toMatch(/^scripts\/.+\.as$/);
+      const scripts = await readTexts(path.join(entry.outputDir, 'scripts'), /\.as$/);
+      const account = scripts.get('demo/Account.as');
+      expect(account, [...scripts.keys()].join(', ')).toBeDefined();
+      expect(account).toContain('deposit must be positive');
+      expect(account).toMatch(/function deposit\(/);
+      expect(scripts.get('demo/Main.as')).toContain('decompilator');
+      expect(failureMarkers(allText(scripts))).toEqual([]);
+
+      const base = file.slice(0, -'.swf'.length);
+      const listing = await fs.readFile(path.join(entry.outputDir, `${base}.listing.txt`), 'utf8');
+      expect(listing).toContain('class demo.Account');
+      const child = entry.record.children?.files?.[0]?.path;
+      expect(child).toMatch(/^assets\/binary\/\d+-demo\.Payload\.swf$/);
+      const inner = parseSwf(await read(path.join(entry.outputDir, ...(child ?? '').split('/'))));
+      expect(inner.abc.flatMap((a) => a.classes.map((c) => c.name))).toContain('Inner');
+    });
+  }
+
+  it('a hand-made ActionScript 2 movie: FFDec decompiles the frame script', async () => {
+    const file = path.join(root, 'as2.swf');
+    await fs.writeFile(file, buildSwf({ version: 8, tags: [tag(12, traceActions('deposit must be positive', 'decompilator')), tag(1)] }));
+    const entry = ok(await dispatcher.decompile(file));
+    expect(entry.handlerId).toBe('swf-ffdec');
+    expect(entry.record.primary).toMatch(/^scripts\/.+\.as$/);
+    const code = allText(await readTexts(path.join(entry.outputDir, 'scripts'), /\.as$/));
+    expect(code).toContain('trace("deposit must be positive");');
+    expect(code).toContain('trace("decompilator");');
+  });
+
+  it('the listing handler on its own', async () => {
+    const entry = ok(await dispatcher.decompile(path.join(dir, 'demo-fws.swf'), { handlerId: 'swf-listing' }));
+    expect(entry.record.primary).toBe('demo-fws.listing.txt');
+    const text = await primaryText(entry);
+    for (const c of HAXE_CLASSES) expect(text, c).toContain(c);
+    expect(text).toMatch(/Uncompressed \(FWS\), SWF version 11/);
+  });
 });

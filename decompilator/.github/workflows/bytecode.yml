@@ -24,10 +24,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Lua 5.1 to 5.4 and LuaJIT
+      # Haxe compiles the Flash fixtures (it writes SWF itself; no Adobe SDK).
+      - name: Install Lua 5.1 to 5.4, LuaJIT and Haxe
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends lua5.1 lua5.2 lua5.3 lua5.4 luajit xxd
+          sudo apt-get install -y -q --no-install-recommends lua5.1 lua5.2 lua5.3 lua5.4 luajit xxd haxe
 
       # The Solidity compiler, for the fixtures only.
       - name: Download solc
@@ -42,7 +43,7 @@ jobs:
           chmod +x build/bin/solc
 
       - name: Build the fixtures
-        run: SOLC="$PWD/build/bin/solc" bash test/fixtures/bytecode/build.sh build/bytecode lua evm
+        run: SOLC="$PWD/build/bin/solc" bash test/fixtures/bytecode/build.sh build/bytecode lua evm swf
 
       - uses: actions/upload-artifact@v7
         with:

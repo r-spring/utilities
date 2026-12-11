@@ -9,6 +9,7 @@ import { DotnetIlspyHandler } from './dotnet.js';
 import { WasmWabtHandler } from './wasm.js';
 import { LuaListingHandler, LuaUnluacHandler, LuajitDecompilerHandler } from './lua.js';
 import { EvmHeimdallHandler, EvmListingHandler } from './evm.js';
+import { SwfFfdecHandler, SwfListingHandler } from './swf.js';
 import { SevenZipHandler } from './sevenzip.js';
 import { InnoextractHandler, LessmsiHandler } from './installers.js';
 import { UpxHandler } from './upx.js';
@@ -39,6 +40,8 @@ export function createDefaultHandlers(opts: DefaultHandlerOptions = {}): Handler
     new LuaListingHandler(),
     new EvmHeimdallHandler(),
     new EvmListingHandler(),
+    new SwfFfdecHandler(),
+    new SwfListingHandler(),
     // Archives, installers and packers: external programs, pinned downloads.
     new SevenZipHandler(),
     new InnoextractHandler(),
