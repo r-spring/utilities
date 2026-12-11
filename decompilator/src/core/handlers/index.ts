@@ -11,6 +11,9 @@ import { LuaListingHandler, LuaUnluacHandler, LuajitDecompilerHandler } from './
 import { EvmHeimdallHandler, EvmListingHandler } from './evm.js';
 import { SwfFfdecHandler, SwfListingHandler } from './swf.js';
 import { AutoitHandler } from './autoit.js';
+import { MobileAppHandler } from './mobileApp.js';
+import { BinaryPlistHandler, XamarinAssemblyHandler } from './mobileFiles.js';
+import { HermesHandler } from './hermes.js';
 import { SevenZipHandler } from './sevenzip.js';
 import { InnoextractHandler, LessmsiHandler } from './installers.js';
 import { UpxHandler } from './upx.js';
@@ -28,6 +31,10 @@ export function createDefaultHandlers(opts: DefaultHandlerOptions = {}): Handler
     new CrxExtractHandler(),
     new ZipExtractHandler(),
     new AsarExtractHandler(),
+    new MobileAppHandler(),
+    new XamarinAssemblyHandler(),
+    new BinaryPlistHandler(),
+    new HermesHandler(),
     new ElectronAppHandler(),
     opts.webcrackLoader ? new WebcrackHandler(opts.webcrackLoader) : new WebcrackHandler(),
     // External tools: found on the machine or downloaded on first use (pinned and checked).
