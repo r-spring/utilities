@@ -86,3 +86,57 @@ jobs:
 
       - name: Native integration tests
         run: npx vitest run --config vitest.integration.config.mjs test/integration/native.itest.ts
+
+  # A second opinion, evaluated, not shipped: RetDec 5.0 (MIT, its last release,
+  # 2022) on the same gcc programs Ghidra is tested on. The log shows what it
+  # recovers and how long it takes; it never fails the workflow.
+  retdec:
+    name: retdec evaluation (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the fixtures
+        run: bash test/fixtures/native/build.sh build/fixtures c cpp cpp-stripped
+
+      # RetDec's 2022 release has no published checksum and no GitHub digest: the
+      # SHA-256 is from our own download of this file (189,259,788 bytes).
+      - name: Download RetDec 5.0
+        run: |
+          curl -fsSL -o retdec.tar.xz https://github.com/avast/retdec/releases/download/v5.0/RetDec-v5.0-Linux-Release.tar.xz
+          test "$(stat -c %s retdec.tar.xz)" = 189259788
+          echo "e5a7dd82987ff52b8c714892277d0b1d0190ab778c03036d01eb69c7658ab1a5  retdec.tar.xz" | sha256sum -c -
+          mkdir retdec
+          tar -xJf retdec.tar.xz -C retdec
+
+      - name: Decompile with RetDec
+        run: |
+          dec="$(find "$PWD/retdec" -type f -name retdec-decompiler | head -n 1)"
+          echo "decompiler: $dec"
+          "$dec" --version || true
+          mkdir -p out
+          for p in c:hello cpp:shapes cpp-stripped:shapes; do
+            part="${p%%:*}"
+            name="${p#*:}"
+            start=$(date +%s)
+            set +e
+            timeout 900 "$dec" "build/fixtures/native/$part/$name" -o "out/$part.c" > "out/$part.log" 2>&1
+            code=$?
+            set -e
+            end=$(date +%s)
+            lines=0
+            if [ -f "out/$part.c" ]; then lines=$(wc -l < "out/$part.c"); fi
+            echo "::group::$part: exit $code after $((end - start)) s, $lines lines of C"
+            tail -n 15 "out/$part.log"
+            if [ -f "out/$part.c" ]; then
+              echo "-- names found:"
+              grep -Eo '\b(main|compute_checksum|make_shape|total_area|Circle|Square|Shape)\b' "out/$part.c" | sort | uniq -c || true
+              echo "-- functions defined:"
+              grep -Ec '^[A-Za-z_][A-Za-z0-9_ *]*\(.*\) \{$' "out/$part.c" || true
+              echo "-- main:"
+              sed -n '/^int32_t main(\|^int main(/,/^}/p' "out/$part.c" | head -n 40
+            fi
+            echo "::endgroup::"
+          done
