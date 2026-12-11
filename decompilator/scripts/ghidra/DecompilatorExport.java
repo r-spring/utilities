@@ -41,6 +41,7 @@ import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.FunctionIterator;
 import ghidra.program.model.listing.Program;
 import ghidra.program.model.symbol.Namespace;
+import ghidra.program.model.symbol.SourceType;
 import ghidra.program.model.symbol.Symbol;
 import ghidra.program.model.symbol.SymbolIterator;
 import ghidra.program.model.symbol.SymbolTable;
@@ -92,6 +93,8 @@ public class DecompilatorExport extends GhidraScript {
 			emit("#DECOMPILE-ERROR,the decompiler did not start: " + oneLine(decompiler.getLastMessage()));
 			return;
 		}
+
+		preferMainNames(program);
 
 		List<Function> functions = new ArrayList<>();
 		FunctionIterator it = program.getFunctionManager().getFunctions(true);
@@ -172,6 +175,46 @@ public class DecompilatorExport extends GhidraScript {
 		writeImports(out.resolve("imports.txt"), program);
 		writeExports(out.resolve("exports.txt"), program);
 		emit("#DECOMPILE-STATUS,ok," + total + "," + failed + "," + (primary == null ? "" : primary));
+	}
+
+	/**
+	 * Mach-O programs name the function at LC_MAIN "entry", with the program's own
+	 * "_main" as a second label at the same address. Make such a main name the
+	 * function's name, so the C code and the file say main.
+	 */
+	private void preferMainNames(Program program) {
+		SymbolTable table = program.getSymbolTable();
+		int tx = program.startTransaction("Decompilator: prefer main names");
+		try {
+			FunctionIterator it = program.getFunctionManager().getFunctions(true);
+			while (it.hasNext()) {
+				Function f = it.next();
+				if (f.isExternal() || MAIN_NAMES.contains(f.getName())) {
+					continue;
+				}
+				for (Symbol s : table.getSymbols(f.getEntryPoint())) {
+					if (!MAIN_NAMES.contains(s.getName()) || s.isPrimary()) {
+						continue;
+					}
+					String name = s.getName();
+					SourceType source = s.getSource();
+					s.setPrimary();
+					if (!name.equals(f.getName())) {
+						// The function kept its own name: drop the label and give its name to the function.
+						s.delete();
+						f.setName(name, source);
+					}
+					break;
+				}
+			}
+		}
+		catch (Exception e) {
+			emit("#DECOMPILE-NOTE,could not rename the entry function: " + ascii(oneLine(String.valueOf(e))));
+		}
+		finally {
+			// Always commit: an aborted nested transaction would undo the caller's work too.
+			program.endTransaction(tx, true);
+		}
 	}
 
 	/** The file of main (or WinMain, DllMain), else of an entry point, else the first function. */

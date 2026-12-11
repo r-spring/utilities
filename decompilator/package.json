@@ -666,7 +666,7 @@
           "type": "string",
           "default": "",
           "scope": "machine",
-          "markdownDescription": "Ghidra install folder (the one with `ghidraRun`). Leave empty to use `GHIDRA_INSTALL_DIR`, then `PATH`. Ghidra is not downloaded for you; Java for it is, when no suitable JDK is found."
+          "markdownDescription": "Ghidra install folder (the one with `ghidraRun`). Leave empty to use `GHIDRA_INSTALL_DIR`, then `PATH`, then the Ghidra 12.2 that Decompilator downloads (about 570 MB; it always asks first and names the size, even with `toolchain.autoDownload`). A JDK for Ghidra is downloaded when no suitable one is found."
         },
         "decompilator.sevenZip.path": {
           "type": "string",

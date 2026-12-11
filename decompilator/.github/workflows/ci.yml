@@ -104,59 +104,7 @@ jobs:
       - name: Integration tests
         run: npx vitest run --config vitest.integration.config.mjs test/integration/tools.itest.ts
 
-  # Ghidra (pinned, checked, cached) on a C program compiled here, with the JDK the
-  # toolbox downloads for it.
-  ghidra:
-    name: ghidra (ubuntu-latest)
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      GHIDRA_URL: https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.2_build/ghidra_12.2_PUBLIC_20261016.zip
-      # GitHub's digest for the asset, equal to the SHA-256 in the release notes.
-      GHIDRA_SHA256: 2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67
-      DECOMPILATOR_IT_FIXTURES: ${{ github.workspace }}/build/fixtures
-      DECOMPILATOR_IT_TOOLCHAIN: ${{ github.workspace }}/build/toolchain
-      DECOMPILATOR_IT_GHIDRA: ${{ github.workspace }}/build/ghidra/ghidra_12.2_PUBLIC
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install
-        run: npm ci
-
-      - name: Cache Ghidra
-        id: ghidra-cache
-        uses: actions/cache@v6
-        with:
-          path: build/ghidra
-          key: ghidra-${{ env.GHIDRA_SHA256 }}
-
-      - name: Download Ghidra
-        if: steps.ghidra-cache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p build/ghidra-download build/ghidra
-          curl -fsSL --retry 3 -o build/ghidra-download/ghidra.zip "$GHIDRA_URL"
-          echo "$GHIDRA_SHA256  build/ghidra-download/ghidra.zip" | sha256sum -c -
-          unzip -q build/ghidra-download/ghidra.zip -d build/ghidra
-          rm -rf build/ghidra-download
-          ls build/ghidra
-
-      - name: Build the C fixture
-        run: bash test/fixtures/build.sh build/fixtures native
-
-      - name: Cache the downloaded tools
-        uses: actions/cache@v6
-        with:
-          path: build/toolchain
-          key: toolchain-ghidra-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/core/toolchain/manifest.ts') }}
-
-      - name: Ghidra integration test
-        run: npx vitest run --config vitest.integration.config.mjs test/integration/ghidra.itest.ts
+  # Ghidra and native programs: see native.yml.
 
   # The extension itself in a real VS Code: activate, Decompile a CRX and a JAR,
   # and read the results back through the decompilator: file system.

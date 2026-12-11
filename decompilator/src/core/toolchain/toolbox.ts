@@ -18,8 +18,17 @@ import type { Platform } from './types.js';
  *   4. a copy Decompilator downloaded earlier (`<toolchain>/<id>/<version>/`);
  *   5. a download, after the user agrees (or `decompilator.toolchain.autoDownload`).
  *
- * Automatic sources (2 and 3) that are too old are skipped. Ghidra is never downloaded.
+ * Automatic sources (2 and 3) that are too old are skipped. Large downloads (Ghidra)
+ * are always asked about, whatever `autoDownload` says: see LARGE_DOWNLOAD_BYTES.
  */
+
+/** Downloads at least this big are confirmed by the user every time, naming their size. */
+export const LARGE_DOWNLOAD_BYTES = 200 * 1024 * 1024;
+
+/** True when one of the downloads is large enough to always ask about. */
+export function hasLargeDownload(downloads: readonly DownloadInfo[]): boolean {
+  return downloads.some((d) => d.size >= LARGE_DOWNLOAD_BYTES);
+}
 
 export interface ToolSettings {
   javaPath?: string | undefined;
@@ -386,11 +395,17 @@ export class Toolbox {
   }
 
   // ---------------------------------------------------------------------------
-  // Ghidra (user-installed; never downloaded)
+  // Ghidra: the user's installation first, else the pinned download (after asking)
   // ---------------------------------------------------------------------------
 
+  /** The lowest Java the Ghidra that would be used needs: the found one's, else the pinned download's. */
+  ghidraJavaMin(ghidra: Lookup): number {
+    if (ghidra.found) return ghidra.tool.javaMin ?? 21;
+    return this.manager?.entry('ghidra')?.javaMin ?? 21;
+  }
+
   async lookupGhidra(): Promise<Lookup> {
-    const describe = async (home: string, source: string): Promise<Lookup | undefined> => {
+    const describe = async (home: string, source: string, managed = false): Promise<Lookup | undefined> => {
       const props = await readGhidraProperties(home);
       if (!props) return undefined;
       return {
@@ -402,7 +417,7 @@ export class Toolbox {
           home,
           version: props.version,
           source,
-          managed: false,
+          managed,
           javaMin: props.javaMin,
         },
       };
@@ -438,11 +453,16 @@ export class Toolbox {
       const found = home ? await describe(home, 'PATH') : undefined;
       if (found) return found;
     }
-    return {
-      found: false,
-      reason:
-        'Ghidra was not found. Install it from https://ghidra-sre.org (it is large, so Decompilator does not download it), then set "decompilator.ghidra.path" to its folder or set GHIDRA_INSTALL_DIR.',
-    };
+    const m = await this.managed('ghidra');
+    const downloaded = m ? await describe(m.dir, 'downloaded', true) : undefined;
+    if (downloaded) return downloaded;
+    const pinned = this.manager?.downloadInfo('ghidra');
+    const install =
+      'install it from https://github.com/NationalSecurityAgency/ghidra/releases and set "decompilator.ghidra.path" to its folder (or GHIDRA_INSTALL_DIR)';
+    const reason = pinned
+      ? `Ghidra was not found. Decompilator can download Ghidra ${pinned.version} (${formatBytes(pinned.size)}, after asking), or ${install}.`
+      : `Ghidra was not found. To use it, ${install}.`;
+    return this.missing('ghidra', reason);
   }
 
   // ---------------------------------------------------------------------------
@@ -540,6 +560,11 @@ export class Toolbox {
         return { id: 'dotnet', name: '.NET runtime', path: m.entry, home: m.dir, version: m.version, source: 'downloaded', managed: true };
       case 'wabt':
         return { id: 'wabt', name: 'WABT', path: m.entry, home: path.dirname(m.entry), version: m.version, source: 'downloaded', managed: true };
+      case 'ghidra': {
+        const props = await readGhidraProperties(m.dir);
+        if (!props) return undefined;
+        return { id: 'ghidra', name: 'Ghidra', path: m.dir, home: m.dir, version: props.version, source: 'downloaded', managed: true, javaMin: props.javaMin };
+      }
       default: {
         const name = id in JARS ? JARS[id as keyof typeof JARS].name : id in PROGRAMS ? PROGRAMS[id as ProgramId].name : (this.manager?.entry(id)?.name ?? id);
         return { id, name, path: m.entry, home: path.dirname(m.entry), version: m.version, source: 'downloaded', managed: true };

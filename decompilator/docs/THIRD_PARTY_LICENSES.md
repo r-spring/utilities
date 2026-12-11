@@ -83,16 +83,16 @@ These build the JavaScript test fixtures (`test/fixtures/js`, pinned in its own
 | UPX | 5.3.1 | GPL-2.0-or-later with the UPX exception | https://github.com/upx/upx | unpacking programs packed with UPX (`upx -d`); Windows and Linux builds (none is published for macOS) |
 | innoextract | 1.9 | Zlib | https://github.com/dscharrer/innoextract (https://constexpr.org/innoextract/) | Inno Setup installers (up to Inno Setup 6.1); Windows and Linux x64 builds |
 | lessmsi | 2.12.10 | MIT | https://github.com/activescott/lessmsi | MSI packages on Windows, with their real file names |
+| Ghidra | 12.2 | Apache-2.0 (its GNU demangler under `GPL/`: GPL-3.0) | https://github.com/NationalSecurityAgency/ghidra | native programs (PE, ELF, Mach-O), when no Ghidra is installed; always asked about, naming its size (about 570 MB) |
 
 The Java runtimes are GPL with the Classpath Exception. Decompilator only starts
 them as programs (`java -cp <tool>.jar ...`); it does not link to them, and it
 never ships them.
 
-## Tools the user installs
+## Tools the user may install instead
 
-| Tool | License | Why user-supplied |
-|---|---|---|
-| Ghidra | Apache-2.0 | about 570 MB; installed from https://github.com/NationalSecurityAgency/ghidra/releases. Decompilator downloads only the JDK it needs |
+A Ghidra the user installed (`decompilator.ghidra.path`, `GHIDRA_INSTALL_DIR` or
+`PATH`) is used before the download.
 
 ## How we comply
 
@@ -112,5 +112,10 @@ never ships them.
   releases and run as a separate program (`upx -d`); never linked or shipped.
 - **Zlib (innoextract)**: downloaded unchanged; its licence files are in the
   archive.
+- **Ghidra's native helpers**: Ghidra's release carries its decompiler and GNU
+  demangler (GPL-3.0) for Windows x64 and Linux x64 only. On macOS and Linux ARM64
+  Decompilator compiles both, unchanged, from the sources inside the downloaded
+  release, on the user's machine; they stay in the tool folder, run as separate
+  programs started by Ghidra, and are never shipped.
 
 If you spot a license issue, please open an issue.
