@@ -331,6 +331,30 @@ export const MANIFEST: ToolManifest = {
       entry: 'unluac_2025_12_23.jar',
     }),
   },
+
+  // LuaJIT Decompiler v2 is Windows-only (MSVC, Windows API), and its own release assets
+  // are replaced in place, so they cannot be pinned. This zip is built in this
+  // repository's CI (.github/workflows/bytecode.yml, job helper-luajit-decompiler) from
+  // upstream commit 6a8a0cec48fdf175dddaca5d3fbfe3aa59b5550a, with the one-line change
+  // described there, and holds the program, its MIT licence and BUILD.txt.
+  // Hash: GitHub digest of the helper pre-release asset.
+  'luajit-decompiler-v2': {
+    id: 'luajit-decompiler-v2',
+    name: 'LuaJIT Decompiler v2',
+    version: '6a8a0ce',
+    purpose: 'Decompiles LuaJIT bytecode (Windows only)',
+    homepage: 'https://github.com/marsinator358/luajit-decompiler-v2',
+    license: 'MIT',
+    downloads: {
+      'win32-x64': {
+        url: `${GH}/r-spring/decompilator/releases/download/tools-luajit-decompiler-v2-6a8a0ce/luajit-decompiler-v2-6a8a0ce-win-x64.zip`,
+        sha256: 'c1e8ba0de1a549bb64455a2b7070a7e9cf1141712c128c112aa17331698a2768',
+        size: 223_345,
+        archive: 'zip',
+        entry: 'luajit-decompiler-v2.exe',
+      },
+    },
+  },
 };
 
 /** The framework-dependent ilspycmd (one package for every platform it is used on). */
