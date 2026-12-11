@@ -28,6 +28,7 @@ Codex Chats is an independent project. It is not made by, or affiliated with, Op
 ## What it does
 
 - **Groups chats by project.** It opens on the current workspace. The globe button shows every project; the folder button goes back.
+- **Keeps task worktrees with their repository.** A chat started in `repo/.tool/wt/<task>` or `repo/.worktrees/<task>` is listed under `repo`, not under the task's ID.
 - **Opens a chat in Codex.** Click a conversation and it opens in the official Codex editor.
 - **Pins.** The pin icon keeps a chat at the top of its project.
 - **Local names.** Right-click a chat to give it a name of your own. Codex's title is left as it is.

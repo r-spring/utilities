@@ -1,10 +1,24 @@
 'use strict';
 const crypto = require('node:crypto');
 
+// Windows writes a long path as \\?\C:\... or \\?\UNC\server\share. Both name the plain path.
+function plainPath(value) {
+  return String(value || '').replace(/^[/\\]{2}\?[/\\]UNC[/\\]/i, '\\\\').replace(/^[/\\]{2}\?[/\\]/, '');
+}
+// Agent tools keep each task's worktree, and its scratch folders, in a hidden folder inside the
+// repository: <repo>/.tool/wt/<task>, <repo>/.tool/worktrees/<task>, <repo>/.tool/tmp/<task> or
+// <repo>/.worktrees/<task>. A chat started there belongs to <repo>; the task folder's name is only an ID.
+// A hidden folder directly in a home folder is a tool's own store, not a repository's, and is left alone.
+const TASK_FOLDER = /^(.*?[^/\\])[/\\](?:\.[^/\\]+[/\\](?:wt|worktrees|tmp)|\.worktrees)[/\\][^/\\]+/i;
+const HOME_FOLDER = /^(?:(?:[a-z]:|\/mnt\/[a-z])?[/\\](?:Users|home)[/\\][^/\\]+|\/root)$/i;
+function projectRoot(value) {
+  const s = plainPath(value), match = TASK_FOLDER.exec(s);
+  return match && !HOME_FOLDER.test(match[1]) ? match[1] : s;
+}
 // Windows drive paths and their WSL mount are aliases. Linux paths keep case.
 function pathKey(value, distro = '') {
   if (!value) return '';
-  let s = value;
+  let s = plainPath(value);
   const unc = /^[/\\]{2}(?:wsl\$|wsl\.localhost)[/\\]([^/\\]+)(.*)$/i.exec(s);
   if (unc) return pathKey(unc[2].replace(/\\/g, '/') || '/', unc[1]);
   const mount = /^\/mnt\/([a-z])(?:\/(.*))?$/i.exec(s);
@@ -30,6 +44,8 @@ function storageKey(home, id) { return crypto.createHash('sha256').update(home).
 function groupsFor(chats, { roots = [], distro = '', scope = 'workspace', query = '', otherSources = false, archived = false, metadata = {} } = {}) {
   const groups = new Map();
   const needle = query.trim().toLowerCase();
+  // A window opened on a task's worktree shows the whole repository's chats, under the repository's name.
+  roots = roots.map(root => { const path = projectRoot(root.path); return path === plainPath(root.path) ? { ...root, path } : { path, name: leaf(path) }; });
   for (const chat of chats) {
     if (isAgent(chat) || (!otherSources && !isIde(chat)) || (!archived && chat.archived)) continue;
     const workspace = roots.filter(r => isWithin(chat.cwd, r.path, distro)).sort((a,b) => b.path.length - a.path.length)[0];
@@ -37,7 +53,7 @@ function groupsFor(chats, { roots = [], distro = '', scope = 'workspace', query 
     const local = metadata[chat.key] || {};
     const title = cleanTitle(local.alias || chat.title) || `Chat ${chat.id.slice(0, 8)}`;
     if (needle && ![title, chat.cwd, chat.branch, chat.id].some(v => String(v || '').toLowerCase().includes(needle))) continue;
-    const project = workspace?.path || chat.cwd || '(Unknown folder)';
+    const project = workspace?.path || projectRoot(chat.cwd) || '(Unknown folder)';
     const key = pathKey(project, distro);
     if (!groups.has(key)) groups.set(key, { kind: 'project', key, path: project, label: workspace?.name || leaf(project), current: Boolean(workspace), chats: [] });
     groups.get(key).chats.push({ ...chat, kind: 'chat', title, pinned: Boolean(local.pinned), alias: local.alias });
@@ -57,4 +73,4 @@ function hasConversationEditor(manifest) {
   return Array.isArray(editors) && editors.some(editor => editor?.viewType === CONVERSATION_EDITOR &&
     Array.isArray(editor.selector) && editor.selector.some(s => String(s?.filenamePattern || '').startsWith(CONVERSATION_SCHEME + ':')));
 }
-module.exports = { pathKey, isWithin, leaf, cleanTitle, isIde, isAgent, storageKey, groupsFor, conversationRoute, hasConversationEditor, CONVERSATION_EDITOR, CONVERSATION_SCHEME };
+module.exports = { plainPath, projectRoot, pathKey, isWithin, leaf, cleanTitle, isIde, isAgent, storageKey, groupsFor, conversationRoute, hasConversationEditor, CONVERSATION_EDITOR, CONVERSATION_SCHEME };

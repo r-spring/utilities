@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { pathKey, isWithin, groupsFor, conversationRoute, hasConversationEditor } = require('../src/model');
+const { pathKey, isWithin, groupsFor, conversationRoute, hasConversationEditor, projectRoot } = require('../src/model');
 test('matches Windows, mounted drive and WSL UNC representations without prefix collisions', () => {
   assert.equal(pathKey('C:\\Users\\Sam\\Repo\\'), pathKey('/mnt/c/Users/Sam/Repo'));
   assert.equal(pathKey('\\\\wsl.localhost\\Ubuntu\\home\\sam\\Repo'), pathKey('/home/sam/Repo', 'Ubuntu'));
@@ -40,4 +40,25 @@ test('navigation needs the conversation editor the official extension declares',
   assert.equal(hasConversationEditor({ contributes: { customEditors: [{ viewType: 'chatgpt.conversationEditor', selector: [{ filenamePattern: 'other-scheme:/**/*' }] }] } }), false);
   assert.equal(hasConversationEditor({ contributes: {} }), false);
   assert.equal(hasConversationEditor(undefined), false);
+});
+test('chats from a task worktree are listed under their repository, not under the task ID', () => {
+  const chats = [chat('main', 'C:\\Work\\shop'), chat('card', 'C:\\Work\\shop\\.agents\\wt\\25adaf'),
+    chat('long', '\\\\?\\C:\\Work\\shop\\.agents\\wt\\9f3c1e\\src'), chat('scratch', 'c:\\work\\shop\\.agents\\tmp\\9f3c1e\\notes'),
+    chat('plain', '/work/api/.worktrees/fix-login'), chat('other', '/work/api')];
+  const groups = groupsFor(chats, { scope: 'all' });
+  assert.deepEqual(groups.map(g => [g.label, g.chats.length]), [['api', 2], ['shop', 4]]);
+  assert.equal(groups[1].path, 'C:\\Work\\shop');
+  assert.equal(pathKey('\\\\?\\C:\\Work\\shop'), pathKey('C:\\Work\\shop'));
+  assert.equal(pathKey('\\\\?\\UNC\\server\\share\\x'), pathKey('\\\\server\\share\\x'));
+});
+test('a tool store in the home folder is not mistaken for a repository', () => {
+  assert.equal(projectRoot('C:\\Users\\Sam\\.codex\\worktrees\\ab12\\site'), 'C:\\Users\\Sam\\.codex\\worktrees\\ab12\\site');
+  assert.equal(projectRoot('/home/sam/.codex/worktrees/ab12/site'), '/home/sam/.codex/worktrees/ab12/site');
+  assert.equal(projectRoot('/home/sam/code/site/.codex/worktrees/ab12'), '/home/sam/code/site');
+  assert.equal(groupsFor([chat('w', '/home/sam/.codex/worktrees/ab12/site')], { scope: 'all' })[0].label, 'site');
+});
+test('a window opened on a task worktree shows the whole repository as the current project', () => {
+  const chats = [chat('main', '/work/shop'), chat('card', '/work/shop/.agents/wt/a1b2c3'), chat('else', '/work/api')];
+  const groups = groupsFor(chats, { roots: [{ path: '/work/shop/.agents/wt/a1b2c3', name: 'a1b2c3' }] });
+  assert.deepEqual(groups.map(g => [g.label, g.current, g.chats.map(c => c.id).sort()]), [['shop', true, ['card', 'main']]]);
 });

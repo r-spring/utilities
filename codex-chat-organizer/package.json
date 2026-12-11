@@ -2,7 +2,7 @@
   "name": "codex-chat-organizer",
   "displayName": "Codex Chats",
   "description": "Organize official Codex conversations by VS Code workspace, with project groups, search, pins and local names.",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "publisher": "r-spring",
   "license": "MIT",
   "icon": "media/icon.png",

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2 - 2026-12-10
+
+- Chats started in a task worktree are listed under their repository. A folder such as `shop/.agents/wt/25adaf` used to appear as a project named `25adaf`; it is now part of `shop`. This covers `<repo>/.<tool>/wt`, `worktrees` and `tmp` folders, and `<repo>/.worktrees`.
+- A window opened on a task worktree shows the whole repository's chats as the current project.
+- A Windows long path (`\\?\C:\...`) and its plain form are now the same project.
+
 ## 0.2.1 - 2026-12-10
 
 - Published to the VS Code Marketplace and Open VSX, under the publisher `r-spring`. The extension's ID is now `r-spring.codex-chat-organizer`. If you installed 0.2.0 or earlier from a `.vsix` file, uninstall that copy; pins and local names made in it do not carry over.
