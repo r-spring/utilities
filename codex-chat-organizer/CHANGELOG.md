@@ -3,7 +3,7 @@
 ## 0.2.1 - 2026-12-10
 
 - Published to the VS Code Marketplace and Open VSX, under the publisher `r-spring`. The extension's ID is now `r-spring.codex-chat-organizer`. If you installed 0.2.0 or earlier from a `.vsix` file, uninstall that copy; pins and local names made in it do not carry over.
-- A new version on `main` now releases itself to GitHub and both stores.
+- A new version on `main` now makes its own GitHub release, with a `SHA256SUMS` file beside the `.vsix`.
 
 ## 0.2.0 - 2026-12-10
 

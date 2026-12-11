@@ -119,7 +119,7 @@ npm test
 
 The unit tests need Node 22.13 or later. CI runs them on Linux and Windows.
 
-A release is made by GitHub Actions. Put a new `version` in `package.json` and a matching section in `CHANGELOG.md`, and push to `main`: the workflow tests, packages the `.vsix`, creates the GitHub release, and publishes that same file to Open VSX and the VS Code Marketplace.
+A release is made by GitHub Actions. Put a new `version` in `package.json` and a matching section in `CHANGELOG.md`, and push to `main`: the workflow tests, packages the `.vsix` and creates the GitHub release. The maintainer then uploads that same file to Open VSX and the VS Code Marketplace.
 
 `scripts/test-windows.py` runs the integration tests in a real VS Code extension host on Windows, started from WSL, with its own profile and fixtures. Add `--live --workspace <folder>` to run against the installed Codex extension and your real history; it sends no prompt.
 
