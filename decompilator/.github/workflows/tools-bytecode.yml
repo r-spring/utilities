@@ -1,0 +1,233 @@
+name: Build bytecode helper tools
+
+# Tools that publish no usable binary for a platform are built here from a pinned
+# upstream commit and attached to a pre-release of this repository named
+# tools-<name>-<short commit>, once. src/core/toolchain/manifest.ts pins those files by
+# URL, size and SHA-256 (the release asset's GitHub digest).
+#
+# - LuaJIT Decompiler v2 (MIT): Windows only upstream; its release assets are replaced in
+#   place, so they cannot be pinned.
+# - heimdall (MIT): no Windows build upstream.
+#
+# It runs when this file changes. An existing release is never changed: a new pin needs
+# a new upstream commit, which gives a new tag. Each build decompiles a fixture before
+# it is published.
+
+on:
+  push:
+    paths:
+      - .github/workflows/tools-bytecode.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The same fixtures as bytecode.yml, to try each build on.
+  fixtures:
+    name: fixtures (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Lua 5.1 to 5.4 and LuaJIT
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends lua5.1 lua5.2 lua5.3 lua5.4 luajit xxd
+
+      # The Solidity compiler, for the fixtures only.
+      - name: Download solc
+        env:
+          SOLC_URL: https://github.com/argotorg/solidity/releases/download/v0.9.0/solc-static-linux
+          # GitHub digest of the release asset.
+          SOLC_SHA256: 6e88607e4b42b2bf5094d2e4722c2b0f00da68221887f2a65ceaec6e68e1e08c
+        run: |
+          mkdir -p build/bin
+          curl -fsSL --retry 3 -o build/bin/solc "$SOLC_URL"
+          echo "$SOLC_SHA256  build/bin/solc" | sha256sum -c -
+          chmod +x build/bin/solc
+
+      - name: Build the fixtures
+        run: SOLC="$PWD/build/bin/solc" bash test/fixtures/bytecode/build.sh build/bytecode lua evm
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bytecode-fixtures
+          path: build/bytecode
+          if-no-files-found: error
+
+  # LuaJIT Decompiler v2 for Windows. A run that finds the release does nothing.
+  helper-luajit-decompiler:
+    name: helper release (LuaJIT Decompiler v2)
+    needs: fixtures
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: tools-luajit-decompiler-v2-6a8a0ce
+      UPSTREAM: https://github.com/marsinator358/luajit-decompiler-v2
+      COMMIT: 6a8a0cec48fdf175dddaca5d3fbfe3aa59b5550a
+      ASSET: luajit-decompiler-v2-6a8a0ce-win-x64.zip
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Is the release there already?
+        id: have
+        run: |
+          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[].name' 2>$null
+          "exists=$(if ($LASTEXITCODE -eq 0) { 'true' } else { 'false' })" >> $env:GITHUB_OUTPUT
+          $global:LASTEXITCODE = 0
+
+      - name: Fetch the pinned source
+        if: steps.have.outputs.exists != 'true'
+        run: |
+          git init -q ljd
+          git -C ljd fetch -q --depth 1 $env:UPSTREAM $env:COMMIT
+          git -C ljd checkout -q FETCH_HEAD
+          git -C ljd log -1 --format='%H %cs %s'
+
+      # Started without a console window (as an editor starts it), the upstream code
+      # reads an uninitialised variable to decide whether it was double-clicked, and
+      # may then wait for a key press. Initialising it makes it always act as a
+      # command-line program. This is the only change to the upstream source.
+      - name: Patch the console check
+        if: steps.have.outputs.exists != 'true'
+        run: |
+          $f = 'ljd/main.cpp'
+          $src = Get-Content $f -Raw
+          $patched = $src.Replace('DWORD consoleProcessId;', 'DWORD consoleProcessId = 0;')
+          if ($patched -eq $src) { throw 'the line to patch was not found' }
+          Set-Content $f $patched -NoNewline
+          git -C ljd diff
+
+      - name: Build with MSVC
+        if: steps.have.outputs.exists != 'true'
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          Set-Location ljd
+          cl /nologo /std:c++20 /O2 /EHsc /J /MT /bigobj /DNDEBUG main.cpp ast\ast.cpp bytecode\bytecode.cpp bytecode\prototype.cpp lua\lua.cpp /Fe:luajit-decompiler-v2.exe /link user32.lib comdlg32.lib shlwapi.lib
+          if ($LASTEXITCODE -ne 0) { throw "cl failed with $LASTEXITCODE" }
+          Get-Item luajit-decompiler-v2.exe | Format-List Name, Length
+
+      - uses: actions/download-artifact@v8
+        if: steps.have.outputs.exists != 'true'
+        with:
+          name: bytecode-fixtures
+          path: build/bytecode
+
+      - name: Decompile the LuaJIT fixture with it
+        if: steps.have.outputs.exists != 'true'
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          $exe = (Resolve-Path ljd/luajit-decompiler-v2.exe).Path
+          $in = (Resolve-Path build/bytecode/lua/luajit.ljbc).Path
+          $p = Start-Process -FilePath $exe -ArgumentList @("`"$in`"", '-o', "`"$((Resolve-Path out).Path)`"", '-s', '-f') -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'it did not finish in 2 minutes' }
+          "exit code $($p.ExitCode)"
+          Get-Content out/luajit.lua
+          if (-not (Select-String -Path out/luajit.lua -SimpleMatch 'deposit must be positive' -Quiet)) { throw 'the decompiled code lacks the fixture strings' }
+
+      - name: Publish the helper pre-release
+        if: steps.have.outputs.exists != 'true'
+        run: |
+          New-Item -ItemType Directory -Force pkg | Out-Null
+          Copy-Item ljd/luajit-decompiler-v2.exe pkg/
+          Copy-Item ljd/LICENSE pkg/LICENSE.txt
+          @"
+          LuaJIT Decompiler v2, built for Decompilator.
+          Source: $env:UPSTREAM (MIT licence, see LICENSE.txt)
+          Commit: $env:COMMIT
+          Change: main.cpp initialises consoleProcessId to 0, so the program never waits for a key press when started without a console window.
+          Built with MSVC (cl /std:c++20 /O2 /EHsc /J /MT) by $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID
+          "@ | Set-Content pkg/BUILD.txt
+          Compress-Archive -Path pkg/* -DestinationPath $env:ASSET
+          $notes = "Not a release of Decompilator. A build of LuaJIT Decompiler v2 (MIT) from $env:UPSTREAM/commit/$env:COMMIT with one change (see BUILD.txt in the zip), made by $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID. Decompilator downloads it on first use and checks its SHA-256."
+          gh release create $env:TAG $env:ASSET --repo $env:GITHUB_REPOSITORY --prerelease --latest=false --title "Helper: LuaJIT Decompiler v2 (6a8a0ce)" --notes $notes
+          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | "\(.name) \(.size) \(.digest)"'
+
+  # heimdall for Windows, from the 0.9.3 release commit, unchanged. A run that finds the
+  # release does nothing.
+  helper-heimdall:
+    name: helper release (heimdall for Windows)
+    needs: fixtures
+    runs-on: windows-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: tools-heimdall-13ae7cb
+      UPSTREAM: https://github.com/Jon-Becker/heimdall-rs
+      COMMIT: 13ae7cb02959feca08bcaafb10c9d66a28037f77
+      ASSET: heimdall-0.9.3-13ae7cb-win-x64.zip
+      # The C runtime linked in, so the program needs no Visual C++ redistributable.
+      RUSTFLAGS: -C target-feature=+crt-static
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Is the release there already?
+        id: have
+        run: |
+          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[].name' 2>$null
+          "exists=$(if ($LASTEXITCODE -eq 0) { 'true' } else { 'false' })" >> $env:GITHUB_OUTPUT
+          $global:LASTEXITCODE = 0
+
+      - name: Fetch the pinned source
+        if: steps.have.outputs.exists != 'true'
+        run: |
+          git init -q heimdall
+          git -C heimdall fetch -q --depth 1 $env:UPSTREAM $env:COMMIT
+          git -C heimdall checkout -q FETCH_HEAD
+          git -C heimdall log -1 --format='%H %cs %s'
+
+      - name: Build with cargo
+        if: steps.have.outputs.exists != 'true'
+        run: |
+          Set-Location heimdall
+          cargo build --release --locked --bin heimdall
+          if ($LASTEXITCODE -ne 0) { throw "cargo failed with $LASTEXITCODE" }
+          Get-Item target/release/heimdall.exe | Format-List Name, Length
+
+      - uses: actions/download-artifact@v8
+        if: steps.have.outputs.exists != 'true'
+        with:
+          name: bytecode-fixtures
+          path: build/bytecode
+
+      - name: Decompile the Solidity fixture with it
+        if: steps.have.outputs.exists != 'true'
+        run: |
+          $hex = (Get-Content build/bytecode/evm/Vault.runtime.hex -Raw).Trim() -replace '^0x', ''
+          New-Item -ItemType Directory -Force out, home | Out-Null
+          [IO.File]::WriteAllText("$PWD/runtime.hex", $hex)
+          $env:HOME = "$PWD/home"
+          $env:USERPROFILE = "$PWD/home"
+          ./heimdall/target/release/heimdall.exe decompile "$PWD/runtime.hex" -d --skip-resolving --include-sol -o "$PWD/out"
+          if ($LASTEXITCODE -ne 0) { throw "heimdall failed with $LASTEXITCODE" }
+          Get-ChildItem out
+          Get-Content out/decompiled.sol | Select-Object -First 40
+          if (-not (Select-String -Path out/decompiled.sol -SimpleMatch 'function' -Quiet)) { throw 'no functions in the decompiled code' }
+
+      - name: Publish the helper pre-release
+        if: steps.have.outputs.exists != 'true'
+        run: |
+          New-Item -ItemType Directory -Force pkg | Out-Null
+          Copy-Item heimdall/target/release/heimdall.exe pkg/
+          Copy-Item heimdall/LICENSE pkg/LICENSE.txt
+          @"
+          heimdall 0.9.3 for Windows, built for Decompilator.
+          Source: $env:UPSTREAM (MIT licence, see LICENSE.txt), unchanged
+          Commit: $env:COMMIT (tag 0.9.3)
+          Built with cargo build --release --locked (static C runtime) by $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID
+          "@ | Set-Content pkg/BUILD.txt
+          Compress-Archive -Path pkg/* -DestinationPath $env:ASSET
+          $notes = "Not a release of Decompilator. A Windows build of heimdall 0.9.3 (MIT) from $env:UPSTREAM/commit/$env:COMMIT, source unchanged, made by $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID. Decompilator downloads it on first use and checks its SHA-256."
+          gh release create $env:TAG $env:ASSET --repo $env:GITHUB_REPOSITORY --prerelease --latest=false --title "Helper: heimdall 0.9.3 for Windows (13ae7cb)" --notes $notes
+          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | "\(.name) \(.size) \(.digest)"'

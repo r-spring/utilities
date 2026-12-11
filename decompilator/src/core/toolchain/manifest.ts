@@ -542,7 +542,7 @@ export const MANIFEST: ToolManifest = {
 
   // LuaJIT Decompiler v2 is Windows-only (MSVC, Windows API), and its own release assets
   // are replaced in place, so they cannot be pinned. This zip is built in this
-  // repository's CI (.github/workflows/bytecode.yml, job helper-luajit-decompiler) from
+  // repository's CI (.github/workflows/tools-bytecode.yml) from
   // upstream commit 6a8a0cec48fdf175dddaca5d3fbfe3aa59b5550a, with the one-line change
   // described there, and holds the program, its MIT licence and BUILD.txt.
   // Hash: GitHub digest of the helper pre-release asset.
