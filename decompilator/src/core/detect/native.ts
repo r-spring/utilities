@@ -84,7 +84,8 @@ export async function findSiblingPdb(programPath: string, pdbPath: string | unde
   const dir = path.dirname(programPath);
   const names: string[] = [];
   const recorded = pdbPath ? pdbPath.split(/[\\/]/).pop() : undefined;
-  if (recorded && /^[^<>:"|?*\u0000-\u001f]{1,200}\.pdb$/i.test(recorded)) names.push(recorded);
+  const printable = (s: string): boolean => [...s].every((c) => c.charCodeAt(0) >= 0x20);
+  if (recorded && /^[^<>:"|?*]{1,200}\.pdb$/i.test(recorded) && printable(recorded)) names.push(recorded);
   names.push(`${path.basename(programPath, path.extname(programPath))}.pdb`);
   for (const n of names) {
     const p = path.join(dir, n);
