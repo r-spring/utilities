@@ -5,17 +5,20 @@ license. Tools dispatched as **separate processes** (`child_process.spawn(...)`)
 are independent works — invoking a GPL'd binary as a subprocess does not relicense
 this extension.
 
-## In-process libraries (bundled inside the extension)
+## In-process libraries
 
-| Library | License | Repo |
-|---|---|---|
-| fflate | MIT | https://github.com/101arrowz/fflate |
-| @electron/asar | MIT | https://github.com/electron/asar |
-| webcrack *(optional dep)* | MIT | https://github.com/j4k0xb/webcrack |
+Since 0.2.0 the packaged extension bundles no third-party library: ZIP, CRX,
+asar and Android binary XML are read by the extension's own code.
 
-## Tools fetched on-demand to `globalStorageUri/toolchain/`
+| Library | License | Repo | Note |
+|---|---|---|---|
+| webcrack | MIT | https://github.com/j4k0xb/webcrack | optional dependency, used only when running from a source checkout; not in the packaged extension |
 
-(URLs and sha256 pins live in `src/toolchain/manifest.ts`.)
+## Tools to be fetched on demand to `globalStorageUri/toolchain/` (planned)
+
+Automatic download is not wired up yet. Today JADX, Vineflower and CFR are
+placed in that folder by the user. URLs and sha256 pins will live in
+`src/core/toolchain/manifest.ts`.
 
 | Tool | License | Used for | Distribution |
 |---|---|---|---|
@@ -32,7 +35,7 @@ this extension.
 | nuitka-extractor | MIT | Nuitka EXE asset extraction (NOT decompile) | shell-out |
 | unluac | MIT | Lua 5.0–5.4 bytecode | shell-out |
 
-## Tools fetched on-demand (GPL — shell-out only, never linked)
+## Tools to be fetched on demand (GPL — shell-out only, never linked)
 
 | Tool | License | Used for |
 |---|---|---|

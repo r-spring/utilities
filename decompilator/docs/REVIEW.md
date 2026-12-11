@@ -43,6 +43,12 @@ removing the promises the code does not keep.
 Fix: on Windows start Ghidra without the batch file (call `java` with Ghidra's launcher class, or use
 PyGhidra), and make `run()` return the spawn error text.
 
+**Status (0.2.0): fixed in aa5e79a**, differently from the suggestion: the batch file is started
+through `cmd.exe /d /s /v:off /c` with every argument quoted, and an argument containing a character
+cmd.exe would still expand (`"`, `%`, `!`, `^`, a line break) is refused with a message. The input is
+staged under a safe ASCII name first. Spawn errors are returned and shown. Checked on Windows CI with
+a real batch file; not run against a real Ghidra installation.
+
 ### 2. Java `.class` files are never recognised
 
 `detect.ts:79-84` marks every file that starts with `CAFEBABE` as a Mach-O universal binary. The Java
@@ -54,6 +60,9 @@ macho-universal".
 Fix: read bytes 4 to 7 as one number. Below about 40 it is a Mach-O architecture count; 45 and above it
 is a Java class version. Apply the same rule in both probes.
 
+**Status (0.2.0): fixed in eb907c6.** One probe decides, never both; unit-tested with class files and
+a universal binary.
+
 ### 3. With Java installed, `.jar` and `.apk` fail instead of falling back
 
 `_java-tool-base.ts:44` says a Java handler is available as soon as `java` is found. Whether the
@@ -64,6 +73,10 @@ handler. A machine with Java cannot even browse a `.jar` unless the user picks "
 Fix: `available()` must also check for the JAR, and the dispatcher should try the next candidate when
 a handler fails.
 
+**Status (0.2.0): fixed in aa5e79a.** Java handlers check for Java and their JAR; the dispatcher tries
+the next handler when one is unavailable, declined or fails, and lists why for each. Unit-tested,
+including an APK falling back to the built-in unpacker.
+
 ### 4. The first decompile in a single-folder window is probably lost (*expected*)
 
 `extension.ts:154` adds the virtual folder with `updateWorkspaceFolders`. VS Code documents that
@@ -73,6 +86,11 @@ works because the folder is already there.
 
 Fix: stop depending on a workspace folder for showing results (see "Output" below).
 
+**Status (0.2.0): fixed in 97c75e4.** Nothing touches the workspace folders during a decompile.
+Results show in the Decompilator view and open from the read-only `decompilator:` file system. "Add to
+Workspace (for Search)" adds a result's folder only when asked, and warns first when that will restart
+the extensions. Not run in a VS Code window.
+
 ### 5. All output lives in memory
 
 `decompileFsProvider.ts` keeps every output file in the extension process, and `ingestDirectory`
@@ -80,17 +98,31 @@ reads a tool's whole output tree into it. A large APK through JADX is tens of th
 Ghidra output for a large binary is one very big `.c` file. Both can exhaust the extension host. A
 window reload also loses everything, leaving an empty "Decompilator" folder behind.
 
+**Status (0.2.0): fixed in aa5e79a and 97c75e4.** Handlers write into a folder on disk,
+`<global storage>/cache/<sha256>/<handler>/output/`, with a `result.json` beside it; the
+`decompilator:` file system reads from there. Results survive reloads, are reused for the same
+content, and are evicted least recently used first above `decompilator.cache.maxSizeMB`.
+
 ### 6. Results that have a best file to open never open it
 
 Handlers return `kind: 'tree'` together with a `primaryUri` (the manifest, `MainActivity.java`).
 `extension.ts:166-172` only opens a file for `kind: 'single'`, so for trees it just shows the
 Explorer. The user has to hunt for the output.
 
+**Status (0.2.0): fixed in 97c75e4.** The result's main file always opens, and the result is
+revealed in the Decompilator view. Not run in a VS Code window.
+
 ### 7. Cancel leaves the tool running on Windows; nothing ever times out
 
 `process.ts:84` kills only the process it started. Ghidra's batch file and the JVM it starts keep
 running. No handler passes `timeoutMs`, and `ghidra_decompile.py` gives each function unlimited time,
 so one bad function can hang a run for good.
+
+**Status (0.2.0): fixed in aa5e79a.** Cancel and timeout kill the whole process tree (`taskkill /T /F`
+on Windows, the process group elsewhere); the time limit is required by the runner and set by
+`decompilator.processTimeoutMinutes`; the Ghidra script gives each function 60 s and lists the ones
+that failed. Tree killing is checked on all three operating systems in CI with real child and
+grandchild processes; the Ghidra script was not run.
 
 ### 8. Smaller defects
 
@@ -110,6 +142,33 @@ so one bad function can hang a run for good.
 | `ghidra_decompile.py:58` | Writes function names as plain `str`; a non-ASCII symbol name can abort the run |
 | `package.json:8` | `media/icon.png` does not exist, so packaging fails |
 
+**Status (0.2.0), row by row:**
+
+- Folders: fixed in 66eea28 (menus offer the commands on files only) and 97c75e4 (a folder from
+  anywhere else gets a message, not an error).
+- Forced handler: fixed in aa5e79a. It runs without any detection and gets the detected format it
+  takes, or its own first format.
+- OLE: fixed in eb907c6. MSI only from the root CLSID or MSI table streams; other files are reported as
+  OLE documents (Word, Excel, Outlook…).
+- NSIS and Inno Setup: fixed in eb907c6. Found in the PE overlay or resources, whatever the extension.
+- Python bytecode: fixed in eb907c6, by its magic number with the Python version.
+- asar, JavaScript, .NET: detection fixed in eb907c6, so the asar and webcrack handlers are now chosen.
+  .NET is detected and ranked above plain PE, but there is no .NET decompiler yet, so Decompile still
+  falls back to Ghidra and says the file is a .NET assembly it cannot open yet.
+- ZIP: fixed in eb907c6. Streamed to disk with limits on total size, file count, file size and ratio;
+  `..`, absolute paths, drive letters and device names never leave the output folder.
+- Binary `AndroidManifest.xml`: fixed in eb907c6 and aa5e79a; decoded to `AndroidManifest.decoded.xml`
+  and opened.
+- Non-zero exit: fixed in aa5e79a. Output is kept with a warning when the tool wrote files. Not checked
+  against a real JADX run.
+- JADX layout: fixed in aa5e79a. Any `jadx-*.jar` in `toolchain/jadx/` or its `lib/` is used with
+  `jadx.cli.JadxCLI`. Not checked against a real JADX release.
+- webcrack: not fixed, by design for now. It stays an optional dependency, is never bundled, and the
+  handler says honestly that it is unavailable in a packaged extension. Running it in its own Node
+  process is the roadmap item (Phase 4, item 3).
+- Ghidra script names: fixed in aa5e79a; all text is written as UTF-8 and progress names are ASCII-safe.
+- Icon: fixed in 66eea28 by removing the reference; CI now builds the `.vsix`.
+
 ## Promises the code does not keep
 
 These matter more than they look, because a user reads a setting as a fact.
@@ -123,6 +182,9 @@ These matter more than they look, because a user reads a setting as a fact.
 | Description and keywords list .NET, Python, Lua, WASM, firmware, installers, IDA, Binary Ninja | No handler for any of them |
 
 Until they are built, remove them from `package.json`. Add each back with the code that makes it true.
+
+**Status (0.2.0):** the confirm prompt is built (97c75e4); everything else in this table was removed
+from `package.json` and the description and keywords were rewritten (66eea28).
 
 ## Security
 
@@ -141,6 +203,11 @@ To fix:
   could otherwise be talked into decompiling paths it should not touch.
 - **There are no tests and no CI.** The class-file bug above would have been caught by one test with a
   40-byte fixture.
+
+**Status (0.2.0):** path settings are machine-scoped and the checksum switch is gone (66eea28; the
+downloader always verifies, aa5e79a); the confirm prompt exists (97c75e4); unpacking has size, count
+and ratio limits (eb907c6; nesting depth comes with nested unpacking); the AI tools were removed;
+unit tests and CI on three operating systems were added (99eb9a7).
 
 ---
 
