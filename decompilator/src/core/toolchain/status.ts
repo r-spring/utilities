@@ -38,6 +38,13 @@ export async function toolRows(toolbox: Toolbox): Promise<ToolRow[]> {
   }
   specs.push(
     { key: 'wabt', label: 'WABT', usedFor: 'WebAssembly', managedId: 'wabt', lookup: () => toolbox.lookupWabt() },
+    { key: '7zip', label: '7-Zip', usedFor: 'installers (NSIS, MSI), disk images, RAR, 7z, CAB and compressed files', managedId: '7zip', lookup: () => toolbox.lookupProgram('7zip') },
+    { key: 'upx', label: 'UPX', usedFor: 'programs packed with UPX', managedId: 'upx', lookup: () => toolbox.lookupProgram('upx') },
+    { key: 'innoextract', label: 'innoextract', usedFor: 'Inno Setup installers', managedId: 'innoextract', lookup: () => toolbox.lookupProgram('innoextract') },
+    ...(toolbox.platform === 'win32-x64'
+      ? [{ key: 'lessmsi', label: 'lessmsi', usedFor: 'Windows Installer (MSI) packages', managedId: 'lessmsi', lookup: () => toolbox.lookupProgram('lessmsi') }]
+      : []),
+    { key: 'pycdc', label: 'pycdc (Decompyle++)', usedFor: 'Python bytecode (.pyc), including PyInstaller apps', managedId: 'pycdc', lookup: () => toolbox.lookupProgram('pycdc') },
     { key: 'ghidra', label: 'Ghidra', usedFor: 'native programs (EXE, DLL, ELF, Mach-O)', lookup: () => Promise.resolve(ghidra) },
     {
       key: 'jdk',

@@ -14,8 +14,14 @@ export interface ToolDownload {
   sha256: string;
   /** Exact size in bytes. A download that is larger or smaller is refused. */
   size: number;
-  /** `none`: the file is used as is (a JAR). Archives are unpacked with the built-in readers. */
-  archive: 'zip' | 'tar.gz' | 'none';
+  /**
+   * `none`: the file is used as is (a JAR). `zip`, `tar.gz` and `tar.xz` are unpacked
+   * with the built-in readers. `7z`: a 7-Zip archive or self-extractor, unpacked by
+   * the manifest tool named in `extractWith` (7-Zip's own 7zr), itself pinned.
+   */
+  archive: 'zip' | 'tar.gz' | 'tar.xz' | '7z' | 'none';
+  /** For `archive: '7z'`: the id of the pinned tool that unpacks it. */
+  extractWith?: string | undefined;
   /** Leading folders to drop when unpacking (like `tar --strip-components`). */
   strip?: number | undefined;
   /** Only unpack entries under this folder (after `strip`), e.g. `tools/any/win-x64/`. */
