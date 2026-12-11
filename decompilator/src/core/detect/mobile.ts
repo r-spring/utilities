@@ -8,7 +8,7 @@ import { il2cppMetadataEra, il2cppMetadataInfo, IL2CPP_METADATA_MAGIC, unityVers
 import { STORE_MAGIC, XALZ_MAGIC, XAZS_MAGIC, discreteAssemblyName } from '../mobile/xamarin.js';
 import { findElfSymbols, readElfImage, elfSymbolFileRange, type ElfSymbol } from '../mobile/elfSymbols.js';
 import { machoEncryption } from '../mobile/fairplay.js';
-import { DART_SNAPSHOT_SYMBOLS, readDartSnapshotHeader } from '../mobile/flutter.js';
+import { DART_SNAPSHOT_SYMBOLS, dartSnapshotLayout, findDartSnapshots, readDartSnapshotHeader } from '../mobile/flutter.js';
 
 /**
  * Detection for mobile and game frameworks: React Native, .NET for Android and iOS
@@ -208,12 +208,12 @@ async function probeElfPayload(src: ByteSource, name: string, out: MobileSink): 
   }
 
   // Flutter: the Dart AOT snapshot is exported under fixed names.
-  const isolate = syms.get('_kDartIsolateSnapshotData');
+  const isolate = syms.get('_kDartIsolateSnapshotData') ?? syms.get('_kDartSnapshotData');
   const vm = syms.get('_kDartVmSnapshotData');
   const snap = isolate ?? vm;
   if (snap) {
     const r = elfSymbolFileRange(img, snap, src.size);
-    const hdr = r ? readDartSnapshotHeader(await src.read(r.offset, 4096)) : undefined;
+    const hdr = r ? readDartSnapshotHeader(await src.read(r.offset, 4096), 0, dartSnapshotLayout(syms.keys(), 0)) : undefined;
     const details: Record<string, DetailValue> = {};
     if (hdr) {
       details['snapshotHash'] = hdr.hash;
@@ -222,6 +222,22 @@ async function probeElfPayload(src: ByteSource, name: string, out: MobileSink): 
     }
     out.add('flutter-aot-snapshot', `Flutter app code (Dart AOT snapshot${hdr ? ` ${hdr.hash.slice(0, 8)}` : ''})`, 0.995, 'exports the Dart snapshot symbols', details);
     out.demote(['elf'], 0.9);
+    return;
+  }
+  // libapp.so whose symbols could not be read: the snapshot header itself, by its magic.
+  if (/^libapp\.so$/i.test(name)) {
+    const head = await src.read(0, 64 * 1024 * 1024);
+    const all = findDartSnapshots(head, 2, dartSnapshotLayout([], findDartSnapshots(head, 2).length));
+    const found = all[all.length > 1 ? 1 : 0];
+    if (found) {
+      const h = found.header;
+      out.add('flutter-aot-snapshot', `Flutter app code (Dart AOT snapshot ${h.hash.slice(0, 8)})`, 0.995, 'libapp.so holding a Dart snapshot header', {
+        snapshotHash: h.hash,
+        features: h.features,
+        kind: h.kind,
+      });
+      out.demote(['elf'], 0.9);
+    }
   }
 }
 

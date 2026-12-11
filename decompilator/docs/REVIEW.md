@@ -335,6 +335,14 @@ deb, rpm and more; MSI outside Windows), innoextract 1.9 (Inno Setup up to 6.1; 
 lessmsi 2.12.10 (MSI on Windows) and UPX 5.3.1 (`upx -d`), all downloaded on first use. Not built:
 WiX Burn bundles; innoextract has no macOS build and reads no installer newer than Inno Setup 6.1.
 
+**Status (unreleased):** item 7 is done, partly with other tools than the ones named: Hermes bytecode
+is disassembled by Decompilator itself (versions 59 to 99, from Hermes' own opcode lists), Unity
+IL2CPP goes through Cpp2IL 2022.1.0-pre-release.21 and ILSpy with method addresses for Ghidra, .NET
+for Android assembly stores are unpacked in TypeScript for ILSpy, Flutter apps get versions, libraries
+and strings, and UnityFS asset bundles are listed and unpacked. Not built: blutter (built per Dart
+version) and AssetRipper (GPL; asset objects are not read). Tested in CI on real files: Hermes, the
+IL2CPP games, a Flutter and a .NET for Android app; the rest on synthetic files.
+
 **Status (unreleased):** item 4 is done with pycdc, not PyLingual. PyInstaller programs (2.0 to 6.x,
 one-file and one-folder, Windows, Linux, macOS and `.app`; encrypted modules of PyInstaller 3 to 5
 decrypted with the key the program carries) and py2exe programs are unpacked by Decompilator's own

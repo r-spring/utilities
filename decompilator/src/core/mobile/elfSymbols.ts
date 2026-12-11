@@ -47,6 +47,13 @@ export interface ElfSymbol {
 const SHT_DYNSYM = 11;
 const SHT_SYMTAB = 2;
 const PT_LOAD = 1;
+const PT_DYNAMIC = 2;
+const DT_NULL = 0;
+const DT_HASH = 4;
+const DT_STRTAB = 5;
+const DT_SYMTAB = 6;
+const DT_STRSZ = 10;
+const DT_SYMENT = 11;
 
 export const ELF_MACHINE_NAMES: Readonly<Record<number, string>> = {
   0x03: 'x86',
@@ -140,9 +147,54 @@ export function elfVaddrToOffset(img: ElfImage, vaddr: number): number | undefin
   return undefined;
 }
 
+interface SymbolTableAt {
+  offset: number;
+  count: number;
+  entsize: number;
+  strOffset: number;
+  strSize: number;
+}
+
+/**
+ * The dynamic symbol table as the loader finds it, through the PT_DYNAMIC segment
+ * (DT_SYMTAB, DT_STRTAB; the symbol count from DT_HASH). Works without section headers.
+ */
+export async function dynamicSymbolTable(src: ByteSource, img: ElfImage): Promise<SymbolTableAt | undefined> {
+  const dyn = img.segments.find((s) => s.type === PT_DYNAMIC);
+  if (!dyn || dyn.filesz === 0) return undefined;
+  const r = img.r;
+  const ent = img.bits === 64 ? 16 : 8;
+  const raw = await src.read(dyn.offset, Math.min(dyn.filesz, 64 * 1024));
+  const tags = new Map<number, number>();
+  for (let o = 0; o + ent <= raw.length; o += ent) {
+    const tag = img.bits === 64 ? r.u64(raw, o) : r.u32(raw, o);
+    if (tag === DT_NULL) break;
+    if (!tags.has(tag)) tags.set(tag, img.bits === 64 ? r.u64(raw, o + 8) : r.u32(raw, o + 4));
+  }
+  const symtab = tags.get(DT_SYMTAB);
+  const strtab = tags.get(DT_STRTAB);
+  const strSize = tags.get(DT_STRSZ) ?? 0;
+  if (symtab === undefined || strtab === undefined || strSize === 0) return undefined;
+  const offset = elfVaddrToOffset(img, symtab);
+  const strOffset = elfVaddrToOffset(img, strtab);
+  if (offset === undefined || strOffset === undefined) return undefined;
+  const entsize = tags.get(DT_SYMENT) || (img.bits === 64 ? 24 : 16);
+  let count: number | undefined;
+  const hash = tags.get(DT_HASH);
+  const hashAt = hash === undefined ? undefined : elfVaddrToOffset(img, hash);
+  if (hashAt !== undefined) {
+    const h = await src.read(hashAt, 8);
+    if (h.length === 8) count = r.u32(h, 4); // nchain: one chain entry per symbol
+  }
+  // Only a GNU hash table: the symbols usually end where the strings start.
+  count ??= strtab > symtab ? Math.floor((strtab - symtab) / entsize) : 0;
+  return { offset, count, entsize, strOffset, strSize };
+}
+
 /**
  * The symbols of `.dynsym` (or `.symtab` when asked) whose names are in `wanted`.
- * Reads at most `maxSymbols` entries.
+ * Reads at most `maxSymbols` entries. Without a usable `.dynsym` section (no section
+ * headers, or none of the names in it), the dynamic table is found through PT_DYNAMIC.
  */
 export async function findElfSymbols(
   src: ByteSource,
@@ -150,21 +202,31 @@ export async function findElfSymbols(
   wanted: ReadonlySet<string>,
   opts: { symtab?: boolean; maxSymbols?: number } = {},
 ): Promise<Map<string, ElfSymbol>> {
-  const found = new Map<string, ElfSymbol>();
   const table = img.sections.find((s) => s.type === (opts.symtab ? SHT_SYMTAB : SHT_DYNSYM));
-  if (!table) return found;
-  const strtab = img.sections[table.link];
-  if (!strtab || strtab.size === 0 || strtab.size > 64 * 1024 * 1024) return found;
-  const entsize = table.entsize || (img.bits === 64 ? 24 : 16);
-  const count = Math.min(Math.floor(table.size / entsize), opts.maxSymbols ?? 2_000_000);
-  if (count <= 0) return found;
-  const strings = await src.read(strtab.offset, strtab.size);
+  const strtab = table ? img.sections[table.link] : undefined;
+  const fromSections: SymbolTableAt | undefined =
+    table && strtab
+      ? { offset: table.offset, count: Math.floor(table.size / (table.entsize || (img.bits === 64 ? 24 : 16))), entsize: table.entsize || (img.bits === 64 ? 24 : 16), strOffset: strtab.offset, strSize: strtab.size }
+      : undefined;
+  const found = fromSections ? await readSymbols(src, img, fromSections, wanted, opts.maxSymbols) : new Map<string, ElfSymbol>();
+  if (found.size > 0 || opts.symtab) return found;
+  const dynamic = await dynamicSymbolTable(src, img);
+  return dynamic ? readSymbols(src, img, dynamic, wanted, opts.maxSymbols) : found;
+}
+
+async function readSymbols(src: ByteSource, img: ElfImage, t: SymbolTableAt, wanted: ReadonlySet<string>, maxSymbols = 2_000_000): Promise<Map<string, ElfSymbol>> {
+  const found = new Map<string, ElfSymbol>();
+  if (t.strSize === 0 || t.strSize > 64 * 1024 * 1024) return found;
+  const entsize = t.entsize;
+  const count = Math.min(t.count, maxSymbols);
+  if (count <= 0 || entsize < (img.bits === 64 ? 24 : 16)) return found;
+  const strings = await src.read(t.strOffset, t.strSize);
   const r = img.r;
   // Read in chunks so a huge table never needs one giant read.
   const perChunk = Math.max(1, Math.floor((4 * 1024 * 1024) / entsize));
   for (let first = 0; first < count && found.size < wanted.size; first += perChunk) {
     const n = Math.min(perChunk, count - first);
-    const chunk = await src.read(table.offset + first * entsize, n * entsize);
+    const chunk = await src.read(t.offset + first * entsize, n * entsize);
     for (let i = 0; i < n; i++) {
       const o = i * entsize;
       if (o + entsize > chunk.length) break;
