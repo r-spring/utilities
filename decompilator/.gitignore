@@ -1,0 +1,32 @@
+# dependencies
+node_modules/
+.pnp.*
+.yarn/
+
+# build output
+dist/
+out/
+*.vsix
+*.tsbuildinfo
+
+# editor / OS
+.vscode-test/
+.DS_Store
+Thumbs.db
+*.log
+.env
+.env.*
+!.env.example
+
+# tool binaries (downloaded on-demand to globalStorage, never checked in)
+toolchain-cache/
+bundled-tools/
+
+# test artifacts
+coverage/
+.nyc_output/
+
+# scratch
+*.scratch
+*.tmp
+.tmp/

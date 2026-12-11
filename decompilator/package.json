@@ -1,0 +1,228 @@
+{
+  "name": "decompilator",
+  "displayName": "Decompilator",
+  "description": "Open the unopenable. Decompile binaries, .NET, Java/APK, Python/Lua bytecode, WASM, browser extensions, firmware, installers and more — right inside VS Code.",
+  "version": "0.1.0",
+  "publisher": "r-spring",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "engines": {
+    "vscode": "^1.120.0",
+    "node": ">=20"
+  },
+  "categories": [
+    "Other",
+    "Programming Languages",
+    "Visualization"
+  ],
+  "keywords": [
+    "decompile", "decompiler", "reverse engineering", "binary", "disassembler",
+    "ghidra", "ida", "binary ninja", "ilspy", "dnspy", "jadx", "cfr", "vineflower",
+    "pycdc", "uncompyle6", "pylingual", "wabt", "wasm-decompile",
+    "binwalk", "unblob", "lessmsi", "innoextract", "7zip",
+    "pe", "elf", "macho", "dll", "exe", "sys", "msil", "wasm",
+    "apk", "dex", "jar", "class", "pyc", "pyo", "crx", "xpi", "vsix", "msi", "msix", "nsis"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/r-spring/decompilator"
+  },
+  "bugs": {
+    "url": "https://github.com/r-spring/decompilator/issues"
+  },
+  "homepage": "https://github.com/r-spring/decompilator#readme",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Decompilation spawns external tools against user-selected files. Decompile actions are disabled in untrusted workspaces; viewing previously-decompiled output is still allowed."
+    },
+    "virtualWorkspaces": {
+      "supported": "limited",
+      "description": "Output is hosted on an in-memory virtual filesystem. Source files must be on disk; remote/virtual sources are not yet supported."
+    }
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onFileSystem:decompilator"
+  ],
+  "contributes": {
+    "commands": [
+      { "command": "decompilator.decompile", "title": "Decompile", "category": "Decompilator" },
+      { "command": "decompilator.decompileWithChoice", "title": "Decompile with…", "category": "Decompilator" },
+      { "command": "decompilator.detectFormat", "title": "Identify File Format", "category": "Decompilator" },
+      { "command": "decompilator.installToolchain", "title": "Install/Update Toolchain", "category": "Decompilator" },
+      { "command": "decompilator.openOutputChannel", "title": "Show Output Channel", "category": "Decompilator" }
+    ],
+    "menus": {
+      "explorer/context": [
+        { "command": "decompilator.decompile", "group": "z_decompiler@1", "when": "isFileSystemResource" },
+        { "command": "decompilator.decompileWithChoice", "group": "z_decompiler@2", "when": "isFileSystemResource" },
+        { "command": "decompilator.detectFormat", "group": "z_decompiler@3", "when": "isFileSystemResource" }
+      ],
+      "editor/title/context": [
+        { "command": "decompilator.decompile", "group": "z_decompiler@1" }
+      ],
+      "commandPalette": [
+        { "command": "decompilator.decompile", "when": "false" },
+        { "command": "decompilator.detectFormat", "when": "false" }
+      ]
+    },
+    "configuration": {
+      "type": "object",
+      "title": "Decompilator",
+      "properties": {
+        "decompilator.toolchain.autoDownload": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically download missing tool binaries (jadx, cfr, vineflower, wabt, lessmsi, innoextract, 7zip, pycdc, ilspycmd) to extension globalStorage on first use."
+        },
+        "decompilator.toolchain.cacheDir": {
+          "type": "string",
+          "default": "",
+          "description": "Override the directory where downloaded tool binaries are cached. Defaults to extension globalStorage."
+        },
+        "decompilator.toolchain.verifyChecksums": {
+          "type": "boolean",
+          "default": true,
+          "description": "Verify SHA-256 checksums of downloaded tool binaries against the manifest."
+        },
+        "decompilator.ghidra.path": {
+          "type": "string", "default": "",
+          "description": "Path to ghidra/support/analyzeHeadless executable. Leave blank to auto-detect."
+        },
+        "decompilator.idaPro.path": {
+          "type": "string", "default": "",
+          "description": "Path to IDA Pro executable (idaw64.exe, idat, etc.). Requires a licensed copy of IDA Pro 7.x or newer."
+        },
+        "decompilator.binaryNinja.path": {
+          "type": "string", "default": "",
+          "description": "Path to Binary Ninja headless (binaryninja). Requires a Binary Ninja Personal/Commercial license."
+        },
+        "decompilator.python.path": {
+          "type": "string", "default": "",
+          "description": "Path to a Python 3.10+ interpreter. Used by pylingual, pyinstxtractor, optional binwalk/unblob fallbacks."
+        },
+        "decompilator.java.path": {
+          "type": "string", "default": "",
+          "description": "Path to a Java 17+ JRE. Used by JADX, CFR, Vineflower, Procyon, unluac. Falls back to JAVA_HOME or PATH."
+        },
+        "decompilator.handlers.native.preferred": {
+          "type": "string",
+          "enum": ["ghidra", "ilspycmd", "binary-ninja", "ida-pro"],
+          "default": "ghidra",
+          "description": "Preferred decompiler for native binaries (PE/ELF/Mach-O). ILSpyCmd is used automatically for .NET assemblies regardless of this setting."
+        },
+        "decompilator.handlers.java.preferred": {
+          "type": "string",
+          "enum": ["vineflower", "cfr", "jadx", "procyon"],
+          "default": "vineflower",
+          "description": "Preferred decompiler for .class / .jar files."
+        },
+        "decompilator.handlers.android.preferred": {
+          "type": "string",
+          "enum": ["jadx", "dex2jar+vineflower", "dex2jar+cfr"],
+          "default": "jadx",
+          "description": "Preferred decompiler for .apk / .aab / .dex files."
+        },
+        "decompilator.handlers.python.preferred": {
+          "type": "string",
+          "enum": ["auto", "pycdc", "decompyle3", "uncompyle6", "pylingual"],
+          "default": "auto",
+          "description": "Preferred decompiler for Python .pyc / .pyo. 'auto' picks based on detected magic-number version."
+        },
+        "decompilator.ai.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable Language Model Tool registration so Copilot/Claude can invoke decompile as a callable tool."
+        },
+        "decompilator.ai.summarizeOnOpen": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically generate an AI summary of decompiled output when it opens."
+        },
+        "decompilator.security.confirmExternalProcess": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a confirmation prompt before spawning any external tool. Recommended in untrusted workspaces."
+        },
+        "decompilator.logging.level": {
+          "type": "string",
+          "enum": ["trace", "debug", "info", "warn", "error"],
+          "default": "info",
+          "description": "Log verbosity for the Decompilator output channel."
+        }
+      }
+    },
+    "languageModelTools": [
+      {
+        "name": "decompilator_decompile",
+        "displayName": "Decompile a file",
+        "modelDescription": "Decompile any supported file (PE/ELF/DLL/EXE, .NET, Java/APK, Python .pyc, WASM, Chrome CRX, MSI, NSIS installers, firmware images, archives). Returns either the decompiled text or a manifest of the produced virtual filesystem paths.",
+        "userDescription": "Decompile a file using Decompilator",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "decompile",
+        "icon": "$(file-binary)",
+        "tags": ["decompile", "reverse-engineering", "security"],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": { "type": "string", "description": "Absolute filesystem path to the file." },
+            "handler": { "type": "string", "description": "Optional: force a specific handler id." }
+          },
+          "required": ["path"]
+        }
+      },
+      {
+        "name": "decompilator_detectFormat",
+        "displayName": "Identify file format",
+        "modelDescription": "Run format detection (magic bytes, header parsing) against a file. Returns a structured description including handler candidates.",
+        "userDescription": "Identify the format of a file",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "detectFormat",
+        "icon": "$(search)",
+        "tags": ["decompile", "reverse-engineering"],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": { "type": "string", "description": "Absolute filesystem path." }
+          },
+          "required": ["path"]
+        }
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run build",
+    "build": "node esbuild.config.mjs --production",
+    "watch": "node esbuild.config.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint src --max-warnings=0",
+    "format": "prettier --write \"src/**/*.{ts,json}\"",
+    "package": "vsce package",
+    "publish": "vsce publish"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/vscode": "^1.120.0",
+    "@typescript-eslint/eslint-plugin": "^8.0.0",
+    "@typescript-eslint/parser": "^8.0.0",
+    "@vscode/test-cli": "^0.0.10",
+    "@vscode/test-electron": "^2.4.1",
+    "@vscode/vsce": "^3.9.0",
+    "esbuild": "^0.28.0",
+    "eslint": "^9.0.0",
+    "ovsx": "^0.10.0",
+    "prettier": "^3.3.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  },
+  "dependencies": {
+    "@electron/asar": "^4.2.0",
+    "fflate": "^0.8.2"
+  },
+  "optionalDependencies": {
+    "webcrack": "^2.16.0"
+  }
+}

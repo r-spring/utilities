@@ -1,0 +1,269 @@
+# Decompilator: code review and roadmap (2026-12-11)
+
+A review of version 0.1.0, followed by what to build so it gets better at decompiling everything.
+
+How this was done: every file under `src/`, the Ghidra script, `package.json`, the build config and the
+README were read line by line. **The extension was not built or run.** Findings marked *expected* follow
+from documented behaviour of VS Code or Node and still need a run to confirm.
+
+## Verdict
+
+The design is sound and small: detect the format, look up handlers, run the first one that is
+available, show the result. The code is strict, tidy TypeScript. The README is honest.
+
+But it is mostly a plan. There are about 1,900 lines of source and about 6,000 lines of plan documents.
+Two things can work end to end today: unpacking browser extensions (`.crx`) and unpacking ZIP-family
+files. The Java path and the native path each have a bug that stops them. Everything else is declared
+but not built.
+
+So the first job is not more formats. It is making the four handlers that exist actually work, and
+removing the promises the code does not keep.
+
+## What is good
+
+- **Clear architecture.** `detect.ts` returns ranked matches, `registry.ts` maps formats to handlers,
+  `dispatcher.ts` runs one. Adding a tool really is one file and one line.
+- **Safe process launching.** `util/process.ts` never uses a shell and always passes arguments as an
+  array, so a file name cannot inject a command.
+- **Workspace trust is respected.** Both decompile commands refuse to run in an untrusted workspace.
+- **The CRX parser is correct** for CRX2 and CRX3 headers.
+- **Pinned downloads.** The tool manifest carries a SHA-256 for 18 of its 21 downloads, and an empty
+  hash is refused when checking is on.
+- **Strict compiler settings** (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`).
+
+## Bugs, most serious first
+
+### 1. Ghidra cannot start on Windows (*expected*)
+
+`native-ghidra.ts:52` launches `analyzeHeadless.bat` through `spawn` with `shell: false`. Since the
+2024 Node security fix for batch files, Node refuses to spawn a `.bat` or `.cmd` that way and raises
+`EINVAL`. `process.ts:101` then swallows that error and reports exit code `null`, so the user sees
+"Ghidra exited with code null" with no reason.
+
+Fix: on Windows start Ghidra without the batch file (call `java` with Ghidra's launcher class, or use
+PyGhidra), and make `run()` return the spawn error text.
+
+### 2. Java `.class` files are never recognised
+
+`detect.ts:79-84` marks every file that starts with `CAFEBABE` as a Mach-O universal binary. The Java
+probe on line 87 then tries to tell the two apart, but its test (`detect.ts:159`) is true for every
+normal class file: bytes 4 to 7 of a class are `00 00 00 34` for Java 8, which is exactly what the test
+treats as Mach-O. Result: a `.class` file is sent to Ghidra, or gets "No available handler for
+macho-universal".
+
+Fix: read bytes 4 to 7 as one number. Below about 40 it is a Mach-O architecture count; 45 and above it
+is a Java class version. Apply the same rule in both probes.
+
+### 3. With Java installed, `.jar` and `.apk` fail instead of falling back
+
+`_java-tool-base.ts:44` says a Java handler is available as soon as `java` is found. Whether the
+tool's JAR exists is only checked later, in `run()`. JADX has the highest priority, so it is picked,
+it fails ("toolchain manifest has not been pinned yet"), and `dispatcher.ts:84` never tries the next
+handler. A machine with Java cannot even browse a `.jar` unless the user picks "Decompile with…".
+
+Fix: `available()` must also check for the JAR, and the dispatcher should try the next candidate when
+a handler fails.
+
+### 4. The first decompile in a single-folder window is probably lost (*expected*)
+
+`extension.ts:154` adds the virtual folder with `updateWorkspaceFolders`. VS Code documents that
+going from an empty or single-folder window to a multi-folder one restarts all extensions. The
+decompile that was just started dies with it, and the in-memory output is wiped. The second attempt
+works because the folder is already there.
+
+Fix: stop depending on a workspace folder for showing results (see "Output" below).
+
+### 5. All output lives in memory
+
+`decompileFsProvider.ts` keeps every output file in the extension process, and `ingestDirectory`
+reads a tool's whole output tree into it. A large APK through JADX is tens of thousands of files.
+Ghidra output for a large binary is one very big `.c` file. Both can exhaust the extension host. A
+window reload also loses everything, leaving an empty "Decompilator" folder behind.
+
+### 6. Results that have a best file to open never open it
+
+Handlers return `kind: 'tree'` together with a `primaryUri` (the manifest, `MainActivity.java`).
+`extension.ts:166-172` only opens a file for `kind: 'single'`, so for trees it just shows the
+Explorer. The user has to hunt for the output.
+
+### 7. Cancel leaves the tool running on Windows; nothing ever times out
+
+`process.ts:84` kills only the process it started. Ghidra's batch file and the JVM it starts keep
+running. No handler passes `timeoutMs`, and `ghidra_decompile.py` gives each function unlimited time,
+so one bad function can hang a run for good.
+
+### 8. Smaller defects
+
+| Where | Problem |
+|---|---|
+| `package.json` menus | "Decompile" is offered on folders; `detect()` then throws an unhandled error |
+| `dispatcher.ts:41-44` | A forced handler still needs some format to be detected first, and is handed the top match, not the format it was picked for |
+| `detect.ts:113` | Every OLE file (old Word, Excel, Outlook files) is called an MSI |
+| `detect.ts:117-122` | NSIS and Inno Setup are looked for only in the first 64 KB, and only when the file ends in `.exe`. Their markers can sit later in the file |
+| `detect.ts:100` | Python bytecode is detected by extension only |
+| `detect.ts` | No rule for `.asar` or JavaScript, so those two handlers can never be chosen. No .NET check, so .NET programs go to Ghidra, which gives poor results for them |
+| `zip-based.ts:37,51` | The whole archive is read and unpacked in one blocking call with no size limit (a zip bomb freezes or kills the extension host). Entry names containing `..` are not cleaned |
+| `zip-based.ts:81` | `AndroidManifest.xml` inside an APK is binary, but it is opened as XML text |
+| `_java-tool-base.ts:84` | Any non-zero exit throws away the whole output. Decompilers often exit non-zero after a partial success. *Verify with JADX* |
+| `_java-tool-base.ts:127` | Expects `jadx.jar`; JADX ships as a zip with a launcher and a `lib` folder. *Verify* |
+| `js-webcrack.ts:93` | *Expected:* webcrack needs the native `isolated-vm` module, which a single bundled file cannot carry, and the packaged extension excludes `node_modules`. It is unlikely to work from an installed `.vsix` |
+| `ghidra_decompile.py:58` | Writes function names as plain `str`; a non-ASCII symbol name can abort the run |
+| `package.json:8` | `media/icon.png` does not exist, so packaging fails |
+
+## Promises the code does not keep
+
+These matter more than they look, because a user reads a setting as a fact.
+
+| Declared | Reality |
+|---|---|
+| `security.confirmExternalProcess` (default on): "Show a confirmation prompt before spawning any external tool" | Never read. No prompt exists |
+| Two AI tools in `languageModelTools` | Never registered. *Expected:* they show up for Copilot and Claude and fail when called |
+| "Install/Update Toolchain" command | Shows a message saying downloads are wired up. They are not: `ToolchainManager` is never created |
+| `toolchain.*`, `handlers.*.preferred`, `idaPro.path`, `binaryNinja.path`, `python.path`, `ai.*`, `logging.level` | Never read |
+| Description and keywords list .NET, Python, Lua, WASM, firmware, installers, IDA, Binary Ninja | No handler for any of them |
+
+Until they are built, remove them from `package.json`. Add each back with the code that makes it true.
+
+## Security
+
+Good: no shell, argument arrays, the trust gate, checksum pins.
+
+To fix:
+
+- **Tool paths can be set by a workspace.** `java.path` and `ghidra.path` have the default scope, so a
+  repository's `.vscode/settings.json` can point them at any program, which then runs on "Decompile".
+  Only the trust gate stands in the way. Give every path setting `"scope": "machine"`.
+- **The confirm prompt does not exist** (above). Build it or delete it.
+- **No limits on unpacking**: total size, file count, compression ratio, nesting depth.
+- **`toolchain.verifyChecksums` can be switched off**, after which a downloaded program would run
+  unchecked. Remove the switch.
+- **When the AI tools are built**, make each call ask the user first. An agent reading a hostile file
+  could otherwise be talked into decompiling paths it should not touch.
+- **There are no tests and no CI.** The class-file bug above would have been caught by one test with a
+  40-byte fixture.
+
+---
+
+# Roadmap: better at decompiling everything
+
+The existing plan documents (`docs/plans/`) are a good catalogue of tools, versions and checksums.
+What they do not cover is the order below, and three ideas that matter more than any single tool:
+knowing exactly what a file is, unpacking in layers, and keeping the native decompiler running.
+
+## Phase 1. Make what exists work
+
+1. Fix bugs 1 to 7 above.
+2. **Wire the tool downloader.** `ToolchainManager` and the manifest are written; they need archive
+   extraction and one call from each handler. After this, right-click on a `.jar` works with nothing
+   to set up. Download a Java runtime the same way, so Java is not a prerequisite either.
+3. **Output on disk, not in memory.** Write results to a cache folder keyed by the file's SHA-256.
+   Serve them through a read-only provider, shown in the extension's own tree view. Opening the same
+   file again is then instant, reloads lose nothing, and no workspace folder is needed. Offer "Add to
+   workspace" for people who want search across the output.
+4. **Try the next handler on failure**, and say which ones were tried and why each failed.
+5. **Tests and CI.** One tiny fixture per format for detection. A GitHub Actions build that packages
+   the `.vsix` on Windows, macOS and Linux.
+6. Delete every declared setting, command and tool that has no code behind it.
+
+## Phase 2. Know what the file is
+
+Everything downstream depends on this, and today it is mostly the file extension.
+
+- **Parse, do not sniff.** Read the PE headers properly: a CLR header means .NET; section names and
+  the overlay tell you UPX, NSIS, Inno Setup, PyInstaller, Nuitka, AutoIt, a .NET single-file bundle,
+  a Go or Rust build. Read the end of the file as well as the start: ZIP, PyInstaller and most
+  installers keep their marker there.
+- **Look inside ZIPs.** Decide by content, not extension: `classes.dex` is an APK,
+  `META-INF/MANIFEST.MF` a JAR, `Payload/*.app` an iOS app, `[Content_Types].xml` an Office file or a
+  NuGet package, and so on.
+- **Add Detect It Easy (`diec`, MIT) as an optional second opinion.** It already identifies the
+  compiler, packer, protector and installer of nearly everything. One download makes routing far
+  better and lets the extension say "packed with X" instead of failing.
+- **More magic numbers**: Python bytecode by version table, tar, gzip, xz, zstd, 7z, rar, `.deb`,
+  `.rpm`, asar, LuaJIT, Hermes bytecode, Flash, Unity bundles, LLVM bitcode.
+- **Show the user what was found** before doing anything slow: format, architecture, compiler, packer,
+  and what each available handler will do.
+
+## Phase 3. Unpack in layers
+
+Real files are nested. An installer holds an Electron app, which holds an `.asar`, which holds a
+bundled JavaScript file. An APK holds Java code, native libraries, and maybe a React Native or Unity
+payload. Today one handler runs once and stops.
+
+Build a pipeline: a handler may return children, each child is detected and handled in turn, with a
+depth limit and a size limit. Show the result as one tree. Add a command "Decompile deeply". This
+single change does more for "everything" than any ten new tools.
+
+Useful chains:
+
+| Starts as | Layers |
+|---|---|
+| Windows installer | NSIS / Inno / MSI / WiX → program files → each one detected again |
+| Electron app | `.exe` → `app.asar` → bundled JS → unbundle and clean up, or rebuild from source maps |
+| APK | DEX → Java; `lib/*.so` → native; `assets` → Hermes, Flutter, Unity, Xamarin payloads |
+| PyInstaller program | extract → `.pyc` files → Python source |
+| .NET single-file | unbundle → assemblies → C# |
+| Firmware image | filesystem → binaries → native |
+| Docker image | layers → merged filesystem → binaries |
+| UPX-packed binary | unpack → detect again |
+
+## Phase 4. Coverage, in order of value
+
+| Order | Target | Tool | Why here |
+|---|---|---|---|
+| 1 | .NET (`.exe`, `.dll`) | ILSpyCmd | A large share of Windows software, and the output is close to the original C#. Biggest gain for the least work |
+| 2 | Java and Android, properly | JADX with resources, Vineflower, CFR; decode the binary manifest | Handlers exist; they need Phase 1 |
+| 3 | JavaScript | Source-map rebuild first, then webcrack and wakaru, with a formatter as the floor | Run webcrack in its own Node process so the native module problem goes away |
+| 4 | Python | PyInstaller extraction, then PyLingual for new versions and pycdc for old | Very common in tools and malware |
+| 5 | WebAssembly | wabt (`wasm-decompile`, `wasm2wat`) | Small, permissive, already pinned in the manifest |
+| 6 | Installers and archives | 7-Zip covers most; lessmsi, innoextract | Feeds Phase 3 |
+| 7 | React Native, Flutter, Unity, Xamarin | hermes-dec, blutter, Cpp2IL or Il2CppDumper, AssetRipper | Most mobile apps and games are one of these, and JADX alone shows almost nothing for them |
+| 8 | Lua, Flash, Ethereum bytecode | unluac and a LuaJIT decompiler, JPEXS, heimdall | Ethereum was in the original tintinweb extension and was dropped |
+| 9 | Deobfuscation | de4dot (.NET), a Java deobfuscator, JADX `--deobf` | Turns unreadable output into readable output |
+| 10 | Firmware, disc images, containers | unblob or binwalk 3, UEFITool | Feeds Phase 3 |
+
+## Phase 5. Native code: quality, not just coverage
+
+Native binaries are the hard case and where the output is weakest. One big `.c` file is not enough.
+
+- **Keep Ghidra running.** Starting it costs tens of seconds each time. Run one PyGhidra process per
+  session, keep the analysed project in the cache, and ask it for one function at a time. List the
+  functions at once; decompile a function when it is opened.
+- **Split the output**: one file per function, plus an index, the strings, imports, exports and a call
+  list. Open the entry point first.
+- **Use what the binary offers**: debug symbols (PDB, DWARF), C++ class recovery from RTTI,
+  Objective-C and Swift metadata, signature libraries for known library code.
+- **Language-aware help**: Go symbol recovery (GoReSym) before decompiling, Rust and Swift name
+  demangling.
+- **A second opinion**: where a licence exists, IDA or Binary Ninja; otherwise angr or rizin with its
+  Ghidra plugin. Show two decompilers side by side for one function.
+- **Give each function a time limit**, and report the ones that failed.
+
+## Phase 6. AI help
+
+- **Register the two tools that are declared**, with a confirmation step, so an agent in VS Code can
+  decompile on request.
+- **Add an MCP server** over the running Ghidra session: list functions, decompile one, find strings,
+  follow references, rename. This lets Claude do the reverse engineering, not just read a dump. It
+  is probably the feature with the most effect for the effort.
+- **Clean-up pass**: suggested names for functions and variables, and a summary per function and per
+  file. Always keep the raw decompiler output beside it; never replace it.
+
+## What cannot be decompiled
+
+The extension should say so plainly, with the reason, when it meets one of these:
+
+- **Virtualising protectors** (VMProtect, Themida). The original code is gone.
+- **Encrypted iOS apps** from the App Store. They must be decrypted on a device first.
+- **Python compiled to C** (Nuitka, Cython). Only native-level C comes back, not Python.
+- **Ahead-of-time compiled .NET, Dart, Swift**. Native-level output, with names if metadata survived.
+- **Stripped, optimised C++**. Readable logic, but no original names or types.
+
+Naming the obstacle ("packed with Themida, cannot continue") is far more useful than "No available
+handler".
+
+## Not checked in this review
+
+- Nothing was built or run. Items marked *expected* or *verify* need a run.
+- The five plan documents were searched for coverage, not read in full.
+- The tool manifest's URLs and checksums were not re-tested.

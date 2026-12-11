@@ -1,0 +1,27 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "esbuild: watch",
+      "type": "shell",
+      "command": "node esbuild.config.mjs --watch",
+      "group": { "kind": "build", "isDefault": true },
+      "isBackground": true,
+      "problemMatcher": ["$tsc-watch"],
+      "presentation": { "reveal": "never", "panel": "dedicated" }
+    },
+    {
+      "label": "esbuild: production",
+      "type": "shell",
+      "command": "node esbuild.config.mjs --production",
+      "group": "build",
+      "problemMatcher": ["$tsc"]
+    },
+    {
+      "label": "tsc: typecheck",
+      "type": "shell",
+      "command": "npx tsc --noEmit",
+      "problemMatcher": ["$tsc"]
+    }
+  ]
+}

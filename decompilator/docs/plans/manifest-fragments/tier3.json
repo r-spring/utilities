@@ -1,0 +1,137 @@
+{
+  "_comment": "Tier-3 toolchain manifest fragment. All URLs + sha256 verified live on 2026-05-17 via `gh release view`. sha256 values come from the GitHub release-asset `digest` field, which is identical to the upstream `.sha256` sidecar files at `<asset-url>.sha256`.",
+  "wabt": {
+    "id": "wabt",
+    "displayName": "WABT — WebAssembly Binary Toolkit",
+    "homepage": "https://github.com/WebAssembly/wabt",
+    "license": "Apache-2.0",
+    "versionArg": "--version",
+    "downloads": {
+      "win32-x64": {
+        "url": "https://github.com/WebAssembly/wabt/releases/download/1.0.41/wabt-1.0.41-windows-x64.tar.gz",
+        "sha256": "37285ec7244384ffd382841f93fd23335aae846c92016a132d765c60f27a2f31",
+        "archive": "tar.gz",
+        "archivePath": "wabt-1.0.41/bin",
+        "executable": "wasm-decompile.exe"
+      },
+      "darwin-x64": {
+        "url": "https://github.com/WebAssembly/wabt/releases/download/1.0.41/wabt-1.0.41-macos-arm64.tar.gz",
+        "_note_darwin_x64": "wabt 1.0.41 does NOT ship a separate darwin-x64 build. The macos-arm64 binary runs under Rosetta 2 on Intel Macs. Document this in the toolchain manager so the install warning is clear.",
+        "sha256": "e5269d6bbe05dfeb179e4f21111b3a641d6ccaa38b0b21d472ae5c65f8c4ff5d",
+        "archive": "tar.gz",
+        "archivePath": "wabt-1.0.41/bin",
+        "executable": "wasm-decompile"
+      },
+      "darwin-arm64": {
+        "url": "https://github.com/WebAssembly/wabt/releases/download/1.0.41/wabt-1.0.41-macos-arm64.tar.gz",
+        "sha256": "e5269d6bbe05dfeb179e4f21111b3a641d6ccaa38b0b21d472ae5c65f8c4ff5d",
+        "archive": "tar.gz",
+        "archivePath": "wabt-1.0.41/bin",
+        "executable": "wasm-decompile"
+      },
+      "linux-x64": {
+        "url": "https://github.com/WebAssembly/wabt/releases/download/1.0.41/wabt-1.0.41-linux-x64.tar.gz",
+        "sha256": "83f8122e924745fcd70636e3594bc01c4c47f2d4c8f3c63b5d70d3f83a482677",
+        "archive": "tar.gz",
+        "archivePath": "wabt-1.0.41/bin",
+        "executable": "wasm-decompile"
+      },
+      "linux-arm64": {
+        "url": "https://github.com/WebAssembly/wabt/releases/download/1.0.41/wabt-1.0.41-linux-arm64.tar.gz",
+        "sha256": "5e35416ee8725dc7cc0572e4392a8117cbf008b0e34c0db65c75506b0299cdbf",
+        "archive": "tar.gz",
+        "archivePath": "wabt-1.0.41/bin",
+        "executable": "wasm-decompile"
+      }
+    }
+  },
+  "wasm-tools": {
+    "id": "wasm-tools",
+    "displayName": "wasm-tools (Bytecode Alliance) — Component Model toolkit",
+    "homepage": "https://github.com/bytecodealliance/wasm-tools",
+    "license": "Apache-2.0 WITH LLVM-exception",
+    "versionArg": "--version",
+    "downloads": {
+      "win32-x64": {
+        "url": "https://github.com/bytecodealliance/wasm-tools/releases/download/v1.249.0/wasm-tools-1.249.0-x86_64-windows.zip",
+        "sha256": "37803b65dccdfe8fb25c3468ce763bbb5676bc4306ca8cb1f4881946fa58bdf4",
+        "archive": "zip",
+        "archivePath": "wasm-tools-1.249.0-x86_64-windows",
+        "executable": "wasm-tools.exe"
+      },
+      "darwin-x64": {
+        "url": "https://github.com/bytecodealliance/wasm-tools/releases/download/v1.249.0/wasm-tools-1.249.0-x86_64-macos.tar.gz",
+        "sha256": "f3da9ded0e7a78d6559cfbc76cca342ff347342930d892c6ece76b76cd023f7b",
+        "archive": "tar.gz",
+        "archivePath": "wasm-tools-1.249.0-x86_64-macos",
+        "executable": "wasm-tools"
+      },
+      "darwin-arm64": {
+        "url": "https://github.com/bytecodealliance/wasm-tools/releases/download/v1.249.0/wasm-tools-1.249.0-aarch64-macos.tar.gz",
+        "sha256": "6b8fec94840635e261395883a1cd1b1f7fe6e5c44d364a8cbeac2552567a6117",
+        "archive": "tar.gz",
+        "archivePath": "wasm-tools-1.249.0-aarch64-macos",
+        "executable": "wasm-tools"
+      },
+      "linux-x64": {
+        "url": "https://github.com/bytecodealliance/wasm-tools/releases/download/v1.249.0/wasm-tools-1.249.0-x86_64-linux.tar.gz",
+        "sha256": "d9b2ef3031b009cf2bfa0b0e7a8a159843d4a7d483b65f998d0c52253de2fb23",
+        "archive": "tar.gz",
+        "archivePath": "wasm-tools-1.249.0-x86_64-linux",
+        "executable": "wasm-tools"
+      },
+      "linux-arm64": {
+        "url": "https://github.com/bytecodealliance/wasm-tools/releases/download/v1.249.0/wasm-tools-1.249.0-aarch64-linux.tar.gz",
+        "sha256": "8ee09f5fbd18b46232e4cd3c53bb8c86169064b59e5c05e90da96d6129cf5213",
+        "archive": "tar.gz",
+        "archivePath": "wasm-tools-1.249.0-aarch64-linux",
+        "executable": "wasm-tools"
+      }
+    }
+  },
+  "binaryen": {
+    "id": "binaryen",
+    "displayName": "Binaryen — wasm-dis / wasm-opt",
+    "homepage": "https://github.com/WebAssembly/binaryen",
+    "license": "Apache-2.0",
+    "versionArg": "--version",
+    "_size_warning": "Binaryen Windows tarball is ~77 MiB and Linux x86_64 is ~111 MiB. The toolchain manager should prompt for confirmation before fetching, or gate behind an explicit 'try binaryen wasm-dis' command.",
+    "downloads": {
+      "win32-x64": {
+        "url": "https://github.com/WebAssembly/binaryen/releases/download/version_129/binaryen-version_129-x86_64-windows.tar.gz",
+        "sha256": "1405d2f51377859ccf5fcd2c59c0a8c5756373e691ca0eeb5219f646b743e3aa",
+        "archive": "tar.gz",
+        "archivePath": "binaryen-version_129/bin",
+        "executable": "wasm-dis.exe"
+      },
+      "darwin-x64": {
+        "url": "https://github.com/WebAssembly/binaryen/releases/download/version_129/binaryen-version_129-x86_64-macos.tar.gz",
+        "sha256": "cc38897d3d93c968f24819fae210e04afd0146d0e2467e307207ea7e798a59b9",
+        "archive": "tar.gz",
+        "archivePath": "binaryen-version_129/bin",
+        "executable": "wasm-dis"
+      },
+      "darwin-arm64": {
+        "url": "https://github.com/WebAssembly/binaryen/releases/download/version_129/binaryen-version_129-arm64-macos.tar.gz",
+        "sha256": "d1bb014775ca3002506712b81b4406d126ff6845e8b2f343bc2696a1a88b7117",
+        "archive": "tar.gz",
+        "archivePath": "binaryen-version_129/bin",
+        "executable": "wasm-dis"
+      },
+      "linux-x64": {
+        "url": "https://github.com/WebAssembly/binaryen/releases/download/version_129/binaryen-version_129-x86_64-linux.tar.gz",
+        "sha256": "50b9fa62b9abea752da92ec57e0c555fee578760cd237c40107957715d2976ba",
+        "archive": "tar.gz",
+        "archivePath": "binaryen-version_129/bin",
+        "executable": "wasm-dis"
+      },
+      "linux-arm64": {
+        "url": "https://github.com/WebAssembly/binaryen/releases/download/version_129/binaryen-version_129-aarch64-linux.tar.gz",
+        "sha256": "81d46b86b10876ab615eec67e09fcc5615115a7b189cfe3d466725ee36c46ac2",
+        "archive": "tar.gz",
+        "archivePath": "binaryen-version_129/bin",
+        "executable": "wasm-dis"
+      }
+    }
+  }
+}

@@ -1,0 +1,143 @@
+{
+  "_comment": "Tier 2 (scripting bytecode) toolchain manifest fragment. Verified 2026-05-17 via gh release view + WebFetch. Entries marked VERIFY-HASH still need `curl -sL <url> -o /tmp/x && sha256sum /tmp/x` before ship; entries marked MIRROR need a self-hosted release on r-spring/decompilator-mirror.",
+  "pycdc": {
+    "id": "pycdc",
+    "displayName": "Decompyle++ (pycdc)",
+    "homepage": "https://github.com/zrax/pycdc",
+    "license": "GPL-3.0",
+    "downloads": {
+      "_comment": "Upstream has no GitHub releases. Pin to commit b4289760970dbc399684f1e155ec6d1ea1cc787e and mirror prebuilts.",
+      "win32-x64": {
+        "url": "https://github.com/r-spring/decompilator-mirror/releases/download/pycdc-b4289760/pycdc-b4289760-win-x64.exe",
+        "sha256": "VERIFY-HASH-AFTER-MIRROR-BUILD",
+        "archive": "none",
+        "executable": "pycdc-b4289760-win-x64.exe"
+      },
+      "linux-x64": {
+        "url": "https://github.com/r-spring/decompilator-mirror/releases/download/pycdc-b4289760/pycdc-b4289760-linux-x64",
+        "sha256": "VERIFY-HASH-AFTER-MIRROR-BUILD",
+        "archive": "none",
+        "executable": "pycdc-b4289760-linux-x64"
+      },
+      "darwin-arm64": {
+        "url": "https://github.com/r-spring/decompilator-mirror/releases/download/pycdc-b4289760/pycdc-b4289760-darwin-arm64",
+        "sha256": "VERIFY-HASH-AFTER-MIRROR-BUILD",
+        "archive": "none",
+        "executable": "pycdc-b4289760-darwin-arm64"
+      }
+    },
+    "versionArg": "--help"
+  },
+  "pyinstxtractor-ng": {
+    "id": "pyinstxtractor-ng",
+    "displayName": "pyinstxtractor-ng",
+    "homepage": "https://github.com/pyinstxtractor/pyinstxtractor-ng",
+    "license": "GPL-3.0",
+    "downloads": {
+      "win32-x64": {
+        "url": "https://github.com/pyinstxtractor/pyinstxtractor-ng/releases/download/2026.04.07/pyinstxtractor-ng.exe",
+        "sha256": "d19488732ff8237f5a1ed47d2a3d36620077975854854102e65837c5aad69ca5",
+        "archive": "none",
+        "executable": "pyinstxtractor-ng.exe"
+      },
+      "linux-x64": {
+        "url": "https://github.com/pyinstxtractor/pyinstxtractor-ng/releases/download/2026.04.07/pyinstxtractor-ng",
+        "sha256": "3bbe30d2996e2003bfce2a189a66a4566a0035326cd21a22d2bd88c0938a13b9",
+        "archive": "none",
+        "executable": "pyinstxtractor-ng"
+      },
+      "_comment_darwin": "No upstream darwin asset; macOS users should pip-install via the sidecar venv."
+    },
+    "versionArg": "--help"
+  },
+  "nuitka-extractor": {
+    "id": "nuitka-extractor",
+    "displayName": "nuitka-extractor",
+    "homepage": "https://github.com/extremecoders-re/nuitka-extractor",
+    "license": "MIT",
+    "downloads": {
+      "win32-x64": {
+        "url": "https://github.com/extremecoders-re/nuitka-extractor/releases/download/2024.01.11/nuitka-extractor.exe",
+        "sha256": "VERIFY-HASH",
+        "archive": "none",
+        "executable": "nuitka-extractor.exe"
+      },
+      "linux-x64": {
+        "url": "https://github.com/extremecoders-re/nuitka-extractor/releases/download/2024.01.11/nuitka-extractor",
+        "sha256": "VERIFY-HASH",
+        "archive": "none",
+        "executable": "nuitka-extractor"
+      }
+    }
+  },
+  "unluac": {
+    "id": "unluac",
+    "displayName": "unluac (Lua 5.0-5.4)",
+    "homepage": "https://github.com/Jeong-Min-Cho/unluac",
+    "license": "MIT",
+    "downloads": {
+      "_comment": "No upstream releases — build a JAR from Jeong-Min-Cho/unluac main and mirror.",
+      "win32-x64": {
+        "url": "https://github.com/r-spring/decompilator-mirror/releases/download/unluac-jeongmincho-main/unluac.jar",
+        "sha256": "VERIFY-HASH-AFTER-MIRROR-BUILD",
+        "archive": "none",
+        "executable": "unluac.jar"
+      },
+      "linux-x64": {
+        "url": "https://github.com/r-spring/decompilator-mirror/releases/download/unluac-jeongmincho-main/unluac.jar",
+        "sha256": "VERIFY-HASH-AFTER-MIRROR-BUILD",
+        "archive": "none",
+        "executable": "unluac.jar"
+      },
+      "darwin-arm64": {
+        "url": "https://github.com/r-spring/decompilator-mirror/releases/download/unluac-jeongmincho-main/unluac.jar",
+        "sha256": "VERIFY-HASH-AFTER-MIRROR-BUILD",
+        "archive": "none",
+        "executable": "unluac.jar"
+      },
+      "darwin-x64": {
+        "url": "https://github.com/r-spring/decompilator-mirror/releases/download/unluac-jeongmincho-main/unluac.jar",
+        "sha256": "VERIFY-HASH-AFTER-MIRROR-BUILD",
+        "archive": "none",
+        "executable": "unluac.jar"
+      }
+    },
+    "versionArg": "--version"
+  },
+  "luajit-decompiler-v2": {
+    "id": "luajit-decompiler-v2",
+    "displayName": "LuaJIT Decompiler v2",
+    "homepage": "https://github.com/marsinator358/luajit-decompiler-v2",
+    "license": "MIT",
+    "downloads": {
+      "_comment": "Windows-only. Use Mar_24_2024 generic build; Oct_23_2025 release published a Call-of-Duty-specific `-cod` build.",
+      "win32-x64": {
+        "url": "https://github.com/marsinator358/luajit-decompiler-v2/releases/download/Mar_24_2024/luajit-decompiler-v2.exe",
+        "sha256": "d98fedf8041df653904db28a1daaf65ce355487307ae49c573ae94491140bb6a",
+        "archive": "none",
+        "executable": "luajit-decompiler-v2.exe"
+      }
+    },
+    "versionArg": "-?"
+  },
+  "bytecodellm": {
+    "id": "bytecodellm",
+    "displayName": "ByteCodeLLM (opt-in, large)",
+    "homepage": "https://github.com/cyberark/ByteCodeLLM",
+    "license": "GPL-3.0",
+    "downloads": {
+      "win32-x64": {
+        "url": "https://github.com/cyberark/ByteCodeLLM/releases/download/v1.0.0/ByteCodeLLM-Windows-x64.zip",
+        "sha256": "VERIFY-HASH",
+        "archive": "zip",
+        "executable": "ByteCodeLLM.exe"
+      },
+      "linux-x64": {
+        "url": "https://github.com/cyberark/ByteCodeLLM/releases/download/v1.0.0/ByteCodeLLM-Linux-x64.zip",
+        "sha256": "VERIFY-HASH",
+        "archive": "zip",
+        "executable": "ByteCodeLLM"
+      }
+    }
+  }
+}
