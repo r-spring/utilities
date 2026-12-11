@@ -1,7 +1,7 @@
 import { formatBytes } from '../util/bytes.js';
 import type { DownloadInfo, InstalledTool } from './manager.js';
 import { DECOMPILER_JAVA_MIN, ILSPY_DOTNET_MIN, hasLargeDownload, type Lookup, type Toolbox } from './toolbox.js';
-import { bytecodeToolSpecs } from './bytecodeTools.js';
+import { bytecodeToolSpecs, lookupManagedTool } from './bytecodeTools.js';
 
 /** One line of "Decompilator: Manage Tools". */
 export interface ToolRow {
@@ -47,6 +47,7 @@ export async function toolRows(toolbox: Toolbox): Promise<ToolRow[]> {
       : []),
     { key: 'pycdc', label: 'pycdc (Decompyle++)', usedFor: 'Python bytecode (.pyc), including PyInstaller apps', managedId: 'pycdc', lookup: () => toolbox.lookupProgram('pycdc') },
     ...bytecodeToolSpecs(toolbox),
+    { key: 'cpp2il', label: 'Cpp2IL', usedFor: 'Unity IL2CPP games', managedId: 'cpp2il', lookup: () => lookupManagedTool(toolbox, { id: 'cpp2il', name: 'Cpp2IL', usedFor: 'Unity IL2CPP games' }) },
     { key: 'ghidra', label: 'Ghidra', usedFor: 'native programs (EXE, DLL, ELF, Mach-O)', managedId: 'ghidra', lookup: () => Promise.resolve(ghidra) },
     {
       key: 'jdk',

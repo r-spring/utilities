@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-11)
+
+Many more formats, still with nothing to set up.
+
+### JavaScript
 
 - **JavaScript works from the installed extension, with nothing to set up.**
   webcrack 2.16.0 is bundled into its own worker (`dist/jsworker.js`), which
@@ -31,6 +35,9 @@
 - Detection: source maps (also as `.json`), Metro bundles (`.bundle`,
   `.jsbundle`, any name), esbuild's path comments, minified webpack runtimes, and
   inline maps longer than the 64 KiB detection reads.
+
+### Files inside files, installers and archives
+
 - **Files inside files, in layers.** **Decompile** now also follows the obvious
   main chain (the program inside a UPX packer, the `app.asar` of an Electron app
   or electron-builder installer, the only file in an archive). The new command
@@ -63,6 +70,9 @@
   `lessmsi.path`, and `decompilator.deep.maxDepth`, `maxFiles`, `maxSizeMB`,
   `maxMinutes`, `maxMinutesPerFile`, `decompileNativeCode`.
 - The toolchain unpacks `.tar.xz` downloads with its own xz decoder.
+
+### AI agents
+
 - **MCP server for AI agents.** `dist/mcp.js` in the extension folder gives
   Claude Code, Codex or any MCP client seven tools: identify, decompile (nested
   layers, or all of them with `deep`), list results, list a result's files, read
@@ -78,6 +88,9 @@
   **Decompilator: Copy MCP Server Setup** copies the `claude mcp add` or
   `codex mcp add` line for your install; the setting `decompilator.ai.mcpServer`
   (off by default) also offers the MCP server to VS Code.
+
+### Python
+
 - **Python: PyInstaller programs** (Windows, Linux and macOS executables, one-file
   and one-folder builds, the program inside a macOS `.app`; PyInstaller 2.0 to
   6.x) are unpacked by Decompilator's own reader, with no Python needed. The
@@ -105,6 +118,9 @@
 - **Decompile Deeply** on a PyInstaller or py2exe program also looks through the
   files it carries (`_files/`); a wheel of plain source is looked through like
   any archive.
+
+### Native programs
+
 - **Ghidra downloads too.** When no Ghidra is installed, Decompilator offers the
   pinned Ghidra 12.2 release (about 570 MB) with the JDK it needs, and asks every
   time, naming the size, even with `autoDownload` on. A Ghidra you installed still
@@ -132,6 +148,9 @@
 - **Native function tools for agents**: `list_functions`, `decompile_function`,
   `function_xrefs`, `list_strings` and `rename_function`, in VS Code and in the
   MCP server, over the same Ghidra session as the editor.
+
+### Mobile apps and games
+
 - **Mobile apps and game engines.** An APK, AAB or IPA built with React Native,
   .NET for Android / MAUI, Unity or Flutter is recognised, and **Decompile** takes
   out what the app is written in and follows it: the Hermes bundle, the .NET
@@ -162,6 +181,9 @@
 - **iOS apps**: binary property lists become XML; an executable the App Store
   encrypted (FairPlay) is reported as such, since only an iOS device can decrypt
   it; unencrypted executables go to Ghidra.
+
+### Bytecode and obfuscated code
+
 - **Lua and LuaJIT bytecode.** Lua 5.1 to 5.4 decompile with unluac 2025.12.23
   (on Java), LuaJIT with LuaJIT Decompiler v2 on Windows. Every chunk also gets a
   listing of its functions, instructions and constants, which opens when no
@@ -182,8 +204,8 @@
   script and the files it embeds with `FileInstall` come back, built in (a port
   of autoit-ripper). AutoIt 3.2.6 and later store tokens, so comments and layout
   are lost; code, names and strings are the original ones.
-- **Manage Tools** lists unluac, LuaJIT Decompiler v2 (Windows), JPEXS FFDec and
-  heimdall.
+- **Manage Tools** lists unluac, LuaJIT Decompiler v2 (Windows), JPEXS FFDec,
+  heimdall and Cpp2IL.
 - **Obfuscated .NET assemblies.** Identify File Format names the obfuscator from
   its marks (ConfuserEx with its version, Dotfuscator, .NET Reactor, SmartAssembly,
   Babel, Eazfuscator.NET) or reports machine-made names. On Windows, de4dot 3.2.0

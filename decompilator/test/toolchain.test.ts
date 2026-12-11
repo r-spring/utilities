@@ -337,7 +337,7 @@ describe('Toolbox', () => {
     const manager = new ToolchainManager(path.join(root, 'toolchain'), { platform: 'darwin-arm64' });
     const home = await fakeJava(path.join(root, 'jdk21'), '21.0.5');
     const rows = await toolRows(new Toolbox({ manager, settings: () => ({ javaPath: home }), env: {} }));
-    expect(rows.map((r) => r.key)).toEqual(['java', 'jadx', 'vineflower', 'cfr', 'ilspycmd', 'dotnet', 'wabt', '7zip', 'upx', 'innoextract', 'pycdc', 'unluac', 'ffdec', 'heimdall', 'ghidra', 'jdk']);
+    expect(rows.map((r) => r.key)).toEqual(['java', 'jadx', 'vineflower', 'cfr', 'ilspycmd', 'dotnet', 'wabt', '7zip', 'upx', 'innoextract', 'pycdc', 'unluac', 'ffdec', 'heimdall', 'cpp2il', 'ghidra', 'jdk']);
     const java = rows.find((r) => r.key === 'java');
     expect(java && describeRow(java).status).toMatch(/^21\.0\.5, from setting decompilator\.java\.path/);
     const jadx = rows.find((r) => r.key === 'jadx');

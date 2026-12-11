@@ -2,7 +2,7 @@
   "name": "decompilator",
   "displayName": "Decompilator",
   "description": "Identify unknown files and decompile them inside VS Code: Java and Android with JADX, Vineflower or CFR, .NET with ILSpy, WebAssembly with WABT, native programs with Ghidra, and archives such as APK, JAR, VSIX, CRX and Electron ASAR unpacked safely. The tools download on first use, checked against pinned hashes.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "r-spring",
   "license": "MIT",
   "engines": {

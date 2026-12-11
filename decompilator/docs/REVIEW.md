@@ -232,7 +232,7 @@ test keeps every pinned URL on github.com, api.nuget.org or builds.dotnet.micros
 are unpacked by the built-in streaming readers, with their size limits and name checks, and links
 in them become copies.
 
-**Status (unreleased):** nesting depth is limited now that unpacking is nested
+**Status (0.4.0):** nesting depth is limited now that unpacking is nested
 (`decompilator.deep.maxDepth`), with limits on files, total size and time across all layers. External
 unpackers are watched while they write and stopped past the size limit; links they leave behind are
 removed, and no child is taken from outside its parent's output folder. Encrypted archives are
@@ -305,7 +305,7 @@ Useful chains:
 | Docker image | layers → merged filesystem → binaries |
 | UPX-packed binary | unpack → detect again |
 
-**Status (unreleased): done.** Handlers return children; each child is detected and handled in turn,
+**Status (0.4.0): done.** Handlers return children; each child is detected and handled in turn,
 deduplicated by SHA-256 (which also stops loops), within limits on depth, files, size, total time and
 time per file. **Decompile** follows the obvious main chain; **Decompile Deeply** opens everything a
 handler takes. The results view shows the tree of layers. CI runs, on Windows, macOS and Linux: an
@@ -333,7 +333,7 @@ their handlers first.
 with resources and the decoded manifest, Vineflower by default, CFR as fallback) and 5 (WABT
 `wasm-decompile` and `wasm2wat`) are done and run in CI on three systems.
 
-**Status (unreleased):** item 3 (JavaScript) is done: source-map rebuild first (inline, linked,
+**Status (0.4.0):** item 3 (JavaScript) is done: source-map rebuild first (inline, linked,
 `<file>.map`, maps inside webpack's `eval` modules, index maps), then webcrack in its own process
 with a QuickJS sandbox, Decompilator's own Metro and esbuild splitters, and js-beautify as the floor.
 wakaru was not added: its last release is from July 2024 (0.x), it brings a large dependency tree,
@@ -342,12 +342,12 @@ other scope-hoisted bundles cannot be split back into modules without a source m
 so. CI checks it on webpack 5, esbuild, Rollup and javascript-obfuscator output; webpack 4,
 Browserify and Metro only on hand-written files in their shapes.
 
-**Status (unreleased):** item 6 is done: 7-Zip 26.06 (NSIS, 7z, RAR, CAB, compressed files, tar, ISO,
+**Status (0.4.0):** item 6 is done: 7-Zip 26.06 (NSIS, 7z, RAR, CAB, compressed files, tar, ISO,
 deb, rpm and more; MSI outside Windows), innoextract 1.9 (Inno Setup up to 6.1; Windows and Linux),
 lessmsi 2.12.10 (MSI on Windows) and UPX 5.3.1 (`upx -d`), all downloaded on first use. Not built:
 WiX Burn bundles; innoextract has no macOS build and reads no installer newer than Inno Setup 6.1.
 
-**Status (unreleased):** item 7 is done, partly with other tools than the ones named: Hermes bytecode
+**Status (0.4.0):** item 7 is done, partly with other tools than the ones named: Hermes bytecode
 is disassembled by Decompilator itself (versions 59 to 99, from Hermes' own opcode lists), Unity
 IL2CPP goes through Cpp2IL 2022.1.0-pre-release.21 and ILSpy with method addresses for Ghidra, .NET
 for Android assembly stores are unpacked in TypeScript for ILSpy, Flutter apps get versions, libraries
@@ -355,7 +355,7 @@ and strings, and UnityFS asset bundles are listed and unpacked. Not built: blutt
 version) and AssetRipper (GPL; asset objects are not read). Tested in CI on real files: Hermes, the
 IL2CPP games, a Flutter and a .NET for Android app; the rest on synthetic files.
 
-**Status (unreleased):** item 4 is done with pycdc, not PyLingual. PyInstaller programs (2.0 to 6.x,
+**Status (0.4.0):** item 4 is done with pycdc, not PyLingual. PyInstaller programs (2.0 to 6.x,
 one-file and one-folder, Windows, Linux, macOS and `.app`; encrypted modules of PyInstaller 3 to 5
 decrypted with the key the program carries) and py2exe programs are unpacked by Decompilator's own
 reader, with no Python needed, and their modules decompiled with pycdc and pycdas (built here from
@@ -367,14 +367,14 @@ fair on 3.9 and 3.10 and weak on 3.11 to 3.13; it cannot read 3.14, which gets a
 PyLingual (it needs Python, PyTorch and its models, or a web service), decompyle3 (needs Python,
 stops at 3.8), unpacking Nuitka's one-file payload.
 
-**Status (unreleased):** item 8 is done: Lua 5.1 to 5.4 with unluac, LuaJIT with LuaJIT Decompiler
+**Status (0.4.0):** item 8 is done: Lua 5.1 to 5.4 with unluac, LuaJIT with LuaJIT Decompiler
 v2 (Windows only; a bytecode listing elsewhere), Flash SWF with JPEXS FFDec, Ethereum bytecode with
 heimdall on all three systems (its Windows build made in this repository's CI), and, beyond the
 table, compiled AutoIt scripts with a built-in port of autoit-ripper. Each is tested in
 `bytecode.yml` on files compiled in CI by the real compilers. ljd, the other LuaJIT decompiler, was
 left out because it is Python.
 
-**Status (unreleased):** item 9 is done for .NET and JADX. Detection reads the assembly's metadata
+**Status (0.4.0):** item 9 is done for .NET and JADX. Detection reads the assembly's metadata
 and names ConfuserEx (with its version), Dotfuscator, .NET Reactor, SmartAssembly, Babel and
 Eazfuscator.NET from their marks, or reports machine-made names. On Windows, de4dot 3.2.0 (the
 maintained fork; GPL-3, run as a separate program, static string decryption only) cleans the
@@ -402,7 +402,7 @@ Native binaries are the hard case and where the output is weakest. One big `.c` 
   Ghidra plugin. Show two decompilers side by side for one function.
 - **Give each function a time limit**, and report the ones that failed.
 
-**Status (Unreleased):** the output is split (one C file per function in folders by class or
+**Status (0.4.0):** the output is split (one C file per function in folders by class or
 namespace, an index, strings, imports, exports, sections and a call graph; `main` opens first) and
 each function has a 60-second limit, with failures marked in the index. Ghidra analyses a program
 once and keeps the project; one Ghidra process per program stays open while you work, and functions
@@ -429,7 +429,7 @@ Binary Ninja, angr), Objective-C and Swift metadata, signature libraries.
 - **Clean-up pass**: suggested names for functions and variables, and a summary per function and per
   file. Always keep the raw decompiler output beside it; never replace it.
 
-**Status (Unreleased):** an MCP server (`dist/mcp.js`) offers identify, decompile, list, read and
+**Status (0.4.0):** an MCP server (`dist/mcp.js`) offers identify, decompile, list, read and
 search over saved results, limited to `--allow` folders, with no network and untrusted output
 marked. The same tools are registered in VS Code as language model tools, each call that reads a
 file confirmed. The function tools (list functions, decompile one, callers and callees, strings,
@@ -450,7 +450,7 @@ The extension should say so plainly, with the reason, when it meets one of these
 Naming the obstacle ("packed with Themida, cannot continue") is far more useful than "No available
 handler".
 
-**Status (unreleased):** Nuitka programs and Cython modules are detected and named, with a warning
+**Status (0.4.0):** Nuitka programs and Cython modules are detected and named, with a warning
 that only native code comes back; they go to Ghidra.
 
 ## Not checked in this review
