@@ -63,6 +63,15 @@ cp "$work/src/main.py" "$work/zipapp/__main__.py"
 python -m compileall -q -b "$work/zipapp"
 find "$work/zipapp" -name '*.py' -delete
 find "$work/zipapp" -name '__pycache__' -type d -prune -exec rm -rf {} +
-python -m zipapp "$work/zipapp" -o "$out/fixture.pyz"
+# python -m zipapp wants a __main__.py; this archive has only __main__.pyc.
+python - "$work/zipapp" "$out/fixture.pyz" <<'EOF'
+import os, sys, zipfile
+src, dst = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as z:
+    for folder, _dirs, files in sorted(os.walk(src)):
+        for name in sorted(files):
+            full = os.path.join(folder, name)
+            z.write(full, os.path.relpath(full, src).replace(os.sep, "/"))
+EOF
 
 ls "$out" "$out/onefile"
