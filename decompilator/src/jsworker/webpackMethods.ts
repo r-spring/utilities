@@ -78,7 +78,7 @@ function looksLikeModuleTable(node: t.ObjectExpression): boolean {
 }
 
 /** The `G` of `Array.isArray(G) ? G : (G = [])` when it is the object of `.push`, else undefined. */
-function chunkGuardTarget(node: t.ConditionalExpression, parent: t.Node, types: typeof t): t.Expression | undefined {
+function chunkGuardTarget(node: t.ConditionalExpression, parent: t.Node, types: typeof t): t.MemberExpression | t.Identifier | undefined {
   if (parent.type !== 'MemberExpression' || parent.object !== node || parent.computed) return undefined;
   if (parent.property.type !== 'Identifier' || parent.property.name !== 'push') return undefined;
   const test = node.test;
