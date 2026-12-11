@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { detectFile } from '../detect/index.js';
 import { AiError } from './access.js';
 import type { NativeFunction, NativeSession } from './native.js';
-import { output, plural, quote } from './output.js';
+import { errorOutput, output, plural, quote } from './output.js';
 import { int, str, type JsonSchema, type ToolInput } from './schema.js';
 import type { AiCall, AiService, AiToolDefinition } from './service.js';
 
@@ -92,6 +92,11 @@ const decompileFunction: AiToolDefinition = {
     const { session: s, shown } = await session(input, svc, call);
     const ref = str(input, 'function') ?? '';
     const d = await s.decompileFunction(ref, call.signal);
+    if (d.status) {
+      const why = d.status === 'timeout' ? 'ran out of time' : 'failed';
+      const parts = [{ kind: 'function', text: fnLine(d.function) }, { kind: 'decompiler message', text: d.warnings.join('\n') || d.status }];
+      return errorOutput(`Decompiling function ${quote(ref)} of ${quote(shown)} ${why}. The decompiler's message is below; list_functions, function_xrefs and list_strings still work.`, { function: d.function, status: d.status }, parts);
+    }
     const parts = [{ kind: 'function', text: fnLine(d.function) }, { kind: 'pseudo-code', text: d.code }];
     if (d.warnings.length > 0) parts.push({ kind: 'decompiler warnings', text: d.warnings.join('\n') });
     return output([`Decompiled function ${quote(ref)} of ${quote(shown)}. Its name, address and signature are below with the code.`], parts, { function: d.function, code: d.code });
