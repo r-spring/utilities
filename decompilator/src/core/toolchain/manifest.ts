@@ -28,6 +28,7 @@ const TEMURIN_JDK = `${GH}/adoptium/temurin25-binaries/releases/download/jdk-25.
 const WABT = `${GH}/WebAssembly/wabt/releases/download/1.0.41`;
 const NUGET = 'https://api.nuget.org/v3-flatcontainer';
 const DOTNET = 'https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16';
+const HEIMDALL = `${GH}/Jon-Becker/heimdall-rs/releases/download/0.9.3`;
 
 export const MANIFEST: ToolManifest = {
   // ───────────────────────────── Java runtimes ─────────────────────────────
@@ -352,6 +353,47 @@ export const MANIFEST: ToolManifest = {
         size: 223_345,
         archive: 'zip',
         entry: 'luajit-decompiler-v2.exe',
+      },
+    },
+  },
+
+  // heimdall publishes single binaries for Linux and macOS, none for Windows.
+  // Hashes: GitHub digests of the 0.9.3 release assets (tag commit 13ae7cb0).
+  heimdall: {
+    id: 'heimdall',
+    name: 'heimdall',
+    version: '0.9.3',
+    purpose: 'Decompiles Ethereum (EVM) bytecode',
+    homepage: 'https://github.com/Jon-Becker/heimdall-rs',
+    license: 'MIT',
+    downloads: {
+      'linux-x64': {
+        url: `${HEIMDALL}/heimdall-linux-amd64`,
+        sha256: '8d58c97f56d584d5d0737d0d0895fc8c68b7b8b2b680f2a7842245789f0b4868',
+        size: 14_273_536,
+        archive: 'none',
+        entry: 'heimdall',
+      },
+      'linux-arm64': {
+        url: `${HEIMDALL}/heimdall-linux-arm64`,
+        sha256: 'ef1d236e5e194e1722e12552b66303d3172e0c4cc267b096f7bc8a053f168df8',
+        size: 13_474_592,
+        archive: 'none',
+        entry: 'heimdall',
+      },
+      'darwin-x64': {
+        url: `${HEIMDALL}/heimdall-macos-amd64`,
+        sha256: '5fd05a7ef935896592a81c99db031e887369897d482c408eb86ccdd53310be53',
+        size: 11_773_264,
+        archive: 'none',
+        entry: 'heimdall',
+      },
+      'darwin-arm64': {
+        url: `${HEIMDALL}/heimdall-macos-arm64`,
+        sha256: 'c279e92aa5a2178cb6327861f206eddee5d53209bb19a863915159b844cc0d23',
+        size: 11_773_328,
+        archive: 'none',
+        entry: 'heimdall',
       },
     },
   },

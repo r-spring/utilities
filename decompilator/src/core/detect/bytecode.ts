@@ -3,9 +3,10 @@ import type { ByteSource } from './source.js';
 import { matchAt } from '../util/bytes.js';
 import { describeLua } from '../bytecode/lua.js';
 import { describeLuajit } from '../bytecode/luajit.js';
+import { analyzeEvm, plausibleEvm, readEvmInput } from '../bytecode/evm.js';
 
 /**
- * Detection for the bytecode formats: Lua, LuaJIT. Called from detect/index.ts with
+ * Detection for the bytecode formats: Lua, LuaJIT, EVM. Called from detect/index.ts with
  * its context; reads the whole file when it is small enough to parse, so the report
  * can say whether debug information was stripped.
  */
@@ -29,6 +30,7 @@ const PARSE_LIMIT = 32 * 1024 * 1024;
 export async function probeBytecode(ctx: BytecodeProbeContext): Promise<void> {
   if (matchAt(ctx.head, 0, '\u001bLua')) await probeLua(ctx);
   else if (matchAt(ctx.head, 0, '\u001bLJ')) await probeLuajit(ctx);
+  else await probeEvm(ctx);
 }
 
 async function wholeFile(src: ByteSource, head: Uint8Array): Promise<Uint8Array | undefined> {
@@ -123,4 +125,71 @@ async function probeLuajit({ src, head, out }: BytecodeProbeContext): Promise<vo
   if (h.bigEndian) out.note('Big-endian LuaJIT bytecode: the listing reads it; LuaJIT Decompiler v2 does not.');
   const traits = [h.stripped ? 'stripped' : 'with debug info', h.ffi ? 'FFI' : ''].filter(Boolean);
   out.add('luajit-bytecode', `LuaJIT ${h.luajit} bytecode (${traits.join(', ')})`, confidence, `"\\x1bLJ" signature, format ${h.formatVersion}`, details);
+}
+
+// ---------------------------------------------------------------------------
+// Ethereum (EVM) bytecode: raw bytes or hex text
+// ---------------------------------------------------------------------------
+
+/** Contract code is at most 48 KB (EIP-3860), so 4 MB of hex text is plenty. */
+const EVM_LIMIT = 4 * 1024 * 1024;
+/** Without a telling start, only files this small are read to look for the metadata trailer. */
+const EVM_SNIFF_LIMIT = 256 * 1024;
+const EVM_EXTENSIONS = ['.evm', '.bin', '.bin-runtime', '.hex', '.bytecode'];
+/** Solidity's free-memory-pointer setup, PUSH1 0x80 PUSH1 0x40 MSTORE (0x60 in old versions). */
+const EVM_PROLOGUES = [
+  [0x60, 0x80, 0x60, 0x40, 0x52],
+  [0x60, 0x60, 0x60, 0x40, 0x52],
+];
+
+async function probeEvm({ src, head, ext, out }: BytecodeProbeContext): Promise<void> {
+  if (src.size < 4 || src.size > EVM_LIMIT) return;
+  const hexStart = /^\s*(0x)?[0-9a-fA-F]{8}/.test(Buffer.from(head.subarray(0, 64)).toString('latin1'));
+  const binStart = EVM_PROLOGUES.some((p) => matchAt(head, 0, p));
+  const extHint = EVM_EXTENSIONS.includes(ext);
+  if (!hexStart && !binStart && !extHint && src.size > EVM_SNIFF_LIMIT) return;
+  // Cheap gate for other binary files: a metadata trailer ends with its own length.
+  if (!hexStart && !binStart && !extHint) {
+    const tail = await src.read(src.size - 2, 2);
+    const len = ((tail[0] ?? 0) << 8) | (tail[1] ?? 0);
+    if (len < 2 || len > 256 || len + 2 > src.size) return;
+  }
+  const bytes = await wholeFile(src, head);
+  if (!bytes) return;
+  const input = readEvmInput(bytes);
+  if (hexStart && input.encoding === 'binary' && !binStart) return;
+  const a = analyzeEvm(input);
+  const prologue = EVM_PROLOGUES.some((p) => matchAt(a.code, 0, p));
+  let confidence = 0;
+  if (prologue || a.metadata) confidence = input.encoding === 'hex' ? 0.95 : 0.9;
+  else if (extHint && plausibleEvm(a)) confidence = input.encoding === 'hex' ? 0.75 : 0.6;
+  if (confidence === 0) return;
+
+  const details: Record<string, DetailValue> = {
+    encoding: input.encoding,
+    kind: a.kind,
+    size: a.code.length,
+    runtimeSize: a.runtime.length,
+    functions: a.selectors.length,
+    knownFunctions: a.selectors.filter((s) => s.signatures.length > 0).length,
+  };
+  if (a.metadata?.compiler) details['compiler'] = a.metadata.compiler;
+  const hash = a.metadata?.fields.find(([k]) => k === 'ipfs' || k.startsWith('bzzr'));
+  if (hash) details['metadataHash'] = `${hash[0]} ${hash[1]}`;
+  if (a.trailing) details['constructorArguments'] = a.trailing.length;
+  if (a.eof) details['eof'] = true;
+
+  const traits = [a.kind === 'creation' ? 'creation code' : 'runtime code', a.metadata?.compiler ?? '', `${a.selectors.length} function${a.selectors.length === 1 ? '' : 's'}`].filter(Boolean);
+  const evidence = [
+    input.encoding === 'hex' ? 'hex text' : 'raw bytes',
+    prologue ? 'Solidity prologue 60 80 60 40 52' : '',
+    a.metadata ? 'compiler metadata trailer' : '',
+    !prologue && !a.metadata ? `"${ext}" extension and valid opcodes` : '',
+  ].filter(Boolean);
+  out.add('evm-bytecode', `Ethereum (EVM) bytecode (${traits.join(', ')})`, confidence, evidence.join(', '), details);
+  if (a.kind === 'creation') {
+    out.note('Creation code: the constructor and the runtime code are listed separately; the decompiler works on the runtime code.');
+  }
+  if (a.trailing) out.note(`${a.trailing.length} bytes follow the runtime code, usually the constructor arguments of a deployment.`);
+  if (a.eof) out.warn('This looks like an EOF container (it starts with 0xEF00). Ethereum has not adopted EOF; the tools here read legacy bytecode only.');
 }

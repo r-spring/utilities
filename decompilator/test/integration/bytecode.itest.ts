@@ -5,6 +5,8 @@ import type { Dispatcher } from '../../src/core/dispatcher.js';
 import { detectBytes } from '../../src/core/detect/index.js';
 import { allFunctions, decodeInstruction, opcodeTable, parseLuaChunk } from '../../src/core/bytecode/lua.js';
 import { luajitOpcodes, parseLuajitChunk } from '../../src/core/bytecode/luajit.js';
+import { analyzeEvm, evmListing, readEvmInput } from '../../src/core/bytecode/evm.js';
+import { toHex } from '../../src/core/bytecode/keccak.js';
 import { tempDir } from '../helpers/tmp.js';
 import { REPO, exists, ok, pipeline } from './setup.js';
 
@@ -152,6 +154,82 @@ describe('LuaJIT', () => {
       } else {
         expect(entry.handlerId).toBe('lua-listing');
         expect(entry.record.primary).toBe(`${name}.listing.txt`);
+      }
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Ethereum (EVM)
+// ---------------------------------------------------------------------------
+
+/** The "Function signatures:" section of `solc --hashes`. */
+function solcSelectors(text: string): Map<string, string> {
+  const out = new Map<string, string>();
+  let inFunctions = false;
+  for (const line of text.split(/\r?\n/)) {
+    if (/^Function signatures:/.test(line)) inFunctions = true;
+    else if (/^\S.*:$/.test(line) || line.trim() === '') inFunctions = false;
+    else if (inFunctions) {
+      const m = /^([0-9a-f]{8}): (.+)$/.exec(line.trim());
+      if (m?.[1] && m[2]) out.set(m[1], m[2]);
+    }
+  }
+  return out;
+}
+
+describe('EVM', () => {
+  const dir = path.join(BYTECODE, 'evm');
+
+  it('the built-in analysis finds the runtime code and every selector solc lists', async () => {
+    const a = analyzeEvm(readEvmInput(await read(path.join(dir, 'Vault.bin'))));
+    expect(a.kind).toBe('creation');
+    expect(a.split?.method).toBe('codecopy');
+    expect(a.metadata?.compiler).toMatch(/^solc \d+\.\d+\.\d+$/);
+    const runtime = (await fs.readFile(path.join(dir, 'Vault.runtime.hex'), 'utf8')).trim().replace(/^0x/, '');
+    expect(toHex(a.runtime)).toBe(runtime);
+    const solc = solcSelectors(await fs.readFile(path.join(dir, 'Vault.hashes.txt'), 'utf8'));
+    expect(solc.size).toBeGreaterThanOrEqual(7);
+    expect(a.selectors.map((s) => s.selector).sort()).toEqual([...solc.keys()].sort());
+    for (const s of a.selectors) {
+      expect(s.entry, s.selector).toBeDefined();
+      if (s.signatures.length > 0) expect(s.signatures, s.selector).toContain(solc.get(s.selector));
+    }
+    expect(a.selectors.find((s) => s.selector === 'a9059cbb')?.signatures).toEqual(['transfer(address,uint256)']);
+    const listing = evmListing(a);
+    expect(listing).not.toMatch(/not an opcode/);
+  });
+
+  const cases: [string, 'creation' | 'runtime', 'hex' | 'binary'][] = [
+    ['Vault.bin', 'creation', 'hex'],
+    ['Vault.deploy.hex', 'creation', 'hex'],
+    ['Vault.runtime.hex', 'runtime', 'hex'],
+    ['Vault.runtime.evm', 'runtime', 'binary'],
+  ];
+  for (const [file, kind, encoding] of cases) {
+    it(`${file}: detected, decompiled by heimdall where it runs, listed everywhere`, async () => {
+      const full = path.join(dir, file);
+      const report = await detectBytes(await read(full), file);
+      expect(report.matches[0]?.id).toBe('evm-bytecode');
+      expect(report.matches[0]?.details).toMatchObject({ kind, encoding, functions: 7 });
+      if (file === 'Vault.deploy.hex') expect(report.matches[0]?.details['constructorArguments']).toBe(96);
+
+      const entry = ok(await dispatcher.decompile(full));
+      const base = file.slice(0, file.lastIndexOf('.'));
+      const listing = await fs.readFile(path.join(entry.outputDir, `${base}.disassembly.txt`), 'utf8');
+      expect(listing).toContain('transfer(address,uint256)');
+      if (process.platform === 'win32') {
+        expect(entry.handlerId).toBe('evm-listing');
+        expect(entry.record.primary).toBe(`${base}.disassembly.txt`);
+      } else {
+        expect(entry.handlerId).toBe('evm-heimdall');
+        expect(entry.record.primary).toBe(`${base}.sol`);
+        expect(entry.record.warnings.join(' ')).not.toMatch(/could not decompile/);
+        const sol = await primaryText(entry);
+        expect(sol).toContain('0xa9059cbb = transfer(address,uint256)');
+        expect(sol).toMatch(/function\s+\w+/);
+        expect(sol).toContain('a9059cbb');
+        expect(await exists(path.join(entry.outputDir, `${base}.abi.json`))).toBe(true);
       }
     });
   }

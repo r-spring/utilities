@@ -72,7 +72,11 @@ export async function downloadVerified(url: string, dest: string, expected: Expe
       },
     });
     try {
-      await pipeline(Readable.fromWeb(res.body as unknown as import('node:stream/web').ReadableStream), meter, createWriteStream(dest), { signal });
+      // Read ahead up to 8 MB while the disk catches up. Without it the HTTP parser pauses,
+      // and a server that then closes the connection (SourceForge's mirrors do) trips an
+      // assertion inside Node's fetch (undici: assert(!this.paused)) after the download.
+      const body = Readable.fromWeb(res.body as unknown as import('node:stream/web').ReadableStream, { highWaterMark: 8 * 1024 * 1024 });
+      await pipeline(body, meter, createWriteStream(dest), { signal });
     } catch (err) {
       if (err instanceof UserError) throw err;
       throw networkError(err, host, idle.signal.aborted, inactivityMs, opts.signal);
