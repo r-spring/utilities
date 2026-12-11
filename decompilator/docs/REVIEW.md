@@ -174,7 +174,10 @@ grandchild processes; the Ghidra script was not run.
   systems.
 - webcrack: not fixed, by design for now. It stays an optional dependency, is never bundled, and the
   handler says honestly that it is unavailable in a packaged extension. Running it in its own Node
-  process is the roadmap item (Phase 4, item 3).
+  process is the roadmap item (Phase 4, item 3). **Unreleased: fixed.** webcrack is bundled into its
+  own worker, `dist/jsworker.js`, run in a separate process on VS Code's runtime, with a QuickJS
+  (WebAssembly) sandbox in place of `isolated-vm`. CI runs it from the packaged `.vsix`, unpacked
+  outside the repository, on three systems and in a real VS Code (`.github/workflows/js.yml`).
 - Ghidra script names: fixed in aa5e79a; all text is written as UTF-8 and progress names are ASCII-safe.
 - Icon: fixed in 66eea28 by removing the reference; CI now builds the `.vsix`.
 
@@ -314,6 +317,15 @@ Useful chains:
 **Status (0.3.0):** items 1 (.NET with ilspycmd, including ReadyToRun and single-file apps), 2 (JADX
 with resources and the decoded manifest, Vineflower by default, CFR as fallback) and 5 (WABT
 `wasm-decompile` and `wasm2wat`) are done and run in CI on three systems.
+
+**Status (unreleased):** item 3 (JavaScript) is done: source-map rebuild first (inline, linked,
+`<file>.map`, maps inside webpack's `eval` modules, index maps), then webcrack in its own process
+with a QuickJS sandbox, Decompilator's own Metro and esbuild splitters, and js-beautify as the floor.
+wakaru was not added: its last release is from July 2024 (0.x), it brings a large dependency tree,
+and it does not decode obfuscated strings; webcrack covers unbundling and deobfuscation. Rollup and
+other scope-hoisted bundles cannot be split back into modules without a source map; the result says
+so. CI checks it on webpack 5, esbuild, Rollup and javascript-obfuscator output; webpack 4,
+Browserify and Metro only on hand-written files in their shapes.
 
 ## Phase 5. Native code: quality, not just coverage
 

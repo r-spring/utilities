@@ -164,7 +164,7 @@ function decodePercent(s: string): string {
 
 /** Split a source name into a namespace and safe path segments (no ".", "..", or empty ones). */
 export function splitSourceName(name: string): SplitName {
-  let s = name.replace(/\u0000/g, '').trim();
+  let s = name.replaceAll('\u0000', '').trim();
   let kind: SplitName['kind'] = 'relative';
   let namespace = '';
   // Query strings name loader variants (`App.vue?vue&type=script`); the file is the same.

@@ -105,7 +105,8 @@ describe('cleaning source names', () => {
     ];
     for (const p of cleanSourcePaths(hostile)) {
       expect(p.split('/')).not.toContain('..');
-      expect(p).not.toMatch(/^[\\/]|^[a-zA-Z]:|\u0000/);
+      expect(p).not.toMatch(/^[\\/]|^[a-zA-Z]:/);
+      expect(p.includes('\u0000')).toBe(false);
     }
     expect(splitSourceName('src/../../../../etc/shadow')).toMatchObject({ segments: ['etc', 'shadow'], escapes: 3 });
   });

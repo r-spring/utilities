@@ -137,6 +137,28 @@ describe('JavaScript handler: the worker process', () => {
     expect(await read(entry.outputDir, 'formatted.js')).toContain('return b + 1');
   });
 
+  it('formats the file when deobfuscating runs out of memory, and says so', async () => {
+    const root = await tempDir();
+    const worker = await writeFile(
+      root,
+      'oom-worker.js',
+      [
+        "const fs = require('node:fs');",
+        "const path = require('node:path');",
+        "const job = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));",
+        "if (job.mode === 'full') { process.stderr.write('FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\\n'); process.exit(134); }",
+        "fs.writeFileSync(path.join(job.outDir, 'formatted.js'), 'formatted();\\n');",
+        "fs.writeFileSync(job.resultPath, JSON.stringify({ ok: true, primary: 'formatted.js', deobfuscated: false, sandboxCalls: 0, evalUnwrapped: 0, steps: ['Formatted.'], warnings: [] }));",
+      ].join('\n'),
+    );
+    const file = await writeFile(root, 'huge.js', 'function a(b){return b+1}\n');
+    const entry = ok(await js(root, worker).dispatcher.decompile(file));
+    expect(entry.handlerId).toBe('javascript');
+    expect(entry.record.primary).toBe('formatted.js');
+    expect(entry.record.warnings.join(' ')).toMatch(/Deobfuscating and unbundling failed: it ran out of memory.*The file was only formatted\./);
+    expect(await listFiles(entry.outputDir)).toEqual(['RECOVERY.md', 'formatted.js']);
+  });
+
   it('says plainly when the worker fails, and leaves no half-written output', async () => {
     const root = await tempDir();
     const broken = await writeFile(root, 'broken-worker.js', 'process.exit(3);\n');

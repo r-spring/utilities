@@ -1,4 +1,3 @@
-/// <reference path="./js-beautify.d.ts" />
 import jsBeautify from 'js-beautify/js/src/javascript/index.js';
 
 /**

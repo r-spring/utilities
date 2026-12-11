@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased
+
+- **JavaScript works from the installed extension, with nothing to set up.**
+  webcrack 2.16.0 is bundled into its own worker (`dist/jsworker.js`), which
+  runs in a separate process on VS Code's runtime. webcrack's native sandbox
+  (`isolated-vm`) is replaced by QuickJS compiled to WebAssembly: an
+  obfuscator's string decoder, the only code that has to run, gets no file
+  system, network or Node.js access, 256 MB of memory and 10 seconds per call.
+- **Source maps first.** An inline map, the map the file names, `<file>.map`
+  next to it, the maps inside webpack's `eval` modules, and `.map` files on
+  their own give back the original files under their original names in
+  `sources/` (index maps too). `webpack://`, `webpack-internal://`, `ng://`,
+  `file://` and absolute paths are cleaned, and `..` can never leave the output
+  folder. Files a map lists without their content are named in
+  `sources-missing.txt`; a map on a web server is named, not downloaded. When
+  the map holds every file, the bundle itself is not processed.
+- **Bundles split into modules:** webpack 4 and 5 (main files and chunks) and
+  Browserify by webcrack; Metro (React Native, plain JavaScript) and esbuild by
+  Decompilator. Modules are named by path when the bundle records one, by id
+  otherwise. Rollup and other scope-hoisted output stays one readable file, and
+  the result says why. webpack's `eval` devtools are turned back into code.
+- **Obfuscator names** like `_0x1a2b` are renamed to short descriptive ones;
+  other names are kept.
+- **A floor:** when deobfuscating fails, runs out of memory or the file is over
+  20 MB, js-beautify formats it instead. **Pretty-print JavaScript** (Decompile
+  With…) only formats.
+- `RECOVERY.md` in every JavaScript result says what came back, what did not,
+  and why.
+- Detection: source maps (also as `.json`), Metro bundles (`.bundle`,
+  `.jsbundle`, any name), esbuild's path comments, minified webpack runtimes, and
+  inline maps longer than the 64 KiB detection reads.
+
 ## 0.3.0 (2026-12-11)
 
 Real tools, zero setup.

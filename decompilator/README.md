@@ -49,10 +49,24 @@ Built in, no other tools needed:
 | Chrome / Edge extensions: `.crx` (CRX2 and CRX3) | The extension unpacked, `manifest.json` opened. A differential update (`CrOD`) gets a clear message. |
 | ZIP-based formats: `.apk`, `.aab`, `.jar`, `.war`, `.vsix`, `.xpi`, zipped WebExtensions, `.msix` / `.appx`, `.ipa`, `.nupkg`, `.whl`, Office files, `.zip` | The archive unpacked. For an APK the binary `AndroidManifest.xml` is decoded to `AndroidManifest.decoded.xml`. |
 | Electron `.asar` | The app unpacked, its main script opened. Files kept in `app.asar.unpacked` next to it are included. |
+| JavaScript with a source map: inline, the map the file names, `<file>.map` next to it, or maps inside webpack's `eval` modules; also a `.map` file on its own | The original files (TypeScript, JSX, CSS…) rebuilt under their original names in `sources/`, the app's entry opened. Names that would point outside the output folder are made safe. Files the map lists without their content are named in `sources-missing.txt`. A map on a web server is not downloaded; the result says where to save it. |
+| JavaScript bundles: webpack 5 and 4 (main files and chunks), Browserify, esbuild, Metro (React Native, plain JavaScript: `.bundle`, `.jsbundle`) | One file per module in `modules/`, named by path when the bundle records it (webpack development builds, esbuild's comments, Metro development builds), by module id otherwise; `deobfuscated.js` is the whole file, unminified. Rollup, Vite and minified esbuild merge all modules into one scope, so their boundaries are gone: the file stays whole and readable, and the result says why. |
+| Obfuscated and minified JavaScript (obfuscator.io / javascript-obfuscator style) | Strings decoded, obfuscator names like `_0x1a2b` renamed to short ones that say what they are (`p1` for a parameter, `f1` for a function), code unminified (webcrack 2.16.0). Files over 20 MB, or when that fails, are formatted with js-beautify instead. **Decompile With… > Pretty-print JavaScript** only formats. |
 
 Unpacking is streamed to disk with limits on total size, number of files,
 size of one file and compression ratio (zip bombs stop early), and entry names
 that would point outside the output folder are skipped.
+
+**JavaScript: what runs where.** The file's own code is never run. Source maps
+are read as data; webcrack (bundled) and Decompilator's Metro and esbuild
+splitters work on the syntax tree. The one exception is an obfuscator's string
+decoder, which webcrack has to call to get the strings back: it runs in QuickJS
+compiled to WebAssembly, with no file system, network, Node.js or VS Code access,
+a 256 MB memory limit and 10 seconds per call, inside a separate process on VS
+Code's own runtime that is stopped at the time limit or on Cancel. Each result
+has a `RECOVERY.md` saying what came back, what did not, and why. Not tested on
+the output of the real tools: Browserify and webpack 4 bundles and Metro bundles
+(tested on hand-written files in the shape those tools write).
 
 Downloaded on first use, nothing to set up (Windows x64, macOS, Linux):
 
@@ -104,10 +118,6 @@ Every external program runs with a time limit
 it started. A tool that exits with an error after writing output gives a
 partial result with a warning.
 
-Only when running from a source checkout: **JavaScript deobfuscation and
-unbundling** with webcrack (an optional dependency with a native module, not
-included in a packaged extension).
-
 Detected, but no handler yet: NSIS / Inno Setup / WiX installers, MSI,
 PyInstaller bundles, Python and Lua bytecode, compressed files and other
 archives (gzip, xz, 7z, RAR, CAB, tar, deb, rpm…), disc and filesystem images,
@@ -155,8 +165,10 @@ npm run build
 code .                   # then press F5 ("Run Extension") to open a test window
 ```
 
-`npm install` tries to build webcrack's `isolated-vm` dependency, which needs a
-C++ toolchain; if that fails, npm skips webcrack and everything else works.
+`npm install` also fetches `isolated-vm`, a native module webcrack lists as a
+dependency. Decompilator never loads it (its sandbox is QuickJS), and the build
+leaves it out. If it fails to install (no prebuilt binary for your Node.js and
+no C++ compiler), run `npm install --ignore-scripts` instead.
 
 ## Tests
 
@@ -171,6 +183,12 @@ C++ toolchain; if that fails, npm skips webcrack and everything else works.
   program on Linux.
 - Extension-host test (`npm run test:exthost`): a real VS Code runs Decompile on
   a CRX and a JAR and reads the result back from `decompilator:/` (Linux in CI).
+- JavaScript (`.github/workflows/js.yml`): webpack 5, esbuild, Rollup and
+  javascript-obfuscator build fixtures from `test/fixtures/js/src` in CI. With the
+  worker taken from the packaged `.vsix`, unpacked outside the repository, each
+  kind of source map must give back the original files byte for byte, the bundles
+  must split into modules, and the obfuscated strings must come back; on Windows,
+  macOS and Linux, and in a real VS Code running the `.vsix` on Linux.
 
 CI also runs `npm run typecheck`, `npm run lint`, the build and `vsce package`
 on Windows, macOS and Linux.
@@ -184,10 +202,13 @@ src/core     no VS Code imports; also usable from tests or a CLI
                fall back to the next handler; record every attempt
   handlers/    each writes into a real output folder
   archive/     streaming ZIP / tar.gz / asar / CRX readers with limits, AXML decoder
+  js/          source maps: find, parse, rebuild the original files
   toolchain/   pinned downloads, verified installs, where each tool is found
   process/     runner with time limit, cancel, tree kill, safe .bat quoting
   cache        <global storage>/cache/<sha256>/<handler>/result.json + output/
 src/vscode   commands, the results view, the read-only decompilator: file system
+src/jsworker the JavaScript worker process (webcrack, QuickJS sandbox, splitters,
+             js-beautify), bundled into dist/jsworker.js
 ```
 
 The Handler interface is in [src/core/types.ts](src/core/types.ts). Adding a

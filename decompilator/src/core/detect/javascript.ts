@@ -11,7 +11,7 @@ export interface JsKind {
   details: Record<string, DetailValue>;
 }
 
-const ESBUILD_PATH_COMMENT = /^\s*\/\/ (?:node_modules|src|lib|app|packages|\.\.)\/[\w@~.$+\/-]+\.[cm]?[jt]sx?\s*$/gm;
+const ESBUILD_PATH_COMMENT = /^\s*\/\/ (?:node_modules|src|lib|app|packages|\.\.)\/[\w@~.$+/-]+\.[cm]?[jt]sx?\s*$/gm;
 
 const BUNDLERS: { name: string; re: RegExp | { test(text: string): boolean } }[] = [
   { name: 'webpack', re: /__webpack_require__|__webpack_modules__|webpackChunk|webpackJsonp/ },
@@ -90,6 +90,6 @@ function base64RunAtEnd(text: string): number {
   while (end > 0 && /\s/.test(text[end - 1] ?? '')) end--;
   let i = end;
   while (i > 0 && end - i <= 2 && text[i - 1] === '=') i--;
-  while (i > 0 && /[A-Za-z0-9+\/]/.test(text[i - 1] ?? '')) i--;
+  while (i > 0 && /[A-Za-z0-9+/]/.test(text[i - 1] ?? '')) i--;
   return end - i;
 }

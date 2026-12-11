@@ -8,14 +8,43 @@ downloaded on first use, after asking, into the extension's global storage
 size and SHA-256 in [src/core/toolchain/manifest.ts](../src/core/toolchain/manifest.ts).
 A download that does not match its pin is deleted and never run.
 
-## In-process libraries
+## Bundled libraries
 
-The packaged extension bundles no third-party library: ZIP, CRX, asar, tar and
-Android binary XML are read by the extension's own code.
+The extension itself (`dist/extension.js`) bundles no third-party library: ZIP,
+CRX, asar, tar, Android binary XML and source maps are read by its own code.
 
-| Library | License | Repo | Note |
+The JavaScript worker (`dist/jsworker.js`) bundles the libraries below and runs
+in its own process. The build writes the exact list, with each package's version
+and licence text, to `dist/jsworker.LICENSES.txt`, which ships in the `.vsix`
+next to the worker. Versions are pinned in `package-lock.json`, each with the
+npm registry's SHA-512 `integrity`.
+
+| Library | Version | License | Repo | Used for |
+|---|---|---|---|---|
+| webcrack | 2.16.0 | MIT | https://github.com/j4k0xb/webcrack | unpacking webpack and Browserify bundles, deobfuscating, unminifying |
+| Babel: `@babel/parser`, `types`, `traverse`, `generator`, `template`, `code-frame` and helpers | 7.27 to 7.29 | MIT | https://github.com/babel/babel | reading and printing JavaScript (webcrack, the Metro and esbuild splitters) |
+| `@codemod/matchers`, `@codemod/utils`, `@codemod/parser` | 1.7.1, 1.1.0, 1.4.1 | Apache-2.0 | https://github.com/codemod-js/codemod | syntax-tree patterns (webcrack) |
+| debug, ms, jsesc, js-tokens, `@jridgewell/*` | 4.4.3, 2.1.3, 3.1.0, 4.0.0, 0.3.x | MIT | npm | webcrack's and Babel's own dependencies |
+| picocolors | 1.1.1 | ISC | https://github.com/alexeyraspopov/picocolors | Babel's code frames |
+| quickjs-emscripten-core, `@jitl/quickjs-ffi-types`, `@jitl/quickjs-singlefile-cjs-release-sync` (QuickJS by Fabrice Bellard and Charlie Gordon, compiled to WebAssembly with Emscripten) | 0.32.0 | MIT | https://github.com/justjake/quickjs-emscripten | the sandbox for an obfuscator's string decoder |
+| js-beautify (the JavaScript beautifier only) | 2.0.3 | MIT | https://github.com/beautifier/js-beautify | formatting, the floor |
+
+webcrack lists `isolated-vm` (ISC, a native module) as a dependency. It is not
+bundled and never loaded: the worker gives webcrack the QuickJS sandbox instead.
+`@babel/core`, which `@codemod/utils` re-exports but nothing uses, is replaced by
+an empty stub in the bundle.
+
+## Tools used only in CI
+
+These build the JavaScript test fixtures (`test/fixtures/js`, pinned in its own
+`package-lock.json`). They never ship in the `.vsix`.
+
+| Tool | Version | License | Source |
 |---|---|---|---|
-| webcrack | MIT | https://github.com/j4k0xb/webcrack | optional dependency, used only when running from a source checkout; not in the packaged extension |
+| webpack | 5.113.0 | MIT | https://github.com/webpack/webpack |
+| esbuild | 0.28.2 | MIT | https://github.com/evanw/esbuild |
+| Rollup | 4.70.2 | MIT | https://github.com/rollup/rollup |
+| javascript-obfuscator | 5.12.0 | BSD-2-Clause | https://github.com/javascript-obfuscator/javascript-obfuscator |
 
 ## Tools downloaded on first use
 
@@ -47,5 +76,8 @@ never ships them.
   extension.
 - **GPL-2.0 with Classpath Exception (Temurin)**: downloaded unchanged from
   Adoptium's releases and run as a separate program.
+- **Libraries bundled into the JavaScript worker (MIT, Apache-2.0, ISC)**: each
+  package's licence text ships in `dist/jsworker.LICENSES.txt`, written by the
+  build from the packages that actually went into the bundle.
 
 If you spot a license issue, please open an issue.
