@@ -6,10 +6,22 @@
 Decompilator is a TypeScript rewrite of [tintinweb/vscode-decompiler] with a
 much wider format scope. It was called "Decompiler Pro" until version 0.1.0.
 
-**Status:** early, in development. Not on the VS Code Marketplace or Open VSX;
-install it from source (below). The code review that drove version 0.2.0, with
-the status of each bug, is in [docs/REVIEW.md](docs/REVIEW.md). The
+**Status:** early, in active development. The code review that drove version
+0.2.0, with the status of each bug, is in [docs/REVIEW.md](docs/REVIEW.md). The
 tool-by-tool plan is in [docs/IMPLEMENTATION_PLAN.md].
+
+## Install
+
+Search for **Decompilator** in the Extensions view, or run:
+
+```
+code --install-extension r-spring.decompilator
+```
+
+It is on the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=r-spring.decompilator)
+and [Open VSX](https://open-vsx.org/extension/r-spring/decompilator). Each
+release's `.vsix` is also on the [releases page](https://github.com/r-spring/decompilator/releases).
+To build it yourself, see [Build from source](#build-from-source).
 
 ## How it works
 
@@ -388,7 +400,7 @@ the folder changes when the extension updates, so add the server again then.
 
 `node <extension folder>/dist/mcp.js --help` lists every option.
 
-## Install from source
+## Build from source
 
 ```powershell
 git clone https://github.com/r-spring/decompilator.git

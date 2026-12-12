@@ -1,0 +1,95 @@
+# Releases Decompilator whenever main gets a new version in package.json: builds the VSIX, writes
+# SHA256SUMS and creates the GitHub release v<version> with that version's CHANGELOG.md section.
+# A release that already exists is left as it is. Run it by hand (Actions > Release > Run workflow)
+# with the tag of the version on main to build it when its release was never made.
+#
+# The stores are published from r-spring/extension-publisher, which holds the only store credentials:
+#   gh workflow run publish.yml -R r-spring/extension-publisher -f repo=decompilator -f tag=v<version>
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag of the version on main, for example v0.4.0
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Check the version
+        id: version
+        env:
+          WANTED: ${{ inputs.tag }}
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ -n "$WANTED" && "$WANTED" != "v$version" ]]; then
+            echo "::error::$WANTED is not the version on main (v$version)."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install
+        run: npm ci
+
+      - name: Unit tests
+        run: npm test
+
+      # vsce runs vscode:prepublish (the production build) before packaging. The VSIX is
+      # written outside the repository so that it cannot end up inside itself.
+      - name: Package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          out="$RUNNER_TEMP/release"
+          mkdir -p "$out"
+          asset="decompilator-$VERSION.vsix"
+          npx vsce package --no-dependencies --out "$out/$asset"
+          (cd "$out" && sha256sum "$asset" > SHA256SUMS)
+          awk -v head="## $VERSION" '($0 == head || index($0, head " ") == 1) {on = 1; next} on && /^## / {exit} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if [[ ! -s "$RUNNER_TEMP/notes.md" ]]; then
+            echo "::error::CHANGELOG.md has no section for $VERSION."
+            exit 1
+          fi
+          {
+            printf '\n### Install or update\n\n'
+            printf 'Search for **Decompilator** in the Extensions view, or download `%s` below and run **Extensions: Install from VSIX...** in your editor.\n' "$asset"
+          } >> "$RUNNER_TEMP/notes.md"
+
+      - name: Create the release if it is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          tag="v$VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists; leaving it as it is."
+            exit 0
+          fi
+          out="$RUNNER_TEMP/release"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Decompilator $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --latest \
+            "$out/decompilator-$VERSION.vsix" "$out/SHA256SUMS"
