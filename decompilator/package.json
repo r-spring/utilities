@@ -1,8 +1,8 @@
 {
   "name": "decompilator",
   "displayName": "Decompilator",
-  "description": "Identify unknown files and decompile them inside VS Code: Java and Android, .NET, WebAssembly, native programs with Ghidra, Python programs, JavaScript bundles, Unity, Flutter and React Native apps, Lua, Ethereum and Flash bytecode, and installers and archives unpacked safely. The tools download on first use, checked against pinned hashes.",
-  "version": "0.4.0",
+  "description": "Identify unknown files and decompile them inside VS Code: Java and Android, .NET, WebAssembly, native programs with Ghidra, Python programs, JavaScript bundles, Unity, Flutter and React Native apps, Lua and Flash bytecode, and installers and archives unpacked safely. The tools download on first use, checked against pinned hashes.",
+  "version": "0.4.1",
   "publisher": "r-spring",
   "license": "MIT",
   "engines": {

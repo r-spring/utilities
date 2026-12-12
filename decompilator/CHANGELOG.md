@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1 (2026-12-11)
+
+- The extension's code is no longer minified: `dist/` reads as it was written.
+  The VS Code Marketplace refused 0.4.0 (which is on Open VSX) as "suspicious
+  content" without saying why, and code that reads as written is less likely
+  to look obfuscated to a malware scan. Nothing else changed.
+
 ## 0.4.0 (2026-12-11)
 
 Many more formats, still with nothing to set up.

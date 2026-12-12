@@ -16,7 +16,9 @@ const options = {
   platform: 'node',
   target: 'node20',
   sourcemap: !production,
-  minify: production,
+  // Not minified, even for release: code that reads as written is less likely to be taken
+  // for obfuscated code by the stores' malware scans.
+  minify: false,
   treeShaking: true,
   logLevel: 'info'
 };
