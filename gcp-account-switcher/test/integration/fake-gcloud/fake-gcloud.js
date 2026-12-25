@@ -95,7 +95,7 @@ if (is('auth', 'list')) {
 } else if (is('auth', 'application-default', 'set-quota-project')) {
   fs.writeFileSync(adc, JSON.stringify({ ...JSON.parse(fs.readFileSync(adc, 'utf8')), quota_project_id: args[3] }));
 } else if (is('asset', 'search-all-resources')) {
-  process.stdout.write(JSON.stringify(readJson('assets.json', [])));
+  process.stdout.write(JSON.stringify(readJson(`assets-${flag('scope')?.split('/')[1]}.json`, readJson('assets.json', []))));
 } else if (is('services', 'enable')) {
   // nothing to do
 } else {

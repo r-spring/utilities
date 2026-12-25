@@ -1,8 +1,9 @@
 'use strict';
-// Takes the README picture: the extension in a real VS Code, against the fake gcloud from the integration tests.
-// Every account, project and resource in it is made up. Linux only, inside a virtual screen:
+// Takes the README pictures: the extension in a real VS Code, against the fake gcloud from the integration tests.
+// Every account, project and resource in them is made up. Linux only, inside a virtual screen:
 //   xvfb-run -a -s "-screen 0 2400x1600x24" npm run preview
-// It writes preview-full.png here; .github/workflows/preview.yml runs it.
+// It writes preview/: preview.png and demo.gif for media/, and the single frames. .github/workflows/preview.yml runs it.
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -14,8 +15,12 @@ const PROFILES = [
   { name: 'personal', account: 'dana@example.com', project: 'recipe-box', signedIn: true },
   { name: 'client', account: 'dreed@example.net', project: 'client-portal', signedIn: false },
 ];
-/** service, type, collection, names */
-const RESOURCES = [
+/** Two real pixels for each VS Code pixel, and small enough that the text is readable in a README. The title bar is cut off. */
+const SIZE = { width: 2040, height: 1240, titleBar: 58 };
+/** Where the mouse is in two of the pictures. The camera does not see it, so it is drawn in. */
+const POINTER = { '1-work': [150, 1152], '2-menu': [760, 196] };
+/** For each project: service, type, collection, names */
+const RESOURCES = { 'storefront-prod': [
   ['run', 'Service', 'services', ['checkout', 'catalog', 'search', 'image-resizer']],
   ['storage', 'Bucket', '', ['storefront-images', 'storefront-exports', 'storefront-backups']],
   ['secretmanager', 'Secret', 'secrets', ['stripe-key', 'smtp-password', 'session-key', 'maps-key']],
@@ -24,7 +29,12 @@ const RESOURCES = [
   ['artifactregistry', 'Repository', 'repositories', ['containers']],
   ['iam', 'ServiceAccount', 'serviceAccounts', ['deployer', 'checkout', 'catalog']],
   ['firestore', 'Database', 'databases', ['(default)']],
-];
+], 'recipe-box': [
+  ['run', 'Service', 'services', ['recipes-api']],
+  ['storage', 'Bucket', '', ['recipe-photos', 'grandmas-notebook']],
+  ['cloudscheduler', 'Job', 'jobs', ['sunday-meal-plan']],
+  ['firestore', 'Database', 'databases', ['(default)']],
+] };
 
 async function main() {
   delete process.env.ELECTRON_RUN_AS_NODE;
@@ -41,12 +51,14 @@ async function main() {
     write(at('gcloud', 'configurations', `config_${name}`), { account, project });
     if (signedIn) write(at('gcloud', `adc-${name}.json`), { type: 'authorized_user', account, refresh_token: `token-for-${account}` });
   }
-  write(at('gcloud', 'assets.json'), RESOURCES.flatMap(([service, type, collection, names]) => names.map((name) => ({
-    assetType: `${service}.googleapis.com/${type}`,
-    name: `//${service}.googleapis.com/projects/storefront-prod/${collection ? `${collection}/` : ''}${name}`,
-    displayName: name,
-    location: 'us-west1',
-  }))));
+  for (const [project, resources] of Object.entries(RESOURCES)) {
+    write(at('gcloud', `assets-${project}.json`), resources.flatMap(([service, type, collection, names]) => names.map((name) => ({
+      assetType: `${service}.googleapis.com/${type}`,
+      name: `//${service}.googleapis.com/projects/${project}/${collection ? `${collection}/` : ''}${name}`,
+      displayName: name,
+      location: 'us-west1',
+    }))));
+  }
   write(at('storefront', 'buckets.py'), [
     'from google.cloud import storage', '', '# Uses the account shown in the status bar.', 'client = storage.Client()', '',
     'for bucket in client.list_buckets():', '    print(bucket.name)', '',
@@ -67,16 +79,27 @@ async function main() {
     'workbench.tips.enabled': false,
   });
 
+  const out = path.resolve('preview');
+  fs.rmSync(out, { recursive: true, force: true });
+  fs.mkdirSync(out);
   try {
     await runTests({
       extensionDevelopmentPath: root,
       extensionTestsPath: path.join(__dirname, 'preview-suite.cjs'),
       launchArgs: [at('storefront'), '--user-data-dir', at('ud'), '--skip-welcome', '--skip-release-notes', '--disable-workspace-trust', '--disable-gpu', '--force-device-scale-factor=2'],
-      extensionTestsEnv: { FAKE_GCLOUD_DIR: at('gcloud'), XDG_CONFIG_HOME: at('xdg'), PREVIEW_FILE: at('storefront', 'buckets.py'), PREVIEW_OUT: path.resolve('preview-full.png') },
+      extensionTestsEnv: { FAKE_GCLOUD_DIR: at('gcloud'), XDG_CONFIG_HOME: at('xdg'), PREVIEW_FILE: at('storefront', 'buckets.py'), PREVIEW_OUT: out, PREVIEW_SIZE: JSON.stringify({ ...SIZE, pointer: POINTER }) },
     });
   } finally {
     fs.rmSync(sandbox, { recursive: true, force: true, maxRetries: 5 });
   }
+
+  // The animation: click the cloud, pick the other account, and everything has changed.
+  const convert = (...args) => execFileSync('convert', args.map(String), { stdio: 'inherit' });
+  const frame = (name) => path.join(out, `${name}.png`);
+  for (const [name, [x, y]] of Object.entries(POINTER)) {
+    convert(frame(name), '-fill', 'white', '-stroke', 'black', '-strokewidth', 2.5, '-draw', `translate ${x},${y} path 'M 0,0 L 0,45 L 10,36 L 17,53 L 26,49 L 19,33 L 33,33 Z'`, frame(name));
+  }
+  convert('-delay', 200, frame('1-work'), '-delay', 260, frame('2-menu'), '-delay', 420, frame('3-personal'), '-resize', '1360x', '-dither', 'None', '-treedepth', 8, '-colors', 255, '-layers', 'Optimize', '-loop', 0, path.join(out, 'demo.gif'));
 }
 
 main().catch((e) => {

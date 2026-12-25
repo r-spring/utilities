@@ -1,5 +1,5 @@
-# Retakes the picture in the README: the extension in a real VS Code, against a fake gcloud with made-up accounts.
-# Run it by hand after a change to the views, download the "preview" artifact, cut off the title bar and save it as media/preview.png.
+# Retakes the pictures in the README: the extension in a real VS Code, against a fake gcloud with made-up accounts.
+# Run it by hand after a change to the views, download the "preview" artifact, look at it, and copy preview.png and demo.gif to media/.
 name: Preview
 
 on: workflow_dispatch
@@ -23,6 +23,7 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick xdotool
       - run: xvfb-run -a -s "-screen 0 2400x1600x24" npm run preview
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: preview
-          path: preview-full.png
+          path: preview
