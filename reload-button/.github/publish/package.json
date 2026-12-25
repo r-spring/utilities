@@ -1,0 +1,11 @@
+{
+  "name": "reload-button-packager",
+  "private": true,
+  "dependencies": {
+    "@vscode/vsce": "4.1.1",
+    "ovsx": "1.4.0"
+  },
+  "overrides": {
+    "minimatch": "11.0.10"
+  }
+}

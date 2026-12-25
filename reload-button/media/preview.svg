@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <!-- An illustration of the bottom of an editor window, drawn at twice life size. Not a screenshot. -->
+  <rect width="1200" height="300" fill="#1f1f1f"/>
+
+  <!-- line numbers and some code -->
+  <g fill="#6e7681" font-size="22" font-family="Consolas, Menlo, monospace" text-anchor="end">
+    <text x="62" y="52">11</text>
+    <text x="62" y="96">12</text>
+    <text x="62" y="140">13</text>
+    <text x="62" y="184">14</text>
+  </g>
+  <g>
+    <rect x="96" y="36" width="86" height="18" rx="9" fill="#569cd6"/>
+    <rect x="194" y="36" width="150" height="18" rx="9" fill="#dcdcaa"/>
+    <rect x="356" y="36" width="60" height="18" rx="9" fill="#9cdcfe"/>
+    <rect x="136" y="80" width="110" height="18" rx="9" fill="#c586c0"/>
+    <rect x="258" y="80" width="210" height="18" rx="9" fill="#ce9178"/>
+    <rect x="136" y="124" width="70" height="18" rx="9" fill="#9cdcfe"/>
+    <rect x="218" y="124" width="130" height="18" rx="9" fill="#4ec9b0"/>
+    <rect x="360" y="124" width="44" height="18" rx="9" fill="#b5cea8"/>
+    <rect x="96" y="168" width="24" height="18" rx="9" fill="#d4d4d4"/>
+  </g>
+
+  <!-- the callout -->
+  <g>
+    <rect x="236" y="176" width="356" height="52" rx="10" fill="#2b2620" stroke="#dca62c" stroke-width="2"/>
+    <path d="M 300 227 L 314 245 L 328 227 Z" fill="#2b2620" stroke="#dca62c" stroke-width="2" stroke-linejoin="round"/>
+    <rect x="298" y="222" width="32" height="6" fill="#2b2620"/>
+    <text x="414" y="210" font-size="22" fill="#f3e3bd" text-anchor="middle">One click reloads the window</text>
+  </g>
+
+  <!-- the status bar -->
+  <rect x="0" y="256" width="1200" height="44" fill="#181818"/>
+  <rect x="0" y="255" width="1200" height="1" fill="#2b2b2b"/>
+  <rect x="0" y="256" width="68" height="44" fill="#0078d4"/>
+  <path d="M 22 270 L 30 278 L 22 286 M 46 270 L 38 278 L 46 286" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <g fill="#cccccc" font-size="22">
+    <!-- a branch sign and its name -->
+    <g fill="none" stroke="#cccccc" stroke-width="2.4" stroke-linecap="round">
+      <circle cx="96" cy="268" r="4.4"/>
+      <circle cx="96" cy="289" r="4.4"/>
+      <circle cx="113" cy="273" r="4.4"/>
+      <path d="M 96 272.5 L 96 284.5 M 113 277.5 C 113 284 104 281 97 284"/>
+    </g>
+    <text x="128" y="286">main</text>
+
+    <!-- the button -->
+    <rect x="218" y="259" width="146" height="38" rx="7" fill="#3a2f17" stroke="#dca62c" stroke-width="2.4"/>
+    <g transform="translate(236 264) scale(0.0547)" >
+      <g transform="translate(-4 8)">
+        <path d="M 375.5 245.5 A 120 120 0 1 1 266.5 136.5" fill="none" stroke="#f7d36b" stroke-width="44" stroke-linecap="round"/>
+        <path d="M -10 -44 L 54 0 L -10 44 Z" transform="translate(280.9 138.6) rotate(12)" fill="#f7d36b" stroke="#f7d36b" stroke-width="18" stroke-linejoin="round"/>
+      </g>
+    </g>
+    <text x="276" y="286" fill="#f7d36b">Reload</text>
+
+    <!-- the usual items on the right -->
+    <text x="1176" y="286" text-anchor="end">JavaScript</text>
+    <text x="1046" y="286" text-anchor="end">LF</text>
+    <text x="996" y="286" text-anchor="end">UTF-8</text>
+    <text x="908" y="286" text-anchor="end">Spaces: 2</text>
+    <text x="786" y="286" text-anchor="end">Ln 12, Col 8</text>
+  </g>
+</svg>
