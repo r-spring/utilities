@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>GCP Account Switcher banner</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1280px; height: 400px; background: transparent; font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; }
+  .banner { position: relative; width: 1280px; height: 400px; border-radius: 26px; overflow: hidden;
+    background: radial-gradient(620px 420px at 74% 46%, #34436480, transparent 70%), linear-gradient(120deg, #1d2639 0%, #151c2d 48%, #0e1422 100%); }
+  .words { position: absolute; left: 64px; top: 66px; }
+  h1 { font-size: 66px; line-height: 1.02; font-weight: 700; letter-spacing: -2px; color: #f4f6fb; }
+  .tag { margin-top: 20px; font-size: 34px; font-weight: 600; letter-spacing: -.4px; color: #f2c152; }
+  .sub { margin-top: 12px; font-size: 21px; line-height: 1.45; color: #a9b5cc; }
+  svg { position: absolute; left: 0; top: 0; }
+  text { font-family: "Segoe UI", sans-serif; }
+</style>
+<div class="banner">
+  <svg width="1280" height="400" viewBox="0 0 1280 400">
+    <defs>
+      <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7d36b"/><stop offset="1" stop-color="#dc9c1f"/></linearGradient>
+      <radialGradient id="glow"><stop offset="0" stop-color="#f7d36b" stop-opacity=".5"/><stop offset="1" stop-color="#f7d36b" stop-opacity="0"/></radialGradient>
+    </defs>
+
+    <!-- the accounts: one of them is picked -->
+    <g font-size="21" font-weight="600">
+      <g fill="#2a3650" stroke="#465677"><rect x="548" y="88" width="212" height="58" rx="14"/><rect x="548" y="254" width="212" height="58" rx="14"/></g>
+      <rect x="536" y="168" width="236" height="64" rx="16" fill="url(#gold)"/>
+      <g fill="#8fa0c2"><circle cx="578" cy="111" r="7.500"/><path d="M 565 131 C 565 121 571 119.500 578 119.500 C 585 119.500 591 121 591 131 Z"/><circle cx="578" cy="277" r="7.500"/><path d="M 565 297 C 565 287 571 285.500 578 285.500 C 585 285.500 591 287 591 297 Z"/></g>
+      <g fill="#1b2438"><circle cx="568" cy="193" r="8.500"/><path d="M 553 216 C 553 204.500 560 203 568 203 C 576 203 583 204.500 583 216 Z"/></g>
+      <text x="606" y="124.500" fill="#dfe6f4">work</text>
+      <text x="598" y="207.500" fill="#1b2438" font-size="23">personal</text>
+      <text x="606" y="290.500" fill="#dfe6f4">that one client</text>
+    </g>
+    <path d="M 744 214 l 0 34 l 8 -7 l 5.500 13 l 7 -3 l -5.500 -12.500 l 10.500 0 z" fill="#fff" stroke="#10182a" stroke-width="2" stroke-linejoin="round"/>
+
+    <!-- the cloud from the icon, wearing the picked account -->
+    <path d="M 788 200 H 826" fill="none" stroke="#e9b544" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 8"/>
+    <g transform="translate(802 62) scale(.5)">
+      <ellipse cx="256" cy="284" rx="270" ry="200" fill="url(#glow)" opacity=".32"/>
+      <g fill="#f4f6fb"><circle cx="156" cy="274" r="80"/><circle cx="244" cy="200" r="104"/><circle cx="346" cy="262" r="92"/><rect x="156" y="230" width="190" height="124"/></g>
+      <g fill="#1b2438"><circle cx="244" cy="192" r="42"/><path d="M 162 322 C 162 266 200 248 244 248 C 288 248 326 266 326 322 Z"/></g>
+      <circle cx="376" cy="368" r="88" fill="#141b2c"/><circle cx="376" cy="368" r="70" fill="url(#gold)"/>
+      <g fill="none" stroke="#1b2438" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"><path d="M 338 348 H 412 M 394 330 L 413 348 L 394 366"/><path d="M 414 390 H 340 M 358 372 L 339 390 L 358 408"/></g>
+    </g>
+
+    <!-- everything that follows it -->
+    <g fill="none" stroke="#e9b544" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 8">
+      <path d="M 1034 180 C 1054 172 1052 117 1070 117"/><path d="M 1038 200 H 1070"/><path d="M 1042 222 C 1056 228 1052 283 1070 283"/>
+    </g>
+    <g font-size="19" font-weight="600">
+      <g fill="#0f1524" stroke="#34415e"><rect x="1080" y="92" width="160" height="50" rx="12"/><rect x="1080" y="175" width="160" height="50" rx="12"/><rect x="1080" y="258" width="160" height="50" rx="12"/></g>
+      <g fill="none" stroke="#f2c152" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M 1097 117.500 l 5 5 l 9 -10.500"/><path d="M 1097 200.500 l 5 5 l 9 -10.500"/><path d="M 1097 283.500 l 5 5 l 9 -10.500"/></g>
+      <g fill="#e8edf7"><text x="1124" y="123.500">gcloud</text><text x="1124" y="206.500">your code</text><text x="1124" y="289.500">the project</text></g>
+    </g>
+  </svg>
+  <div class="words">
+    <h1>GCP Account<br>Switcher</h1>
+    <p class="tag">The button Google forgot.</p>
+    <p class="sub">Pick an account in VS&nbsp;Code,<br>and everything follows it.</p>
+  </div>
+</div>
+</html>
