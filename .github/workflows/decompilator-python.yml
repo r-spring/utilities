@@ -9,6 +9,7 @@ on:
     paths: ['decompilator/**', '.github/workflows/decompilator-python.yml']
   pull_request:
     paths: ['decompilator/**', '.github/workflows/decompilator-python.yml']
+  workflow_dispatch:
 
 permissions:
   contents: read

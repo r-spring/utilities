@@ -10,6 +10,7 @@ on:
     branches: [main]
   pull_request:
     paths: ['copy-code/**', '.github/workflows/copy-code-test.yml']
+  workflow_dispatch:
   workflow_call:
 
 permissions:

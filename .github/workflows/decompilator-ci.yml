@@ -5,6 +5,7 @@ on:
     paths: ['decompilator/**', '.github/workflows/decompilator-ci.yml']
   pull_request:
     paths: ['decompilator/**', '.github/workflows/decompilator-ci.yml']
+  workflow_dispatch:
 
 permissions:
   contents: read
