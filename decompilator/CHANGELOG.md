@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.0 (2026-12-24)
+
+- **One page for the tools.** **Decompilator: Manage Tools** now opens a page
+  that starts from what you want to open. For each kind of file it says which
+  tools open it, what they do, who made them, their size, licence, address and
+  checksum, and what still works without them. Tick what you want and press
+  Install once, or tick nothing at all.
+- **A "Get started" page** opens after installing. Choosing tools is its first
+  step.
+- **One question instead of two.** When a file needs a tool that is not there,
+  the download and the run are asked about together. **Choose Tools…** in that
+  question opens the page with the tool ticked, and offers the file again when
+  it is installed.
+- Tools installed on the page run without a question each time. A tick box on
+  the page turns that off, and **Forget Always-Allowed Tools** undoes it.
+- The Decompilator view has a button for the tools.
+
 ## 0.4.2 (2026-12-24)
 
 - A new icon and a new README, for GitHub and the store pages, with pictures.

@@ -51,6 +51,31 @@ code --install-extension r-spring.decompilator
 
 It needs VS Code 1.120 or later and runs on Windows, macOS and Linux.
 
+## Choose your tools
+
+ZIP files, browser extensions, Electron apps, JavaScript, React Native and Flutter are read by Decompilator itself, with nothing to install. For the rest it uses well-known free tools, and one page shows them all. It is the first step of the **Get started** page that opens after installing, and the command **Decompilator: Manage Tools** at any time:
+
+<p align="center">
+  <img src="media/readme/tools.png" width="900" alt="The tools page asks What do you want to open? Each kind of file has a tick box, what you get, what works without it, the tools for it and their size. The bar at the bottom adds up the download and has one Install button.">
+</p>
+
+- **Tick what you want to open.** A recommended set is ticked for you. Nothing is fine too: Decompilator then asks when a file needs a tool.
+- **See what you get before you press Install.** For each tool: what it does, who made it, its size, licence, exact address and checksum, and what still works without it.
+- **Every download is checked** against the exact size and SHA-256 written into the extension. A file that differs is deleted and never run, and no setting turns that off.
+- **What you already have is used first.** Java, Ghidra, 7-Zip and most others are found where you installed them, or where a setting points.
+- **Easy to undo.** Everything stays in one folder, without admin rights or changes to your `PATH`, and the same page removes one tool or all of them.
+
+| To open | Tools | Download |
+| --- | --- | --: |
+| Android and Java | [JADX](https://github.com/skylot/jadx), [Vineflower](https://github.com/Vineflower/vineflower), [CFR](https://github.com/leibnitz27/cfr), and Java if you have none | up to 122 MB |
+| .NET | [ILSpy](https://github.com/icsharpcode/ILSpy) | 9 MB |
+| Windows, Linux and macOS programs | [Ghidra](https://github.com/NationalSecurityAgency/ghidra), and a Java development kit if you have none | up to 678 MB |
+| Installers and archives | [7-Zip](https://www.7-zip.org), [innoextract](https://constexpr.org/innoextract/), [lessmsi](https://github.com/activescott/lessmsi), [UPX](https://upx.github.io) | 4 MB |
+| Python | [pycdc](https://github.com/zrax/pycdc) | 0.4 MB |
+| WebAssembly | [WABT](https://github.com/WebAssembly/wabt) | 5 MB |
+
+Sizes are for Windows. [Tools, commands and settings](docs/REFERENCE.md) has the details, and [the licence list](docs/THIRD_PARTY_LICENSES.md) names every tool with its source.
+
 ## Use
 
 Right-click a file in the Explorer and choose:
@@ -70,31 +95,11 @@ Right-click a file in the Explorer and choose:
 
 Results stay in the **Decompilator** view in the Explorer, so the same file opens at once the next time. To search one with VS Code's own search, choose **Add to Workspace** on it.
 
-## The tools behind it
-
-ZIP files, browser extensions, Electron apps, JavaScript, React Native and Flutter are read by Decompilator itself. For the rest it uses well-known free tools, and fetches one only when a file needs it:
-
-| To open | It fetches | Download |
-| --- | --- | --: |
-| Android and Java | [JADX](https://github.com/skylot/jadx), [Vineflower](https://github.com/Vineflower/vineflower), [CFR](https://github.com/leibnitz27/cfr), and Java if you have none | up to 122 MB |
-| .NET | [ILSpy](https://github.com/icsharpcode/ILSpy) | 9 MB |
-| Windows, Linux and macOS programs | [Ghidra](https://github.com/NationalSecurityAgency/ghidra), and a Java development kit if you have none | up to 678 MB |
-| Installers and archives | [7-Zip](https://www.7-zip.org), [innoextract](https://constexpr.org/innoextract/), [lessmsi](https://github.com/activescott/lessmsi), [UPX](https://upx.github.io) | 4 MB |
-| Python | [pycdc](https://github.com/zrax/pycdc) | 0.4 MB |
-| WebAssembly | [WABT](https://github.com/WebAssembly/wabt) | 5 MB |
-
-- **You are asked first.** The question names the tool, its version, size, licence and address.
-- **Every download is checked** against the exact size and SHA-256 written into the extension. A file that differs is deleted and never run, and no setting turns that off.
-- **What you already have is used first.** Java, Ghidra, 7-Zip and most others are found where you installed them, or where a setting points.
-- **It stays in one folder.** No admin rights, no changes to your `PATH`. **Decompilator: Manage Tools** shows every tool and removes any of them.
-
-Sizes are for Windows. [Tools, commands and settings](docs/REFERENCE.md) has the details, and [the licence list](docs/THIRD_PARTY_LICENSES.md) names every tool with its source.
-
 ## Safe by design
 
 - **Your files stay on your computer.** Nothing is uploaded and there is no telemetry. The only network use is fetching those tools.
 - **The file you open is never run.** It is read as data. The one piece of code from a file that has to run, an obfuscated script's own string decoder, runs in a sealed sandbox without files, network or access to VS Code.
-- **You are asked before an outside tool runs**, and nothing runs in Restricted Mode.
+- **No outside tool runs without your yes**, and nothing runs in Restricted Mode.
 - **Hostile archives are expected.** Unpacking has limits on size, count and compression ratio, and nothing is written outside the result folder.
 
 ## Use it from an AI agent

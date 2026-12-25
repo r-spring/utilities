@@ -50,8 +50,8 @@ no C++ compiler), run `npm install --ignore-scripts` instead.
   pycdc; the job summary lists, for every name, whether it came back as source,
   outline or disassembly.
 - Extension-host test (`npm run test:exthost`): a real VS Code runs Decompile on
-  a CRX and a JAR and reads the result back from `decompilator:/`, and Decompile
-  Deeply on a zip holding a JAR (Linux in CI).
+  a CRX and a JAR and reads the result back from `decompilator:/`, Decompile
+  Deeply on a zip holding a JAR, and opens the tools page (Linux in CI).
 - JavaScript (`.github/workflows/js.yml`): webpack 5, esbuild, Rollup and
   javascript-obfuscator build fixtures from `test/fixtures/js/src` in CI. With the
   worker taken from the packaged `.vsix`, unpacked outside the repository, each
@@ -65,7 +65,8 @@ on Windows, macOS and Linux.
 ## Pictures
 
 The README's pictures are taken by `.github/workflows/preview.yml`: a real VS Code on
-Linux decompiles small apps built from `.github/preview/samples`. The banner is
+Linux opens the tools page and decompiles small apps built from
+`.github/preview/samples`. The banner is
 `media/readme/banner.html`, photographed 1280 by 400 pixels at a scale of 1.25.
 
 ## Architecture in 30 seconds
@@ -78,10 +79,12 @@ src/core     no VS Code imports; also usable from tests or a CLI
   handlers/    each writes into a real output folder
   archive/     streaming ZIP / tar.gz / asar / CRX readers with limits, AXML decoder
   js/          source maps: find, parse, rebuild the original files
-  toolchain/   pinned downloads, verified installs, where each tool is found
+  toolchain/   pinned downloads, verified installs, where each tool is found;
+               setup.ts and setupView.ts: what the tools page offers and says
   process/     runner with time limit, cancel, tree kill, safe .bat quoting
   cache        <global storage>/cache/<sha256>/<handler>/result.json + output/
-src/vscode   commands, the results view, the read-only decompilator: file system
+src/vscode   commands, the results view, the read-only decompilator: file system,
+             the tools page (its HTML, CSS and script are media/tools.*)
 src/jsworker the JavaScript worker process (webcrack, QuickJS sandbox, splitters,
              js-beautify), bundled into dist/jsworker.js
 ```

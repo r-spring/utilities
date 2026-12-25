@@ -1,6 +1,6 @@
 # Retakes the pictures in the README: the extension in a real VS Code, on small made-up apps built from
 # .github/preview/samples. It runs when those files change, or by hand. Download the "preview" artifact, look
-# at it, and copy demo.gif and deep.png to media/readme/.
+# at it, and copy tools.png, demo.gif and deep.png to media/readme/.
 name: Preview
 
 on:

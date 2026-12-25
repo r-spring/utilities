@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 400" fill="none" font-family="var(--vscode-font-family, system-ui, sans-serif)">
+  <rect x="10.5" y="10.5" width="499" height="379" rx="10" fill="var(--vscode-editorWidget-background, #202020)" stroke="var(--vscode-widget-border, var(--vscode-panel-border, #80808055))"/>
+  <text x="30" y="48" font-size="19" font-weight="600" fill="var(--vscode-foreground, #cccccc)">What do you want to open?</text>
+  <rect x="30.5" y="68.5" width="459" height="50" rx="6" fill="var(--vscode-editor-background, #1f1f1f)" stroke="var(--vscode-widget-border, var(--vscode-panel-border, #80808055))"/>
+  <path d="M36 68.5h-0a5.5 5.5 0 0 0-5.5 6v38a5.5 5.5 0 0 0 5.5 6h-2.500v-50z" fill="var(--vscode-button-background, #0078d4)"/>
+  <rect x="46" y="85" width="16" height="16" rx="3" fill="var(--vscode-button-background, #0078d4)"/><path d="m50 93 3 3.2 5.2-6" stroke="var(--vscode-button-foreground, #ffffff)" stroke-width="1.8"/>
+  <text x="76" y="90" font-size="13.5" font-weight="600" fill="var(--vscode-foreground, #cccccc)">Android and Java apps</text><text x="76" y="107" font-size="12" fill="var(--vscode-descriptionForeground, #9d9d9d)">JADX, Vineflower and CFR</text><text x="476" y="98" font-size="12" text-anchor="end" fill="var(--vscode-descriptionForeground, #9d9d9d)">75 MB</text>
+  <rect x="30.5" y="127.5" width="459" height="50" rx="6" fill="var(--vscode-editor-background, #1f1f1f)" stroke="var(--vscode-widget-border, var(--vscode-panel-border, #80808055))"/>
+  <path d="M36 127.5h-0a5.5 5.5 0 0 0-5.5 6v38a5.5 5.5 0 0 0 5.5 6h-2.500v-50z" fill="var(--vscode-button-background, #0078d4)"/>
+  <rect x="46" y="144" width="16" height="16" rx="3" fill="var(--vscode-button-background, #0078d4)"/><path d="m50 152 3 3.2 5.2-6" stroke="var(--vscode-button-foreground, #ffffff)" stroke-width="1.8"/>
+  <text x="76" y="149" font-size="13.5" font-weight="600" fill="var(--vscode-foreground, #cccccc)">.NET programs and libraries</text><text x="76" y="166" font-size="12" fill="var(--vscode-descriptionForeground, #9d9d9d)">ILSpy</text><text x="476" y="157" font-size="12" text-anchor="end" fill="var(--vscode-descriptionForeground, #9d9d9d)">8.7 MB</text>
+  <rect x="30.5" y="186.5" width="459" height="50" rx="6" fill="var(--vscode-editor-background, #1f1f1f)" stroke="var(--vscode-widget-border, var(--vscode-panel-border, #80808055))"/>
+  <path d="M36 186.5h-0a5.5 5.5 0 0 0-5.5 6v38a5.5 5.5 0 0 0 5.5 6h-2.500v-50z" fill="var(--vscode-button-background, #0078d4)"/>
+  <rect x="46" y="203" width="16" height="16" rx="3" fill="var(--vscode-button-background, #0078d4)"/><path d="m50 211 3 3.2 5.2-6" stroke="var(--vscode-button-foreground, #ffffff)" stroke-width="1.8"/>
+  <text x="76" y="208" font-size="13.5" font-weight="600" fill="var(--vscode-foreground, #cccccc)">Installers and archives</text><text x="76" y="225" font-size="12" fill="var(--vscode-descriptionForeground, #9d9d9d)">7-Zip, innoextract, lessmsi and UPX</text><text x="476" y="216" font-size="12" text-anchor="end" fill="var(--vscode-descriptionForeground, #9d9d9d)">4.0 MB</text>
+  <rect x="30.5" y="245.5" width="459" height="50" rx="6" fill="var(--vscode-editor-background, #1f1f1f)" stroke="var(--vscode-widget-border, var(--vscode-panel-border, #80808055))"/>
+  <rect x="46.5" y="262.5" width="15" height="15" rx="3" stroke="var(--vscode-descriptionForeground, #9d9d9d)"/>
+  <text x="76" y="267" font-size="13.5" font-weight="600" fill="var(--vscode-foreground, #cccccc)">Windows, Linux and macOS programs</text><text x="76" y="284" font-size="12" fill="var(--vscode-descriptionForeground, #9d9d9d)">Ghidra</text><text x="476" y="275" font-size="12" text-anchor="end" fill="var(--vscode-descriptionForeground, #9d9d9d)">543 MB</text>
+  <path d="M11 319.5h498" stroke="var(--vscode-widget-border, var(--vscode-panel-border, #80808055))"/>
+  <text x="30" y="359" font-size="12.5" fill="var(--vscode-descriptionForeground, #9d9d9d)">Nothing is downloaded before you press Install.</text>
+  <rect x="402" y="338" width="88" height="32" rx="4" fill="var(--vscode-button-background, #0078d4)"/><text x="446" y="358.5" font-size="13" font-weight="600" text-anchor="middle" fill="var(--vscode-button-foreground, #ffffff)">Install</text>
+</svg>

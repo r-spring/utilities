@@ -228,7 +228,7 @@
         },
         {
           "command": "decompilator.manageTools",
-          "group": "1_manage@3",
+          "group": "navigation@2",
           "when": "view == decompilator.results"
         },
         {
@@ -339,7 +339,65 @@
     "viewsWelcome": [
       {
         "view": "decompilator.results",
-        "contents": "No decompiled files yet.\n[Decompile a File](command:decompilator.decompile)\nOr right-click a file in the Explorer and choose Decompile."
+        "contents": "No decompiled files yet.\n[Decompile a File](command:decompilator.decompile)\nOr right-click a file in the Explorer and choose Decompile.\n[Choose Tools](command:decompilator.manageTools)\nSee what Decompilator can install, and why."
+      }
+    ],
+    "walkthroughs": [
+      {
+        "id": "start",
+        "title": "Get started with Decompilator",
+        "description": "Choose what you want to open, and see what is installed and why.",
+        "steps": [
+          {
+            "id": "tools",
+            "title": "Choose what you want to open",
+            "description": "Decompilator opens many files by itself. For the rest it uses free tools made by other people.\nOne page shows each tool: what it is for, who made it, how big it is and where it comes from. Tick what you need, or nothing at all. Decompilator asks when a file needs a tool you do not have.\n[Choose Tools](command:decompilator.manageTools)",
+            "media": {
+              "svg": "media/walkthrough/tools.svg",
+              "altText": "The tools page: kinds of files with a tick box, the tools for each and their size, and an Install button."
+            },
+            "completionEvents": ["onCommand:decompilator.manageTools"]
+          },
+          {
+            "id": "open",
+            "title": "Open your first file",
+            "description": "Right-click a file in the Explorer and choose **Decompile**. Decompilator looks at what is in the file, not at its name, and opens the source at its main file.\n[Open a File](command:decompilator.decompile)",
+            "media": {
+              "svg": "media/walkthrough/open.svg",
+              "altText": "An app is right-clicked in the Explorer, Decompile is chosen, and its Java source opens."
+            },
+            "completionEvents": ["onCommand:decompilator.decompile"]
+          },
+          {
+            "id": "deep",
+            "title": "Look inside everything",
+            "description": "An installer holds an archive, and the archive holds a program. **Decompile Deeply** opens layer after layer and shows you the most interesting file.\n[Decompile Deeply](command:decompilator.decompileDeeply)",
+            "media": {
+              "svg": "media/walkthrough/deep.svg",
+              "altText": "An installer, the archive in it, the Java program in that, and the source of its main class."
+            },
+            "completionEvents": ["onCommand:decompilator.decompileDeeply"]
+          },
+          {
+            "id": "control",
+            "title": "You stay in control",
+            "description": "Your files stay on this computer, and no tool is downloaded or run without your yes. Every download is checked, everything is kept in one folder, and you can remove it all from the same page.",
+            "media": {
+              "svg": "media/walkthrough/control.svg",
+              "altText": "Your files stay here, the file you open is never started, nothing is downloaded or run without your yes, every download is checked, and everything is in one folder."
+            }
+          },
+          {
+            "id": "agents",
+            "title": "Use it from an AI agent",
+            "description": "Agents in VS Code chat can use Decompilator already: ask one what an app does. For Claude Code, Codex and others, copy a one-line setup.\n[Copy the Setup](command:decompilator.copyMcpCommand)",
+            "media": {
+              "svg": "media/walkthrough/agents.svg",
+              "altText": "In a chat, an agent decompiles an app, searches it, reads a file and answers a question about it."
+            },
+            "completionEvents": ["onCommand:decompilator.copyMcpCommand"]
+          }
+        ]
       }
     ],
     "languageModelTools": [

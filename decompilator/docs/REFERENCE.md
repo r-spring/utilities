@@ -2,10 +2,26 @@
 
 ## How Decompilator gets its tools
 
-The first time a tool is needed, Decompilator asks once: "Download JADX 1.5.7
-(71 MB) from github.com?", naming the licence and the URL. Each download is
-pinned by URL, size and SHA-256 and checked while it streams; a file that does
-not match is deleted and never run, and there is no switch to turn that off.
+**Decompilator: Manage Tools** opens a page with every tool, grouped by what you
+want to open. For each it says what it does, who made it, its version, size,
+licence, address and SHA-256, where a copy was found on your computer, and what
+still works without it. Tick what you want and press **Install**. The page also
+updates and removes downloads, and points Decompilator at a copy of your own.
+**Clear Downloaded Tools** deletes them all.
+
+When a file needs a tool that is not there, one question names the tool, its
+version, size, licence and address. **Download and Run Once** gets it for that
+file, **Download and Always Allow** also skips the question the next time, and
+**Choose Tools…** opens the page with that tool ticked and offers the file again
+when it is installed.
+
+Tools installed on the page run without a question each time, unless you clear
+"Run the tools I install here without asking each time" first. **Forget
+Always-Allowed Tools** brings the question back.
+
+Each download is pinned by URL, size and SHA-256 and checked while it streams; a
+file that does not match is deleted and never run, and there is no switch to turn
+that off.
 Java (Temurin JRE 21) is downloaded only when no Java 17 or newer is found, and
 the .NET runtime (10.0.16) only on macOS and Linux ARM64, where ilspycmd needs
 it, when no .NET 10 or newer is found. `decompilator.toolchain.autoDownload`
@@ -16,9 +32,7 @@ Before downloading, each tool is looked for in order: its setting
 `ilspycmd.path`, `dotnet.path`, `wabt.path`), the usual environment variable
 (`JAVA_HOME`, `DOTNET_ROOT`), `PATH`, and a copy downloaded earlier. Versions
 are checked: a Java 11 on `PATH` is skipped, and a setting that points at one
-gets a message saying so. **Decompilator: Manage Tools** shows where each tool
-was found, its version or what would be downloaded, and installs, updates or
-removes downloads; **Clear Downloaded Tools** deletes them all.
+gets a message saying so.
 
 Native programs use Ghidra. A Ghidra you installed comes first
 (`decompilator.ghidra.path`, `GHIDRA_INSTALL_DIR`, or `ghidraRun` on `PATH`);
@@ -39,7 +53,7 @@ Licences and sources of every tool: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENS
 | Decompilator: Identify File Format | Show the format report |
 | Decompilator: Clear Cache (Delete All Saved Results) | Delete every saved result |
 | Decompilator: Forget Always-Allowed Tools | Ask again before running external tools |
-| Decompilator: Manage Tools | See every tool and where it was found; install, update or remove downloads |
+| Decompilator: Manage Tools | Open the page with every tool: what it is for and where it was found; install, update or remove |
 | Decompilator: Clear Downloaded Tools | Delete every downloaded tool |
 | Decompilator: Show Log | Open the "Decompilator" log |
 

@@ -47,8 +47,14 @@ exports.run = async function () {
     xdotool('windowsize', id, width, height);
     xdotool('windowmove', id, 0, 0);
   }
-  await run('workbench.view.explorer');
   await tidy('workbench.action.closePanel', 'workbench.action.closeAuxiliaryBar', 'outline.removeView', 'timeline.removeView');
+
+  // 0. The tools page, before anything is downloaded.
+  await tidy('workbench.action.closeSidebar');
+  if (!(await run('decompilator.manageTools'))) throw new Error('the tools page did not show the tools');
+  await shot('0-tools');
+  await run('workbench.action.closeAllEditors');
+  await run('workbench.view.explorer');
 
   // 1. What VS Code shows for a Java app.
   await run('vscode.open', file('recipe-box.jar'));
