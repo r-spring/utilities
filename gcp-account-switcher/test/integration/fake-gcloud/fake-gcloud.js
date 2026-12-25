@@ -93,7 +93,10 @@ if (is('auth', 'list')) {
   fs.writeFileSync(adc, JSON.stringify({ type: 'authorized_user', client_id: 'fake', refresh_token: `token-for-${active()}` }));
   process.stdout.write('Credentials saved.\n');
 } else if (is('auth', 'application-default', 'set-quota-project')) {
-  fs.writeFileSync(adc, JSON.stringify({ ...JSON.parse(fs.readFileSync(adc, 'utf8')), quota_project_id: args[3] }));
+  // Like real gcloud: it edits the shared file of whatever directory CLOUDSDK_CONFIG names, after asking Google for permission.
+  if (readJson('quota-refused.json', []).includes(args[3])) fail(`ERROR: Cannot add the project "${args[3]}" to application default credentials (ADC) as a quota project`);
+  const own = path.join(process.env.CLOUDSDK_CONFIG || dir, 'application_default_credentials.json');
+  fs.writeFileSync(own, JSON.stringify({ ...JSON.parse(fs.readFileSync(own, 'utf8')), quota_project_id: args[3] }));
 } else if (is('asset', 'search-all-resources')) {
   process.stdout.write(JSON.stringify(readJson(`assets-${flag('scope')?.split('/')[1]}.json`, readJson('assets.json', []))));
 } else if (is('services', 'enable')) {

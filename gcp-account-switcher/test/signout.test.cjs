@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { credentialFiles } = require('../out/signout.js');
+const { credentialFiles, profileCredentials } = require('../out/signout.js');
 
 const SHARED = '/gcloud/application_default_credentials.json';
 const profile = (configuration, account, adcFile = `/gcloud/adc-${configuration}.json`) => ({
@@ -24,6 +24,17 @@ test('sign-out keeps a service account key and a file another account also uses'
     profile('yours', 'you@example.com', '/keys/both.json'),
   ];
   assert.deepEqual(gone(profiles, { '/keys/robot.json': { type: 'service_account' }, '/keys/both.json': user('1') }), []);
+});
+
+test('only a sign-in that no other profile uses goes with a profile', () => {
+  const disk = { '/gcloud/adc-a.json': user('1'), '/gcloud/adc-b.json': user('1'), '/keys/robot.json': { type: 'service_account' }, [SHARED]: user('1') };
+  const goes = (p, ...others) => profileCredentials(p, [p, ...others], SHARED, (f) => disk[f]);
+  const a = profile('a', 'me@example.com');
+  assert.equal(goes(a, profile('b', 'me@example.com')), '/gcloud/adc-a.json', 'the same sign-in saved for b is another file');
+  assert.equal(goes(a, profile('b', 'me@example.com', '/gcloud/adc-a.json')), undefined, 'b uses it too');
+  assert.equal(goes(profile('robot', 'me@example.com', '/keys/robot.json')), undefined);
+  assert.equal(goes(profile('c', 'me@example.com', SHARED)), undefined);
+  assert.equal(goes(profile('d', 'me@example.com')), undefined, 'never saved');
 });
 
 test("sign-out deletes gcloud's shared credentials only when they hold the same sign-in", () => {

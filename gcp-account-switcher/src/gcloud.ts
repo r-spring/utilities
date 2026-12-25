@@ -143,11 +143,16 @@ export async function setProject(gcloud: string, configuration: string, project:
   await run(gcloud, ['config', 'set', 'project', project, `--configuration=${configuration}`, '--quiet', '--verbosity=error']);
 }
 
-/** Point the default ADC file's quota project at `project` (used right after an ADC login). */
-export async function setAdcQuotaProject(gcloud: string, project: string, configuration?: string): Promise<void> {
+/**
+ * Point the default ADC file's quota project at `project`: the project that Google counts, and for some APIs bills, its
+ * calls to. gcloud first asks whether the account may use the project that way. It knows only one ADC file, the shared
+ * one in its own directory; `configDir` stands in for that directory, so that another file can take its place.
+ */
+export async function setAdcQuotaProject(gcloud: string, project: string, configuration?: string, configDir?: string): Promise<void> {
   await run(gcloud, ['auth', 'application-default', 'set-quota-project', project, '--quiet', '--verbosity=error'], {
     configuration,
     timeoutMs: 60_000,
+    env: configDir ? { CLOUDSDK_CONFIG: configDir, CLOUDSDK_CORE_DISABLE_USAGE_REPORTING: 'true' } : undefined,
   });
 }
 

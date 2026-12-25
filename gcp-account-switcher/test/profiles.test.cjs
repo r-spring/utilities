@@ -2,7 +2,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { parseConfigurations, resolveProfiles, envFor, expandHome, defaultAdcPath, isProfileStateFile, toConfigurationName } = require('../out/profiles.js');
+const {
+  parseConfigurations, resolveProfiles, envFor, expandHome, defaultAdcPath, isProfileStateFile, toConfigurationName, moveOverride, nameForCopy,
+} = require('../out/profiles.js');
 
 const SAMPLE = JSON.stringify([
   { is_active: false, name: 'work', properties: { core: { account: 'user@example.com', project: 'work-project-1' }, compute: { region: 'us-west1' } } },
@@ -33,6 +35,22 @@ test('toConfigurationName turns what was typed into a name gcloud accepts', () =
     assert.equal(toConfigurationName(typed), name, JSON.stringify(typed));
     if (name) assert.match(name, /^[a-z][-a-z0-9]*$/); // gcloud's own rule
   }
+});
+
+test('nameForCopy counts on to a free name', () => {
+  assert.equal(nameForCopy('work', ['work']), 'work-2');
+  assert.equal(nameForCopy('work-2', ['work', 'work-2']), 'work-3');
+  assert.equal(nameForCopy('audit-2024', ['audit-2024']), 'audit-2024-2');
+});
+
+test('moveOverride drops the label and keeps the credentials file, under the new name', () => {
+  const other = { configuration: 'home', name: 'me' };
+  const key = { configuration: 'work', name: 'client', adcFile: '/keys/a.json' };
+  assert.deepEqual(moveOverride([other, key], 'work', 'acme'), [other, { configuration: 'acme', adcFile: '/keys/a.json' }]);
+  assert.deepEqual(moveOverride([other, key], 'work', 'work'), [other, { configuration: 'work', adcFile: '/keys/a.json' }], 'only the label went');
+  assert.deepEqual(moveOverride([{ configuration: 'work', name: 'client' }], 'work', 'acme'), []);
+  assert.deepEqual(moveOverride([other, key], 'work'), [other], 'deleted');
+  assert.deepEqual(moveOverride([{ configuration: 'acme', name: 'old' }, other], 'work', 'acme'), [other], 'left over from another profile');
 });
 
 test('expandHome and defaultAdcPath', () => {

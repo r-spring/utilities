@@ -149,6 +149,24 @@
         "command": "gcpAccountSwitcher.accounts.show",
         "category": "GCP",
         "title": "Show Account Health"
+      },
+      {
+        "command": "gcpAccountSwitcher.profiles.rename",
+        "category": "GCP",
+        "title": "Rename Profile...",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "gcpAccountSwitcher.profiles.copy",
+        "category": "GCP",
+        "title": "Copy Profile...",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "gcpAccountSwitcher.profiles.delete",
+        "category": "GCP",
+        "title": "Delete Profile...",
+        "icon": "$(trash)"
       }
     ],
     "viewsContainers": {
@@ -236,7 +254,7 @@
         },
         {
           "command": "gcpAccountSwitcher.accounts.signIn",
-          "when": "view == gcpAccountSwitcher.accounts && viewItem =~ /^gcp(Account\\.|Credential$)/",
+          "when": "view == gcpAccountSwitcher.accounts && viewItem =~ /^gcp(Account\\.|Credential$|Profile$)/",
           "group": "inline@1"
         },
         {
@@ -262,6 +280,36 @@
         {
           "command": "gcpAccountSwitcher.accounts.remove",
           "when": "view == gcpAccountSwitcher.accounts && viewItem =~ /^gcpAccount\\./",
+          "group": "2_remove@1"
+        },
+        {
+          "command": "gcpAccountSwitcher.profiles.rename",
+          "when": "view == gcpAccountSwitcher.accounts && viewItem == gcpProfile",
+          "group": "inline@2"
+        },
+        {
+          "command": "gcpAccountSwitcher.profiles.copy",
+          "when": "view == gcpAccountSwitcher.accounts && viewItem == gcpProfile",
+          "group": "inline@3"
+        },
+        {
+          "command": "gcpAccountSwitcher.profiles.delete",
+          "when": "view == gcpAccountSwitcher.accounts && viewItem == gcpProfile",
+          "group": "inline@4"
+        },
+        {
+          "command": "gcpAccountSwitcher.profiles.rename",
+          "when": "view == gcpAccountSwitcher.accounts && viewItem == gcpProfile",
+          "group": "1_profile@1"
+        },
+        {
+          "command": "gcpAccountSwitcher.profiles.copy",
+          "when": "view == gcpAccountSwitcher.accounts && viewItem == gcpProfile",
+          "group": "1_profile@2"
+        },
+        {
+          "command": "gcpAccountSwitcher.profiles.delete",
+          "when": "view == gcpAccountSwitcher.accounts && viewItem == gcpProfile",
           "group": "2_remove@1"
         }
       ],

@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { CredentialCheck, CredentialState, SIGNED_OUT, checkAdc, checkCli, sameAccount, storedAccounts } from './auth';
-import { Profile } from './profiles';
+import { Profile, nameForCopy } from './profiles';
 import { HEALTH_LOCK_STALE_MS, HealthCache, claimHealthCheck, healthCacheStamp, readHealthCache, writeHealthCache } from './state';
 
 export interface AccountHealth {
@@ -38,8 +38,21 @@ interface Host {
   signOut(account: string): Promise<void>;
   /** Take a signed-out account off every configuration and setting that names it. */
   forget(account: string, how: Removal): Promise<void>;
+  /** The profile this window uses. */
+  current(): Profile | undefined;
+  /** The profile called `name`, or the one that is picked. */
+  pick(placeHolder: string, name?: unknown): Promise<Profile | undefined>;
+  askProfileName(ask: vscode.InputBoxOptions, about?: { current?: Profile }): Promise<string | undefined>;
+  pickProject(profile: Profile, options?: vscode.QuickPickOptions): Promise<string | undefined>;
+  /** The saved credentials file that goes when this profile is deleted, if there is one. */
+  savedFor(profile: Profile): string | undefined;
+  renameProfile(profile: Profile, name: string): Promise<void>;
+  /** A second profile for the same account, for `project` when that is a different one. */
+  copyProfile(profile: Profile, name: string, project?: string): Promise<void>;
+  /** `next` takes over when the profile is the active one. */
+  deleteProfile(profile: Profile, next?: Profile): Promise<void>;
 }
-type Row = AccountHealth | { account: string; label: string; check: CredentialCheck };
+type Row = AccountHealth | { account: string; label: string; check: CredentialCheck; profile?: Profile };
 const labels: Record<CredentialState, string> = {
   valid: 'Valid', 'sign-in-required': 'Sign in needed', 'signed-out': 'Signed out', unknown: 'Not verified',
 };
@@ -250,8 +263,12 @@ export class AccountsProvider implements vscode.TreeDataProvider<Row>, vscode.Di
     const { account, profile, active } = added;
     const done = `Added ${account} as "${profile.name}".`;
     if (active) void vscode.window.showInformationMessage(`${done} It is the active profile now.`);
-    else void vscode.window.showInformationMessage(done, 'Switch to It').then(choice => {
-      if (choice) void vscode.commands.executeCommand('gcpAccountSwitcher.switch', profile.configuration);
+    else this.offerSwitch(done, profile.configuration);
+  }
+
+  private offerSwitch(done: string, configuration: string): void {
+    void vscode.window.showInformationMessage(done, 'Switch to It').then(choice => {
+      if (choice) void vscode.commands.executeCommand('gcpAccountSwitcher.switch', configuration);
     });
   }
 
@@ -273,8 +290,7 @@ export class AccountsProvider implements vscode.TreeDataProvider<Row>, vscode.Di
   async remove(account?: string): Promise<void> {
     const target = account ?? await this.pickAccount('Remove which account?');
     if (!target) return;
-    // The dialog must name what gcloud has now, not what it had a while ago.
-    await vscode.window.withProgress({ location: { viewId: 'gcpAccountSwitcher.accounts' } }, () => this.host.refresh());
+    await this.reread();
     const own = this.host.profiles.filter(p => p.account === target);
     const active = own.find(p => p.isActive);
     const others = active ? this.host.profiles.filter(p => p.account && p.account !== target) : [];
@@ -286,8 +302,7 @@ export class AccountsProvider implements vscode.TreeDataProvider<Row>, vscode.Di
       detail.push(`gcloud configurations that use it: ${names}. ${deletable ? 'Keep them without an account, or delete them with all their settings.' : ''}`.trim());
     }
     if (active) {
-      detail.push(others.length > 1 ? 'You choose the next active profile in the following step.'
-        : others.length ? `"${others[0].name}" becomes the active profile.`
+      detail.push(others.length ? this.successor(others)
         : `"${active.configuration}" stays, without an account, because gcloud always needs one configuration.`);
     }
     const erase = 'Remove, Delete Configurations';
@@ -295,16 +310,96 @@ export class AccountsProvider implements vscode.TreeDataProvider<Row>, vscode.Di
     const choice = await vscode.window.showWarningMessage(`Remove ${target}?`, { modal: true, detail: detail.join('\n\n') }, ...buttons);
     if (!choice) return;
 
-    let next: Profile | undefined = others[0];
-    if (others.length > 1) {
-      const items = others.map(p => ({ label: p.name, description: p.account, detail: `project ${p.project ?? '—'}`, profile: p }));
-      next = (await vscode.window.showQuickPick(items, { placeHolder: 'Which profile is active from now on?' }))?.profile;
-      if (!next) return;
-    }
+    const next = await this.pickNext(others);
+    if (others.length && !next) return;
     await this.apply(`Removing ${target}…`, `Removed ${target}.`, async () => {
       await this.host.signOut(target);
       await this.host.forget(target, { erase: choice === erase ? own.map(p => p.configuration) : [], next });
     });
+  }
+
+  /** Give one profile another name. */
+  async renameProfile(target?: unknown): Promise<void> {
+    const p = await this.profileOf(target, 'Rename which profile?');
+    if (!p) return;
+    const name = await this.host.askProfileName({
+      title: `Rename "${p.name}"`,
+      prompt: 'Its gcloud configuration and the credentials saved for it get the new name too.',
+      value: p.name,
+    }, { current: p });
+    if (!name) return;
+    await this.apply(`Renaming "${p.name}"…`, `"${p.name}" is called "${name}" now.`, () => this.host.renameProfile(p, name));
+  }
+
+  /** Make a second profile for the same account, so that another project does not take another sign-in. */
+  async copyProfile(target?: unknown): Promise<void> {
+    const p = await this.profileOf(target, 'Copy which profile?');
+    if (!p) return;
+    const name = await this.host.askProfileName({
+      title: `Copy "${p.name}"`,
+      prompt: `A name for the copy.${p.account ? ' It uses the same account, so there is nothing to sign in to.' : ''}`,
+      value: nameForCopy(p.configuration, this.host.profiles.flatMap(q => [q.name, q.configuration])),
+    });
+    if (!name) return;
+    const project = p.account ? await this.host.pickProject(p, {
+      placeHolder: `Which project should "${name}" use? Press Escape to ${p.project ? `keep ${p.project}` : 'choose later'}.`,
+      ignoreFocusOut: true,
+    }) : undefined;
+    await this.apply(`Copying "${p.name}"…`, () => this.offerSwitch(`Copied "${p.name}" as "${name}".`, name),
+      () => this.host.copyProfile(p, name, project === p.project ? undefined : project));
+  }
+
+  /** Delete one profile. Its account stays signed in, with its other profiles or without any. */
+  async deleteProfile(target?: unknown): Promise<void> {
+    await this.reread();
+    const p = await this.profileOf(target, 'Delete which profile?');
+    if (!p) return;
+    const rest = this.host.profiles.filter(q => q.configuration !== p.configuration);
+    if (!rest.length) {
+      void vscode.window.showInformationMessage(`"${p.name}" is the only profile, and gcloud always needs one. You can rename it instead.`);
+      return;
+    }
+    const usable = rest.filter(q => q.account);
+    const others = !p.isActive ? [] : usable.length ? usable : rest;
+
+    const detail = [`This deletes the gcloud configuration "${p.configuration}"${p.project ? ` (project ${p.project})` : ''} with all its settings${this.host.savedFor(p) ? ', and the application credentials saved for it' : ''}. Nothing is deleted in Google Cloud.`];
+    if (p.account) detail.push(`${p.account} stays signed in.${rest.some(q => q.account === p.account) ? '' : ' This is its only profile. To sign it out as well, use Remove Account instead.'}`);
+    if (others.length) detail.push(this.successor(others));
+    else if (this.host.current()?.configuration === p.configuration) detail.push(`This window then uses "${rest.find(q => q.isActive)?.name}".`);
+    const yes = 'Delete Profile';
+    if (await vscode.window.showWarningMessage(`Delete the profile "${p.name}"?`, { modal: true, detail: detail.join('\n\n') }, yes) !== yes) return;
+
+    const next = await this.pickNext(others);
+    if (others.length && !next) return;
+    await this.apply(`Deleting "${p.name}"…`, `Deleted the profile "${p.name}".`, () => this.host.deleteProfile(p, next));
+  }
+
+  /** The profile on the clicked row, the one that a keybinding names, or the one that is picked. */
+  private async profileOf(target: unknown, placeHolder: string): Promise<Profile | undefined> {
+    const row = (target as { profile?: Profile } | undefined)?.profile;
+    if (!row) return this.host.pick(placeHolder, target);
+    const now = this.host.profiles.find(p => p.configuration === row.configuration);
+    if (!now) {
+      void vscode.window.showWarningMessage(`The profile "${row.name}" is not there any more.`);
+      void this.check({ force: true });
+    }
+    return now;
+  }
+
+  /** A dialog that asks to delete something must name what gcloud has now, not what it had a while ago. */
+  private async reread(): Promise<void> {
+    await vscode.window.withProgress({ location: { viewId: 'gcpAccountSwitcher.accounts' } }, () => this.host.refresh());
+  }
+
+  private successor(others: Profile[]): string {
+    return others.length > 1 ? 'You choose the next active profile in the following step.' : `"${others[0].name}" becomes the active profile.`;
+  }
+
+  /** Who takes over from the active profile: the only other one, or the one that is picked. */
+  private async pickNext(others: Profile[]): Promise<Profile | undefined> {
+    if (others.length < 2) return others[0];
+    const items = others.map(p => ({ label: p.name, description: p.account, detail: `project ${p.project ?? '—'}`, profile: p }));
+    return (await vscode.window.showQuickPick(items, { placeHolder: 'Which profile is active from now on?' }))?.profile;
   }
 
   private async pickAccount(placeHolder: string, offer: (row: AccountHealth) => boolean = () => true): Promise<string | undefined> {
@@ -320,9 +415,10 @@ export class AccountsProvider implements vscode.TreeDataProvider<Row>, vscode.Di
   }
 
   /** Make the change, then look again, so the list shows what is really there, whether it worked or not. */
-  private async apply(title: string, done: string, act: () => Promise<void>): Promise<void> {
+  private async apply(title: string, done: string | (() => void), act: () => Promise<void>): Promise<void> {
     await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title }, async () => {
       let failure = '';
+      await this.checking; // it would take a file that disappears meanwhile for an expired sign-in
       try {
         await act();
       } catch (e) {
@@ -331,7 +427,8 @@ export class AccountsProvider implements vscode.TreeDataProvider<Row>, vscode.Di
       await this.checking; // a check that was already running may have read the old state
       await this.check({ force: true });
       if (failure) void vscode.window.showErrorMessage(`GCP Account Switcher: ${failure}`);
-      else void vscode.window.showInformationMessage(done);
+      else if (typeof done === 'string') void vscode.window.showInformationMessage(done);
+      else done();
     });
   }
 
@@ -344,7 +441,7 @@ export class AccountsProvider implements vscode.TreeDataProvider<Row>, vscode.Di
     if (!('cli' in row)) return [];
     return [
       { account: row.account, label: 'Google Cloud CLI', check: row.cli },
-      ...row.profiles.map(p => ({ account: row.account, label: `Applications · ${p.profile.name}`, check: p.adc })),
+      ...row.profiles.map(p => ({ account: row.account, label: `Applications · ${p.profile.name}`, check: p.adc, profile: p.profile })),
       ...(!row.profiles.length ? [{ account: row.account, label: 'Applications: no profile configured', check: { state: 'unknown' as const, detail: 'CLI credentials were checked. There is no configured application credential file for this account.' } }] : []),
     ];
   }
@@ -356,8 +453,8 @@ export class AccountsProvider implements vscode.TreeDataProvider<Row>, vscode.Di
     item.description = labels[state];
     item.tooltip = parent ? `${row.account}\nCLI and application credentials are checked separately.` : row.check.detail;
     item.iconPath = new vscode.ThemeIcon(icons[state]);
-    // The menus in package.json key off these: only an account's own row can be signed out or removed.
-    item.contextValue = !row.account ? 'gcpAccountMessage' : !parent ? 'gcpCredential' : isSignedOut(row) ? 'gcpAccount.signedOut' : 'gcpAccount.signedIn';
+    // The menus in package.json key off these: an account's own row signs out or goes, a profile's row can be renamed, copied or deleted.
+    item.contextValue = !row.account ? 'gcpAccountMessage' : !parent ? (row.profile ? 'gcpProfile' : 'gcpCredential') : isSignedOut(row) ? 'gcpAccount.signedOut' : 'gcpAccount.signedIn';
     if (row.account && state === 'sign-in-required') item.command = { command: 'gcpAccountSwitcher.accounts.signIn', title: 'Sign in', arguments: [row] };
     return item;
   }

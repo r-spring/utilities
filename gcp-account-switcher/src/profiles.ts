@@ -91,6 +91,29 @@ export function defaultAdcPath(configDir: string, configuration: string): string
   return path.join(configDir, `adc-${configuration}.json`);
 }
 
+/** Where gcloud keeps a configuration: one small settings file, named after it. */
+export function configurationPath(configDir: string, configuration: string): string {
+  return path.join(configDir, 'configurations', `config_${configuration}`);
+}
+
+/**
+ * The profiles setting once configuration `from` is called `to`, or is deleted when there is no `to`. Its label goes,
+ * because the new name takes its place; a credentials file that the setting names stays. An entry that was left under the
+ * new name belonged to another profile, so it goes too.
+ */
+export function moveOverride(overrides: ProfileOverride[], from: string, to?: string): ProfileOverride[] {
+  return overrides.flatMap((o) => {
+    if (o?.configuration === from) return to && o.adcFile ? [{ configuration: to, adcFile: o.adcFile }] : [];
+    return to && o?.configuration === to ? [] : [o];
+  });
+}
+
+/** A name for a copy that nothing uses yet: work-2, then work-3. */
+export function nameForCopy(name: string, taken: string[]): string {
+  const base = toConfigurationName(name).replace(/-\d{1,2}$/, '');
+  for (let n = 2; ; n++) if (!taken.includes(`${base}-${n}`)) return `${base}-${n}`;
+}
+
 export function resolveProfiles(
   discovered: GcloudConfiguration[],
   overrides: ProfileOverride[],

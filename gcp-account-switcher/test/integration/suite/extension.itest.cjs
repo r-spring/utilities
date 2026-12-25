@@ -277,26 +277,28 @@ describe('GCP Account Switcher in VS Code', () => {
   // --- adding accounts. gcloud has one configuration left, "home", which is active and has no account. ---
   const nextLogin = (account) => fs.writeFileSync(file('next-login.json'), JSON.stringify(account));
 
-  /** Adds an account: types `name`, picks `project` from the list, and answers a dialog with `answer`. Returns all that was said. */
-  async function adding({ name, project, answer }) {
+  /** Runs `act`, typing `name`, picking the project or profile `choice` from a list, and answering a dialog with `answer`. Returns all that was said. */
+  async function asking({ name, choice, answer }, act) {
     const { showInputBox, showQuickPick, showInformationMessage } = vscode.window;
     const seen = { notes: [] };
     vscode.window.showInputBox = async (options) => {
       seen.check = options.validateInput;
+      seen.suggested = options.value;
       return name;
     };
     vscode.window.showQuickPick = async (items, options) => {
       seen.asked = options.placeHolder;
-      return items.find((i) => i.projectId === project);
+      return items.find((i) => (i.projectId ?? i.profile?.name) === choice);
     };
     vscode.window.showInformationMessage = async (message) => void seen.notes.push(message);
     try {
-      seen.said = await answering([answer], () => run('add'));
+      seen.said = await answering([answer], act);
     } finally {
       Object.assign(vscode.window, { showInputBox, showQuickPick, showInformationMessage });
     }
     return seen;
   }
+  const adding = ({ project, ...rest }) => asking({ choice: project, ...rest }, () => run('add'));
 
   it('a sign-in that is not finished leaves nothing behind', async function () {
     this.timeout(60_000);
@@ -343,6 +345,118 @@ describe('GCP Account Switcher in VS Code', () => {
     assert.deepEqual(readCfg('home'), { account: 'd@example.com', project: 'beta-2' });
     assert.equal(fs.readFileSync(file('active_config'), 'utf8').trim(), 'client-a', 'the active profile changed');
     assert.ok(notes.includes('Added d@example.com as "home".'), notes.join('\n'));
+  });
+
+  // --- renaming, copying and deleting profiles. "client-a" is active; it and "home" both belong to d@example.com. ---
+  const manage = (command, profile) => vscode.commands.executeCommand(`gcpAccountSwitcher.profiles.${command}`, profile);
+  const activeConfig = () => fs.readFileSync(file('active_config'), 'utf8').trim();
+  const readAdc = (name) => JSON.parse(fs.readFileSync(file(`adc-${name}.json`), 'utf8'));
+  const has = (name) => [fs.existsSync(file('configurations', `config_${name}`)), fs.existsSync(file(`adc-${name}.json`))];
+
+  it('renames the active profile with everything that carries its name, and no other account is active meanwhile', async function () {
+    this.timeout(60_000);
+    await settings().update('profiles', [{ configuration: 'client-a', name: 'Client A' }], vscode.ConfigurationTarget.Global);
+    await until('the label to apply', () => api.current().name === 'Client A');
+    const before = readCfg('client-a');
+    const activations = callsOf('config', 'configurations', 'activate').length;
+
+    const { check, suggested, notes } = await asking({ name: 'Acme Inc' }, () => manage('rename', 'Client A'));
+    assert.equal(suggested, 'Client A');
+    assert.equal(check('Client A'), undefined, 'its own name was refused');
+    assert.match(check('home'), /already the name for d@example\.com/);
+    assert.deepEqual(readCfg('acme-inc'), before);
+    assert.equal(readAdc('acme-inc').refresh_token, 'token-for-d@example.com');
+    assert.deepEqual(has('client-a'), [false, false], 'something of the old name is still there');
+    assert.deepEqual(callsOf('config', 'configurations', 'activate').slice(activations).map((c) => c.args[3]), ['acme-inc']);
+    assert.equal(settings().get('profiles').length, 0, 'the label still hides the new name');
+    assert.equal(api.current().name, 'acme-inc');
+    assert.equal(api.terminalEnv().GOOGLE_APPLICATION_CREDENTIALS, file('adc-acme-inc.json'));
+    assert.ok(notes.includes('"Client A" is called "acme-inc" now.'), notes.join('\n'));
+  });
+
+  it("copies a profile for another project: no sign-in, its own quota project, and gcloud's shared credentials left alone", async function () {
+    this.timeout(60_000);
+    const shared = file('application_default_credentials.json');
+    const someoneElse = JSON.stringify({ type: 'authorized_user', account: 'c@example.com', refresh_token: 'token-for-c@example.com' });
+    fs.writeFileSync(shared, someoneElse);
+    const logins = callsOf('auth', 'login').length;
+
+    const { suggested, asked } = await asking({ name: 'acme-dev', choice: 'beta-2' }, () => manage('copy', 'acme-inc'));
+    assert.equal(suggested, 'acme-inc-2');
+    assert.match(asked, /Escape to keep alpha-1/);
+    assert.deepEqual(readCfg('acme-dev'), { account: 'd@example.com', project: 'beta-2' });
+    assert.equal(readAdc('acme-dev').refresh_token, 'token-for-d@example.com');
+    assert.equal(readAdc('acme-dev').quota_project_id, 'beta-2');
+    assert.equal(readAdc('acme-inc').quota_project_id, 'alpha-1', 'the original changed too');
+    assert.equal(fs.readFileSync(shared, 'utf8'), someoneElse);
+    assert.equal(callsOf('auth', 'login').length, logins);
+    assert.equal(activeConfig(), 'acme-inc');
+    assert.deepEqual(fs.readdirSync(dir).filter((f) => f.startsWith('copy-')), [], 'the throwaway folder is still there');
+  });
+
+  it('a copy never goes on charging the first project, and deleting it leaves its account signed in', async function () {
+    this.timeout(60_000);
+    fs.writeFileSync(file('quota-refused.json'), '["beta-2"]');
+    const { said } = await asking({ name: 'spare', choice: 'beta-2' }, () => manage('copy', 'acme-inc'));
+    fs.rmSync(file('quota-refused.json'));
+    assert.match(said, /did not accept beta-2 as the quota project for "spare"/);
+    assert.deepEqual([readAdc('spare').refresh_token, readAdc('spare').quota_project_id], ['token-for-d@example.com', undefined]);
+
+    await answering([undefined], () => manage('delete', 'spare'));
+    assert.deepEqual(has('spare'), [true, true], 'cancelled, yet deleted');
+    const dialog = await answering(['Delete Profile'], () => manage('delete', 'spare'));
+    assert.match(dialog, /d@example\.com stays signed in\./);
+    assert.deepEqual([has('spare'), has('acme-inc')], [[false, false], [true, true]]);
+    assert.equal(cliState('d@example.com'), 'valid');
+  });
+
+  it('uses a service account key where it is: it is never copied, moved or deleted', async function () {
+    this.timeout(60_000);
+    const key = file('robot-key.json');
+    fs.writeFileSync(key, JSON.stringify({ type: 'service_account', account: 'd@example.com' }));
+    const entries = () => settings().get('profiles').map((p) => ({ ...p }));
+    await settings().update('profiles', [{ configuration: 'home', adcFile: key }], vscode.ConfigurationTarget.Global);
+
+    await asking({ name: 'robot' }, () => manage('copy', 'home'));
+    assert.deepEqual(entries(), [{ configuration: 'home', adcFile: key }, { configuration: 'robot', adcFile: key }]);
+    await asking({ name: 'bot' }, () => manage('rename', 'robot'));
+    assert.deepEqual(entries(), [{ configuration: 'home', adcFile: key }, { configuration: 'bot', adcFile: key }]);
+    await answering(['Delete Profile'], () => manage('delete', 'bot'));
+    assert.deepEqual(entries(), [{ configuration: 'home', adcFile: key }]);
+    assert.deepEqual([has('robot'), has('bot')], [[false, false], [false, false]]);
+    assert.ok(fs.existsSync(key), 'the key was deleted');
+    await settings().update('profiles', [], vscode.ConfigurationTarget.Global);
+  });
+
+  it('a window with its own profile keeps it through a rename, and says so when that profile is gone', async function () {
+    this.timeout(60_000);
+    await settings().update('mode', 'workspace', vscode.ConfigurationTarget.Global);
+    await vscode.commands.executeCommand('gcpAccountSwitcher.switch', 'acme-dev');
+    await vscode.commands.executeCommand('gcpAccountSwitcher.switchProject', 'alpha-1');
+    await asking({ name: 'acme-test' }, () => manage('rename', 'acme-dev'));
+    assert.deepEqual([api.current().name, api.current().project], ['acme-test', 'alpha-1']);
+    assert.equal(api.terminalEnv().CLOUDSDK_ACTIVE_CONFIG_NAME, 'acme-test');
+    assert.equal(activeConfig(), 'acme-inc', 'the profile of the whole machine changed');
+
+    const said = await answering([], async () => {
+      fs.rmSync(file('configurations', 'config_acme-test')); // what deleting it in a terminal does
+      await until('the window to notice', () => api.current().name === 'acme-inc');
+    });
+    assert.match(said, /"acme-test" that this window used is gone\. It uses "acme-inc" now\./);
+    await settings().update('mode', 'global', vscode.ConfigurationTarget.Global);
+    await until('global mode to apply', () => api.terminalEnv().CLOUDSDK_ACTIVE_CONFIG_NAME === undefined);
+  });
+
+  it('deleting the active profile hands over first, and the last profile stays', async function () {
+    this.timeout(60_000);
+    const said = await answering(['Delete Profile'], () => manage('delete', 'acme-inc'));
+    assert.match(said, /"home" becomes the active profile\./);
+    assert.deepEqual([activeConfig(), api.current().name], ['home', 'home']);
+    assert.deepEqual(has('acme-inc'), [false, false]);
+
+    const { notes } = await asking({}, () => manage('delete', 'home'));
+    assert.match(notes.join('\n'), /"home" is the only profile/);
+    assert.ok(has('home')[0]);
   });
 
   it('shows a newer check from another window without running gcloud', async () => {
