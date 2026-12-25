@@ -171,11 +171,14 @@ export function resolveProfiles(
  * would make a manual `gcloud config configurations activate` in that terminal
  * silently do nothing. `project` is a per-window project override (also
  * per-window mode only); it never touches the shared configuration.
+ * `quotaProject` goes with it: Google's client libraries then bill that project
+ * instead of the one named in the credentials file, which other windows use too.
  */
-export function envFor(profile: Profile, opts: { pinConfiguration: boolean; project?: string }): Record<string, string> {
+export function envFor(profile: Profile, opts: { pinConfiguration: boolean; project?: string; quotaProject?: string }): Record<string, string> {
   const env: Record<string, string> = {};
   if (opts.pinConfiguration) env.CLOUDSDK_ACTIVE_CONFIG_NAME = profile.configuration;
   if (opts.project) env.CLOUDSDK_CORE_PROJECT = opts.project;
+  if (opts.quotaProject) env.GOOGLE_CLOUD_QUOTA_PROJECT = opts.quotaProject;
   env.GOOGLE_APPLICATION_CREDENTIALS = profile.adcFile;
   return env;
 }

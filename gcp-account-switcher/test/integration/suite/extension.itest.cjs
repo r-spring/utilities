@@ -102,6 +102,7 @@ describe('GCP Account Switcher in VS Code', () => {
 
     fs.writeFileSync(path.join(dir, 'configurations', 'config_work'), JSON.stringify({ ...readCfg('work'), project: 'edited-proj' }));
     await until('the edited project to be picked up', () => api.current().project === 'edited-proj');
+    assert.match(api.projectTooltip(), /Some APIs still bill work-proj\. Choose edited-proj again to change that\./);
   });
 
   it('coalesces overlapping refreshes and does not set off a follow-on storm', async () => {
@@ -117,28 +118,77 @@ describe('GCP Account Switcher in VS Code', () => {
     assert.equal(callsOf('info').length, 1);
   });
 
-  it('workspace mode keeps a project switch in this window', async () => {
+  const switchProject = (project) => vscode.commands.executeCommand('gcpAccountSwitcher.switchProject', project);
+  /** Google does not let the account bill `project` while `act` runs. Returns what was said. */
+  async function refusing(project, act) {
+    fs.writeFileSync(file('quota-refused.json'), JSON.stringify([project]));
+    try {
+      return await answering([], act);
+    } finally {
+      fs.rmSync(file('quota-refused.json'));
+    }
+  }
+
+  it('workspace mode keeps a project switch, and who pays, in this window', async function () {
+    this.timeout(60_000);
     await settings().update('mode', 'workspace', vscode.ConfigurationTarget.Global);
     await until('workspace mode to apply', () => api.terminalEnv().CLOUDSDK_ACTIVE_CONFIG_NAME === 'work');
     const setsBefore = callsOf('config', 'set').length;
 
-    await vscode.commands.executeCommand('gcpAccountSwitcher.switchProject', 'beta-2');
+    await switchProject('beta-2');
     assert.equal(api.current().project, 'beta-2');
     assert.equal(readCfg('work').project, 'edited-proj', 'the shared configuration was changed');
     assert.equal(callsOf('config', 'set').length, setsBefore);
     const env = api.terminalEnv();
     assert.equal(env.CLOUDSDK_CORE_PROJECT, 'beta-2');
     assert.equal(env.CLOUDSDK_ACTIVE_CONFIG_NAME, 'work');
+    assert.equal(env.GOOGLE_CLOUD_QUOTA_PROJECT, 'beta-2');
+    assert.equal(readAdc('work').quota_project_id, 'work-proj', 'the sign-in that other windows use was changed');
+
+    // A sign-in from here saves the file for every window, so this window's project has no place in it.
+    await vscode.commands.executeCommand('gcpAccountSwitcher.loginAdc', 'work');
+    assert.equal(readAdc('work').quota_project_id, 'edited-proj');
+    assert.equal(callsOf('auth', 'login').at(-1).quota, null, "the login must run without this window's quota project");
+
+    const said = await refusing('alpha-1', () => switchProject('alpha-1'));
+    assert.match(said, /alpha-1, but it could not be set as the quota project for "work"\. Some APIs go on billing edited-proj\./);
+    assert.equal(api.terminalEnv().CLOUDSDK_CORE_PROJECT, 'alpha-1');
+    assert.equal(api.terminalEnv().GOOGLE_CLOUD_QUOTA_PROJECT, undefined);
   });
 
-  it('global mode writes the project to the gcloud configuration', async () => {
+  it('global mode writes the project to the gcloud configuration and to the saved sign-in', async function () {
+    this.timeout(60_000);
     await settings().update('mode', 'global', vscode.ConfigurationTarget.Global);
     await until('global mode to apply', () => api.terminalEnv().CLOUDSDK_ACTIVE_CONFIG_NAME === undefined);
-    await vscode.commands.executeCommand('gcpAccountSwitcher.switchProject', 'alpha-1');
+    const shared = fs.readFileSync(file('application_default_credentials.json'), 'utf8');
+    await switchProject('alpha-1');
     assert.equal(readCfg('work').project, 'alpha-1');
     assert.equal(api.terminalEnv().CLOUDSDK_CORE_PROJECT, undefined);
+    assert.deepEqual([readAdc('work').quota_project_id, readAdc('work').refresh_token], ['alpha-1', 'token-for-b@example.com']);
+    if (process.platform !== 'win32') assert.equal(fs.statSync(file('adc-work.json')).mode & 0o777, 0o600);
+    assert.equal(fs.readFileSync(file('application_default_credentials.json'), 'utf8'), shared, "gcloud's own credentials were changed");
+    assert.doesNotMatch(api.projectTooltip(), /Some APIs/);
     await until('the project to read back', () => api.current().project === 'alpha-1');
   });
+
+  it('never goes on billing the old project, and choosing a project again brings both together', async function () {
+    this.timeout(60_000);
+    const said = await refusing('beta-2', () => switchProject('beta-2'));
+    assert.match(said, /APIs that need one will say so\./);
+    assert.deepEqual([readCfg('work').project, readAdc('work').quota_project_id], ['beta-2', undefined]);
+    assert.match(api.projectTooltip(), /Some APIs find no project to bill\. Choose beta-2 again/);
+
+    await switchProject('beta-2');
+    assert.equal(readAdc('work').quota_project_id, 'beta-2');
+    const calls = callsOf('auth', 'application-default', 'set-quota-project').length;
+    await switchProject('beta-2');
+    assert.equal(callsOf('auth', 'application-default', 'set-quota-project').length, calls, 'there was nothing left to do');
+
+    await Promise.all(['alpha-1', 'beta-2', 'alpha-1'].map(switchProject));
+    assert.deepEqual([readCfg('work').project, readAdc('work').quota_project_id], ['alpha-1', 'alpha-1'], 'the last choice must win in both places');
+    assert.deepEqual(fs.readdirSync(dir).filter((f) => f.startsWith('copy-')), [], 'a throwaway folder is still there');
+  });
+
   it('checks every saved account and distinguishes expiry from a network failure', async () => {
     fs.writeFileSync(path.join(dir, 'auth-state.json'), JSON.stringify({ 'a@example.com': 'expired', 'c@example.com': 'network' }));
     await vscode.commands.executeCommand('gcpAccountSwitcher.accounts.check');
@@ -410,6 +460,13 @@ describe('GCP Account Switcher in VS Code', () => {
     assert.equal(cliState('d@example.com'), 'valid');
   });
 
+  it("a sign-in for several profiles never saves one profile's project for another", async function () {
+    this.timeout(60_000);
+    const said = await refusing('beta-2', () => run('signIn', 'd@example.com'));
+    assert.match(said, /the quota project for home could not be updated/);
+    assert.deepEqual(['acme-inc', 'acme-dev', 'home'].map((name) => readAdc(name).quota_project_id), ['alpha-1', undefined, undefined]);
+  });
+
   it('uses a service account key where it is: it is never copied, moved or deleted', async function () {
     this.timeout(60_000);
     const key = file('adc-office.json'); // where a profile called "office" would save its sign-in
@@ -438,6 +495,7 @@ describe('GCP Account Switcher in VS Code', () => {
     await asking({ name: 'acme-test' }, () => manage('rename', 'acme-dev'));
     assert.deepEqual([api.current().name, api.current().project], ['acme-test', 'alpha-1']);
     assert.equal(api.terminalEnv().CLOUDSDK_ACTIVE_CONFIG_NAME, 'acme-test');
+    assert.equal(api.terminalEnv().GOOGLE_CLOUD_QUOTA_PROJECT, 'alpha-1', 'who pays did not follow the new name');
     assert.equal(activeConfig(), 'acme-inc', 'the profile of the whole machine changed');
 
     const said = await answering([], async () => {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.1 - 2026-12-25
+
+- **Switch Project moves the bill too.** Some Google APIs, such as Cloud Translation, bill the project that your saved sign-in names. After a project switch that was still the old one. Now it changes with the project: for the whole machine or, in `workspace` mode, for that window.
+- If Google does not let your account bill the new project, you are told, and the saved sign-in names no project rather than the wrong one.
+- If the two differ, for example because you changed the project in a terminal, the tooltip of the project in the status bar says so. Choose the project again to bring them together.
+- A sign-in can no longer save one profile's project for another, or the project of a single window for all of them.
+
 ## 0.8.0 - 2026-12-24
 
 - **Rename, copy and delete a profile** with the buttons on its row in the Accounts view, or with **GCP: Rename Profile...**, **GCP: Copy Profile...** and **GCP: Delete Profile...**.

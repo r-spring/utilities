@@ -52,6 +52,7 @@ This extension keeps one for every account, and always switches both together. T
 - **Tells you which sign-ins have expired**, before your deploy does.
 - **Repairs those, and only those.** It also checks that you picked the right account in the browser, because Google's list is long and they're all you.
 - **Keeps the list tidy.** Every name in it is a profile: one account, one project. Need the same account on another project? Copy the profile, with no second sign-in. Give `test-2-final` a proper name. Or delete it, and we'll never speak of it again.
+- **Moves the bill along.** Some Google APIs charge whichever project your sign-in names, and that isn't always the one you're working in. Switch project here and both move. `gcloud` moves one, and leaves you a warning about the other.
 - **Signs out properly.** Sign out of an account, or remove it altogether. It says what will be deleted before it deletes anything.
 - **Shows what's in the project**, from the Cloud Run services to the bucket nobody admits to creating. Click one to open it in the Cloud Console.
 - **Keeps up.** Switch in a terminal or in another window, and the button follows.

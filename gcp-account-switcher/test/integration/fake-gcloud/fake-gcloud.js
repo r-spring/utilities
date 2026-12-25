@@ -13,7 +13,7 @@ if (!dir) {
 const args = process.argv.slice(2);
 fs.appendFileSync(
   path.join(dir, 'calls.log'),
-  `${JSON.stringify({ args, gac: process.env.GOOGLE_APPLICATION_CREDENTIALS ?? null, config: process.env.CLOUDSDK_ACTIVE_CONFIG_NAME ?? null })}\n`,
+  `${JSON.stringify({ args, gac: process.env.GOOGLE_APPLICATION_CREDENTIALS ?? null, config: process.env.CLOUDSDK_ACTIVE_CONFIG_NAME ?? null, quota: process.env.GOOGLE_CLOUD_QUOTA_PROJECT ?? null })}\n`,
 );
 
 const cfgPath = (name) => path.join(dir, 'configurations', `config_${name}`);

@@ -8,10 +8,11 @@ import { Profile } from './profiles';
 /** gcloud's own Application Default Credentials file, shared by every tool on the machine. */
 export const SHARED_ADC = 'application_default_credentials.json';
 
-/** The only fields of a saved credentials file that a sign-out looks at. */
+/** The only fields of a saved credentials file that this extension looks at. */
 export interface SavedCredentials {
   type?: unknown;
   refresh_token?: unknown;
+  quota_project_id?: unknown;
 }
 
 const key = (file: string) => (process.platform === 'win32' ? path.resolve(file).toLowerCase() : path.resolve(file));

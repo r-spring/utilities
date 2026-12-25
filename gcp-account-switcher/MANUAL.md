@@ -7,6 +7,7 @@ The [README](README.md) says what GCP Account Switcher is for. This is everythin
 - [Rename, copy or delete a profile](#rename-copy-or-delete-a-profile)
 - [Sign out or remove an account](#sign-out-or-remove-an-account)
 - [Whole machine or one window](#whole-machine-or-one-window)
+- [Which project pays](#which-project-pays)
 - [Settings](#settings)
 - [Resources view](#resources-view)
 - [What it reads, writes and sends](#what-it-reads-writes-and-sends)
@@ -50,7 +51,7 @@ Everything is in the Command Palette too, under **GCP**. Switching can have its 
 Every profile has a row of its own under its account, such as **Applications · work**, with a button for each of these. The commands in the Command Palette also reach a profile that has no account.
 
 - **Rename** gives the new name to everything that carries the old one: the gcloud configuration, the credentials saved for it and its entry in the settings. No other account is active at any moment.
-- **Copy** makes a second profile for the same account, with the same gcloud settings, for a project that you choose. There is nothing to sign in to. The copy gets its own [quota project](https://docs.cloud.google.com/docs/quotas/set-quota-project): the project that Google counts a program's API calls to and, for some APIs, bills. If that project cannot be set, you are told, and the copy names none.
+- **Copy** makes a second profile for the same account, with the same gcloud settings, for a project that you choose. There is nothing to sign in to. The copy gets [its own project to bill](#which-project-pays). If that cannot be set, you are told, and the copy names none.
 - **Delete** asks first. It deletes the gcloud configuration and the credentials saved for it, and leaves the account signed in. If the profile is the active one, another takes over. The only profile stays, because gcloud always needs one.
 
 A service account key, or any other credentials file that several profiles share, is not copied, moved or deleted. The profiles just point at it.
@@ -87,6 +88,19 @@ Both ask first, and both act on this computer only: your Google account itself i
 | `global` (default) | The machine's active gcloud configuration. Every VS Code window and new terminal follows. |
 | `workspace` | This window only. Its new terminals get their own account and project; nothing else changes. |
 
+## Which project pays
+
+Most Google Cloud APIs bill the project that holds the thing you use. Some, such as Cloud Translation, have no such thing. They bill the [quota project](https://docs.cloud.google.com/docs/quotas/quota-project) that your saved sign-in names. When you switch project, that one moves too:
+
+- In `global` mode it changes in the saved sign-in, so it counts for everything that uses that file.
+- In `workspace` mode the file stays as it is, because other windows use it as well. This window's new terminals get `GOOGLE_CLOUD_QUOTA_PROJECT` instead. Google's client libraries [read it](https://docs.cloud.google.com/docs/quotas/set-quota-project), except the ones for C++ and Ruby.
+
+Google has to allow it: in a project that you did not create yourself, your account needs the role Service Usage Consumer. If Google says no, the project is switched all the same, and you are told. The saved sign-in then names no project at all, so an API that needs one refuses the call instead of billing the wrong project. In `workspace` mode, such calls still go to the project that the file names.
+
+If you change the project in a terminal, the quota project stays behind. Hold the mouse over the project in the status bar and it says so. Choose the same project there again to bring the two together.
+
+A service account key always bills its own project. A credentials file that several profiles share is left alone in `global` mode.
+
 ## Settings
 
 | Setting | Default | What it does |
@@ -115,8 +129,8 @@ If the Cloud Asset API is off in a project, the view offers to turn it on; it is
 - It runs your own `gcloud`, and never handles your password: you sign in on Google's page, in your browser.
 - It keeps one ADC file per profile beside gcloud's own, named `adc-<configuration>.json`, readable only by you on macOS and Linux.
 - It changes gcloud's configurations through `gcloud`, except that a rename or a copy duplicates the configuration's file itself, which is also how gcloud renames one.
-- While it sets the quota project of a copied profile, that copy is in a temporary folder beside the others, which is deleted right after.
-- It sets `GOOGLE_APPLICATION_CREDENTIALS` in new VS Code terminals. In `workspace` mode it also sets `CLOUDSDK_ACTIVE_CONFIG_NAME`, and `CLOUDSDK_CORE_PROJECT` after a project switch.
+- To find out whether an account may bill a project, it lets `gcloud` try on a copy of the saved sign-in, in a temporary folder beside the others that is deleted right after. It then writes the project into the saved sign-in itself.
+- It sets `GOOGLE_APPLICATION_CREDENTIALS` in new VS Code terminals. In `workspace` mode it also sets `CLOUDSDK_ACTIVE_CONFIG_NAME`, and after a project switch `CLOUDSDK_CORE_PROJECT` and `GOOGLE_CLOUD_QUOTA_PROJECT`.
 - It shares its last account check with your other windows through `~/.config/gcp-account-switcher`. That folder holds account addresses and results, never tokens.
 - Apart from what `gcloud` does, it makes one request of its own: it asks Google whose application credentials it is about to trust. There is no telemetry.
 

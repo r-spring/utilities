@@ -97,9 +97,10 @@ test('envFor always points ADC at the profile file and pins configuration/projec
   assert.deepEqual(envFor({ ...base, adcExists: true }, { pinConfiguration: false }), {
     GOOGLE_APPLICATION_CREDENTIALS: '/x/adc.json',
   });
-  assert.deepEqual(envFor({ ...base, adcExists: true }, { pinConfiguration: true, project: 'other-project' }), {
+  assert.deepEqual(envFor({ ...base, adcExists: true }, { pinConfiguration: true, project: 'other-project', quotaProject: 'other-project' }), {
     CLOUDSDK_ACTIVE_CONFIG_NAME: 'cfg',
     CLOUDSDK_CORE_PROJECT: 'other-project',
+    GOOGLE_CLOUD_QUOTA_PROJECT: 'other-project',
     GOOGLE_APPLICATION_CREDENTIALS: '/x/adc.json',
   });
   // Missing ADC: still the profile's own path, so libraries fail loudly instead of using another account's default ADC.

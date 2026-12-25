@@ -27,6 +27,8 @@ function hostEnv(configuration?: string): NodeJS.ProcessEnv {
   delete env.CLOUDSDK_ACTIVE_CONFIG_NAME;
   // gcloud's own auth never reads this, but `auth application-default` commands warn or prompt when it is set.
   delete env.GOOGLE_APPLICATION_CREDENTIALS;
+  // Google's library would send this along when gcloud asks whether an account may bill a project, and bill the question to it.
+  delete env.GOOGLE_CLOUD_QUOTA_PROJECT;
   if (configuration) env.CLOUDSDK_ACTIVE_CONFIG_NAME = configuration;
   return env;
 }

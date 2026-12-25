@@ -31,12 +31,14 @@ import { ResourcesProvider } from './resources';
 import { AccountsProvider, Added, CheckOptions, Removal } from './accounts';
 import { checkAdc, checkCli, sameAccount, storedAccounts } from './auth';
 import { SHARED_ADC, credentialFiles, profileCredentials, sameFile } from './signout';
-import { copyPrivate, profileStateFingerprint, readCredentials, stateDir, watchDir, writeState } from './state';
+import { copyPrivate, profileStateFingerprint, readCredentials, saveSignIn, stateDir, watchDir, writeState } from './state';
 
 type Mode = 'global' | 'workspace';
 const WS_KEY = 'gcpAccountSwitcher.activeProfile';
 /** Per-window project choices in workspace mode: profile name -> project ID. */
 const WS_PROJECTS_KEY = 'gcpAccountSwitcher.projectOverrides';
+/** The same, but only the choices that the account may also bill; see mayBill(). */
+const WS_BILLED_KEY = 'gcpAccountSwitcher.billedProjects';
 const SIGN_IN_OPEN = 'Another change to your accounts is still under way. If that is a Google sign-in, finish it or close its terminal, and try again.';
 
 function mtimeMs(file: string): number | undefined {
@@ -66,6 +68,8 @@ class Switcher implements vscode.Disposable {
   private queued: Promise<void> | undefined;
   /** Set while a profile is being renamed, copied or deleted: what gcloud has halfway through is not worth showing. */
   private changing: Promise<void> | undefined;
+  /** The last project switch, for the next one to wait for. It never rejects. */
+  private projectSwitch: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly ctx: vscode.ExtensionContext,
@@ -183,13 +187,33 @@ class Switcher implements vscode.Disposable {
     return this.ctx.workspaceState.get<Record<string, string>>(WS_PROJECTS_KEY)?.[p.name];
   }
 
+  /** This window's own project, when the account may bill it as well. */
+  private quotaOverride(p: Profile): string | undefined {
+    const project = this.projectOverride(p);
+    return project && this.ctx.workspaceState.get<Record<string, string>>(WS_BILLED_KEY)?.[p.name] === project ? project : undefined;
+  }
+
+  /** The quota project of this window's programs: the one that pays for their calls to APIs that bill their caller. */
+  private quotaProject(p: Profile): string | undefined {
+    const saved = readCredentials(p.adcFile)?.quota_project_id;
+    return this.quotaOverride(p) ?? (typeof saved === 'string' ? saved : undefined);
+  }
+
+  /**
+   * The saved sign-in whose quota project follows a project switch. A service account key has none to change: it bills
+   * its own project. In global mode the file itself changes, so it must not be one that another profile uses too.
+   */
+  private billingSignIn(p: Profile): string | undefined {
+    return profileCredentials(p, this.mode === 'workspace' ? [p] : this.profiles, this.sharedAdc, readCredentials);
+  }
+
   /** Push the current profile into the terminal environment and the status bar. */
   applyCurrent(): void {
     const p = this.current();
     const coll = this.ctx.environmentVariableCollection;
     coll.clear();
     if (p) {
-      const env = envFor(p, { pinConfiguration: this.mode === 'workspace', project: this.projectOverride(p) });
+      const env = envFor(p, { pinConfiguration: this.mode === 'workspace', project: this.projectOverride(p), quotaProject: this.quotaOverride(p) });
       for (const [k, v] of Object.entries(env)) coll.replace(k, v);
       coll.description = `GCP profile "${p.name}"${p.account ? ` (${p.account})` : ''}`;
     }
@@ -238,8 +262,13 @@ class Switcher implements vscode.Disposable {
       return;
     }
     s.text = p.project ? `$(project) ${p.project}` : '$(project) no project';
+    // Changing the project in a terminal, for one, leaves the saved sign-in behind.
+    const billed = this.quotaProject(p);
+    const behind = billed !== p.project && this.billingSignIn(p)
+      ? `\nSome APIs ${billed ? `still bill ${billed}` : 'find no project to bill'}. Choose ${p.project} again to change that.`
+      : '';
     s.tooltip = p.project
-      ? `Active project for ${p.account ?? p.name}: ${p.project}\nClick to switch to another project this account can see.`
+      ? `Active project for ${p.account ?? p.name}: ${p.project}${behind}\nClick to switch to another project this account can see.`
       : `Profile "${p.name}" has no project set. Click to choose one.`;
     s.backgroundColor = p.project ? undefined : new vscode.ThemeColor('statusBarItem.warningBackground');
     s.command = 'gcpAccountSwitcher.switchProject';
@@ -250,7 +279,8 @@ class Switcher implements vscode.Disposable {
    * Change the active profile's project — the account stays the same. Global
    * mode writes core/project on the gcloud configuration; workspace mode only
    * records the choice for this window, because the configuration is shared
-   * with every other window and terminal.
+   * with every other window and terminal. The bill follows the same way: in the
+   * saved sign-in, which every window uses, or for this window only.
    */
   async switchProject(projectId?: string): Promise<void> {
     if (this.lastError || !this.profiles.length) await this.refresh();
@@ -260,24 +290,57 @@ class Switcher implements vscode.Disposable {
       return;
     }
     const chosen = projectId ?? (await this.pickProject(p));
-    if (!chosen || chosen === p.project) return;
-    if (this.mode === 'workspace') {
-      const overrides = { ...this.ctx.workspaceState.get<Record<string, string>>(WS_PROJECTS_KEY) };
-      overrides[p.name] = chosen;
-      await this.ctx.workspaceState.update(WS_PROJECTS_KEY, overrides);
-    } else {
-      try {
-        await setProject(this.gcloud, p.configuration, chosen);
-      } catch (e) {
-        void vscode.window.showErrorMessage(`GCP Account Switcher: ${e instanceof Error ? e.message : String(e)}`);
-        return;
+    if (!chosen) return;
+    // One at a time, so that the configuration and the saved sign-in end up with the same project.
+    const turn = this.projectSwitch.then(() => this.useProject(p, chosen));
+    this.projectSwitch = turn.catch(() => undefined);
+    await turn;
+  }
+
+  /** The part of a project switch that comes after the choice. */
+  private async useProject(p: Profile, project: string): Promise<void> {
+    const windowOnly = this.mode === 'workspace';
+    const listed = () => this.profiles.find((q) => q.configuration === p.configuration);
+    const signIn = this.billingSignIn(p);
+    if (project === (this.projectOverride(p) ?? listed()?.project) && (!signIn || this.quotaProject(p) === project)) return;
+    try {
+      const [mayBill] = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Window, title: `Switching to ${project}…` },
+        () => Promise.all([
+          signIn ? this.mayBill(project, signIn, p.configuration) : false,
+          windowOnly ? undefined : setProject(this.gcloud, p.configuration, project),
+        ]),
+      );
+      if (windowOnly) {
+        await this.remember(WS_PROJECTS_KEY, p.name, project);
+        await this.remember(WS_BILLED_KEY, p.name, mayBill ? project : undefined);
+      } else {
+        ++this.refreshSeq; // Discard refreshes started before this switch completed.
+        const shared = listed();
+        if (shared) shared.project = project;
+        try {
+          if (signIn) saveSignIn(signIn, signIn, mayBill ? project : undefined);
+        } catch (e) {
+          this.out.appendLine(`error: ${e instanceof Error ? e.message : String(e)}`); // the warning below says what it means
+        }
       }
-      const shared = this.profiles.find((q) => q.configuration === p.configuration);
-      if (shared) shared.project = chosen;
+    } catch (e) {
+      void vscode.window.showErrorMessage(`GCP Account Switcher: ${e instanceof Error ? e.message : String(e)}`);
+      return;
     }
-    this.out.appendLine(`project for ${p.name} -> ${chosen} (${this.mode})`);
-    void vscode.window.setStatusBarMessage(`GCP project → ${chosen}`, 3000);
+    const billed = signIn ? this.quotaProject(p) : project;
+    if (billed !== project) {
+      const now = billed ? `Some APIs go on billing ${billed}` : 'APIs that need one will say so';
+      void vscode.window.showWarningMessage(`Switched to ${project}, but it could not be set as the quota project for "${p.name}". ${now}.`);
+    }
+    this.out.appendLine(`project for ${p.name} -> ${project} (${this.mode})${signIn ? `, quota project ${billed ?? 'none'}` : ''}`);
+    void vscode.window.setStatusBarMessage(`GCP project → ${project}`, 3000);
     this.applyCurrent();
+  }
+
+  /** Keep a project under a profile's name, for this window only; without one, forget what was kept. */
+  private async remember(key: string, name: string, project?: string): Promise<void> {
+    await this.ctx.workspaceState.update(key, { ...this.ctx.workspaceState.get<Record<string, string>>(key), [name]: project });
   }
 
   async pickProject(p: Profile, options?: vscode.QuickPickOptions): Promise<string | undefined> {
@@ -382,7 +445,7 @@ class Switcher implements vscode.Disposable {
    */
   private async login(title: string, args: string[], configuration = '', cancel?: vscode.CancellationToken): Promise<boolean> {
     const before = mtimeMs(this.sharedAdc);
-    const pins = { GOOGLE_APPLICATION_CREDENTIALS: '', CLOUDSDK_ACTIVE_CONFIG_NAME: configuration, CLOUDSDK_CORE_ACCOUNT: '', CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: '' };
+    const pins = { GOOGLE_APPLICATION_CREDENTIALS: '', GOOGLE_CLOUD_QUOTA_PROJECT: '', CLOUDSDK_ACTIVE_CONFIG_NAME: configuration, CLOUDSDK_CORE_ACCOUNT: '', CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: '' };
     const names = Object.keys(pins);
     // VS Code applies this window's pins after `env`, so the shell has to take them off again.
     const shell = process.platform === 'win32'
@@ -403,14 +466,21 @@ class Switcher implements vscode.Disposable {
     return code === 0 && after !== undefined && after !== before;
   }
 
-  /** Give profiles their own copy of gcloud's shared application credentials, with each profile's project for quota. */
+  /**
+   * Give profiles their own copy of gcloud's shared application credentials, with each profile's project for quota. When
+   * gcloud refuses one, the shared file still names the project of the profile before it, so the copy names none.
+   */
   private async copyAdc(profiles: Profile[]): Promise<void> {
     for (const p of profiles) {
-      if (p.project) {
-        try { await setAdcQuotaProject(this.gcloud, p.project, p.configuration); }
-        catch { void vscode.window.showWarningMessage(`Signed in, but the quota project for ${p.name} could not be updated.`); }
+      let project = p.project;
+      if (project) {
+        try { await setAdcQuotaProject(this.gcloud, project, p.configuration); }
+        catch {
+          project = undefined;
+          void vscode.window.showWarningMessage(`Signed in, but the quota project for ${p.name} could not be updated.`);
+        }
       }
-      copyPrivate(this.sharedAdc, p.adcFile);
+      saveSignIn(this.sharedAdc, p.adcFile, project);
     }
   }
 
@@ -430,7 +500,9 @@ class Switcher implements vscode.Disposable {
         void vscode.window.showWarningMessage(`Sign-in for ${account} could not be verified. ${cli.state !== 'valid' ? cli.detail : adc.detail} No profile credentials were replaced.`);
         return false;
       }
-      await this.copyAdc(profiles.filter(p => p.account === account));
+      // The profiles as they are now: a project may have changed while the browser was open, and one that is for this
+      // window only does not belong in a file that every window uses.
+      await this.copyAdc(profiles.filter(p => p.account === account).map(p => this.profiles.find(q => q.configuration === p.configuration) ?? p));
       await this.refresh();
       void vscode.window.showInformationMessage(`Verified Google sign-in for ${account}.`);
       return true;
@@ -608,12 +680,11 @@ class Switcher implements vscode.Disposable {
   private async followName(from: string, to?: string): Promise<void> {
     const state = this.ctx.workspaceState;
     if (state.get<string>(WS_KEY) === from) await state.update(WS_KEY, to);
-    const projects = { ...state.get<Record<string, string>>(WS_PROJECTS_KEY) };
-    const project = projects[from];
-    delete projects[from];
-    if (to) delete projects[to];
-    if (to && project) projects[to] = project;
-    await state.update(WS_PROJECTS_KEY, projects);
+    for (const key of [WS_PROJECTS_KEY, WS_BILLED_KEY]) {
+      const project = state.get<Record<string, string>>(key)?.[from];
+      await this.remember(key, from);
+      if (to) await this.remember(key, to, project);
+    }
   }
 
   /** The saved credentials that go when this profile is deleted: its own copy of a sign-in, never a key or a shared file. */
@@ -714,8 +785,10 @@ class Switcher implements vscode.Disposable {
       await this.duplicate(p, name, async (adcFile) => {
         const overrides = moveOverride(this.overrides, name);
         const signIn = profileCredentials(p, [p], this.sharedAdc, readCredentials);
-        if (signIn && project) counted = await this.copyAdcFor(project, signIn, name);
-        else if (signIn) copyPrivate(signIn, adcFile);
+        if (signIn && project) {
+          counted = await this.mayBill(project, signIn, name);
+          saveSignIn(signIn, adcFile, counted ? project : undefined);
+        } else if (signIn) copyPrivate(signIn, adcFile);
         else if (fs.existsSync(p.adcFile)) overrides.push({ configuration: name, adcFile: p.adcFile }); // a key is used, not copied
         if (project) await setProject(this.gcloud, name, project);
         await this.saveOverrides(overrides);
@@ -726,32 +799,22 @@ class Switcher implements vscode.Disposable {
   }
 
   /**
-   * Save a copy of the sign-in in `from` for the profile `name`, which works in another project. The file names the
-   * quota project: Google counts a program's calls to it, and for some APIs bills them to it, so a plain copy would go
-   * on charging the first project. gcloud checks that the account may use the new one, but edits only its own shared
-   * file, which may be anyone's. So it gets a throwaway folder in which this copy is that file. When gcloud refuses, the
-   * copy names no quota project, and the answer is false: an API that needs one then says so, instead of charging the
-   * wrong one.
+   * Whether the account whose sign-in is in `signIn` may use `project` as its quota project: the one that Google counts a
+   * program's calls to and, for some APIs, bills. gcloud finds out while it writes the project into its own shared file,
+   * which may hold anyone's sign-in. So it gets a throwaway folder in which a copy of this one is that file.
    */
-  private async copyAdcFor(project: string, from: string, name: string): Promise<boolean> {
+  private async mayBill(project: string, signIn: string, configuration: string): Promise<boolean> {
     const dir = fs.mkdtempSync(path.join(this.configDir, 'copy-'));
-    const file = path.join(dir, SHARED_ADC);
-    let accepted = true;
+    const copy = path.join(dir, SHARED_ADC);
     try {
-      copyPrivate(from, file);
-      copyPrivate(configurationPath(this.configDir, name), configurationPath(dir, name)); // it may name a proxy
-      try {
-        await setAdcQuotaProject(this.gcloud, project, name, dir);
-      } catch {
-        accepted = false;
-        const saved = JSON.parse(fs.readFileSync(from, 'utf8')) as Record<string, unknown>;
-        delete saved.quota_project_id;
-        fs.writeFileSync(file, `${JSON.stringify(saved, null, 2)}\n`);
-      }
-      copyPrivate(file, defaultAdcPath(this.configDir, name));
-      return accepted;
+      copyPrivate(signIn, copy);
+      copyPrivate(configurationPath(this.configDir, configuration), configurationPath(dir, configuration)); // it may name a proxy
+      await setAdcQuotaProject(this.gcloud, project, configuration, dir);
+      return true;
+    } catch {
+      return false;
     } finally {
-      fs.rmSync(file, { force: true }); // the credentials first, in case something in there is still open
+      fs.rmSync(copy, { force: true }); // the credentials first, in case something in there is still open
       try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } catch { /* only gcloud's caches are left */ }
     }
   }
@@ -798,6 +861,7 @@ export interface Api {
   current(): Profile | undefined;
   lastError(): string | undefined;
   terminalEnv(): Record<string, string>;
+  projectTooltip(): string;
   accountHealth(): import('./accounts').AccountHealth[];
   /** What startup and window focus do; tests use it to show that a fresh shared result spares gcloud. */
   checkAccounts(opts?: CheckOptions): Promise<void>;
@@ -898,6 +962,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<Api> {
     checkAccounts: (opts) => accounts.check(opts),
     current: () => sw.current(),
     lastError: () => sw.lastError,
+    projectTooltip: () => String(projectStatus.tooltip ?? ''),
     terminalEnv: () => {
       const env: Record<string, string> = {};
       ctx.environmentVariableCollection.forEach((k, m) => (env[k] = m.value));

@@ -136,13 +136,12 @@ export function claimHealthCheck(): (() => void) | undefined {
 }
 
 /**
- * Copy a credentials file so the destination is never readable by others,
- * not even briefly: it is written to a sibling created with mode 0600 and
- * then renamed into place. (On Windows the mode is ignored; the file inherits
- * the directory's ACL, which for the gcloud config dir is per-user.)
+ * Write a credentials file so that it is never readable by others, not even
+ * briefly: it is written to a sibling created with mode 0600 and then renamed
+ * into place. (On Windows the mode is ignored; the file inherits the
+ * directory's ACL, which for the gcloud config dir is per-user.)
  */
-export function copyPrivate(src: string, dest: string): void {
-  const data = fs.readFileSync(src);
+function writePrivate(dest: string, data: string | Buffer): void {
   fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
   const tmp = `${dest}.${process.pid}.tmp`;
   fs.rmSync(tmp, { force: true });
@@ -153,6 +152,21 @@ export function copyPrivate(src: string, dest: string): void {
     fs.rmSync(tmp, { force: true });
     throw e;
   }
+}
+
+export function copyPrivate(src: string, dest: string): void {
+  writePrivate(dest, fs.readFileSync(src));
+}
+
+/**
+ * Save the user sign-in in `src` as `dest`, which may be the same file, with
+ * `quotaProject` as the project that pays for a program's calls to APIs that
+ * bill their caller. Without one, such an API refuses the call, which beats
+ * billing a project that nobody chose.
+ */
+export function saveSignIn(src: string, dest: string, quotaProject?: string): void {
+  const signIn = JSON.parse(fs.readFileSync(src, 'utf8')) as Record<string, unknown>;
+  writePrivate(dest, `${JSON.stringify({ ...signIn, quota_project_id: quotaProject }, null, 2)}\n`); // JSON leaves undefined out
 }
 
 /** A saved credentials file, or undefined when it is missing or unreadable. */

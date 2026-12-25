@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { run, winCommandLine } = require('../out/gcloud.js');
-const { copyPrivate } = require('../out/state.js');
+const { copyPrivate, saveSignIn } = require('../out/state.js');
 
 test('winCommandLine quotes every argument for cmd.exe /s /c, and the command only when it needs it', () => {
   assert.equal(
@@ -52,6 +52,22 @@ test('copyPrivate writes the copy with mode 0600 and replaces an existing file',
     copyPrivate(src, dest);
     assert.equal(fs.readFileSync(dest, 'utf8'), '{"a":2}');
     assert.deepEqual(fs.readdirSync(path.dirname(dest)), ['adc-x.json']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('saveSignIn changes who pays and nothing else, also in place', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gcp-switcher-'));
+  try {
+    const file = path.join(dir, 'adc-x.json');
+    const signIn = { type: 'authorized_user', account: '', client_id: 'x', refresh_token: 'r', universe_domain: 'googleapis.com' };
+    fs.writeFileSync(file, JSON.stringify({ ...signIn, quota_project_id: 'old' }));
+    saveSignIn(file, file, 'new');
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { ...signIn, quota_project_id: 'new' });
+    saveSignIn(file, file);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), signIn);
+    assert.deepEqual(fs.readdirSync(dir), ['adc-x.json']);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
