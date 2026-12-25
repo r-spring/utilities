@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MANIFEST, ilspyNeedsDotnet } from '../src/core/toolchain/manifest.js';
 import { PLATFORMS } from '../src/core/toolchain/types.js';
 
-const ALLOWED_HOSTS = ['github.com', 'api.nuget.org', 'builds.dotnet.microsoft.com', 'downloads.sourceforge.net'];
+const ALLOWED_HOSTS = ['github.com', 'api.nuget.org', 'builds.dotnet.microsoft.com', 'downloads.sourceforge.net', 'raw.githubusercontent.com'];
 
 describe('the pinned tool manifest', () => {
   it('pins every download by https URL, SHA-256 and size', () => {
@@ -16,6 +16,8 @@ describe('the pinned tool manifest', () => {
         const url = new URL(dl.url);
         expect(url.protocol, where).toBe('https:');
         expect(ALLOWED_HOSTS, where).toContain(url.host);
+        // A file inside a repository changes with its branch, so only a full commit will do.
+        if (url.host === 'raw.githubusercontent.com') expect(url.pathname, where).toMatch(/^\/[^/]+\/[^/]+\/[0-9a-f]{40}\//);
         expect(dl.entry, where).not.toMatch(/^\/|\.\./);
         expect(dl.url, where).toContain(entry.version.replace('+', '%2B').split('.')[0]);
       }
