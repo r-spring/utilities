@@ -250,9 +250,11 @@ describe('GCP Account Switcher in VS Code', () => {
 
   it('remove hands over to the other profile, deletes the configuration and cleans the settings', async function () {
     this.timeout(60_000);
-    await settings().update('managedAccounts', ['a@example.com', 'b@example.com'], vscode.ConfigurationTarget.Global);
+    await settings().update('managedAccounts', ['a@example.com', 'B@Example.com'], vscode.ConfigurationTarget.Global);
     await settings().update('profiles', [{ configuration: 'work', name: 'client' }], vscode.ConfigurationTarget.Global);
     await until('the label to apply', () => api.current().name === 'client');
+    await api.checkAccounts({ force: true });
+    assert.deepEqual(api.accountHealth().map((r) => [r.account, r.profiles.length]), [['a@example.com', 1], ['b@example.com', 1]], 'capitals in the setting hid a profile');
 
     const said = await answering(['Remove, Delete Configurations'], () => run('remove', 'b@example.com'));
     assert.match(said, /"home" becomes the active profile/);

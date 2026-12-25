@@ -100,9 +100,9 @@ export class AccountsProvider implements vscode.TreeDataProvider<Row>, vscode.Di
       await this.host.refresh();
       const stored = await storedAccounts(this.host.gcloud);
       const managed = vscode.workspace.getConfiguration('gcpAccountSwitcher').get<string[]>('managedAccounts') ?? [];
-      const accounts = [...new Set(managed.length ? managed : [
-        ...stored, ...this.host.profiles.flatMap(p => p.account ? [p.account] : []),
-      ])].sort();
+      const known = [...stored, ...this.host.profiles.flatMap(p => p.account ? [p.account] : [])];
+      // The setting is typed by hand. Profiles are matched by gcloud's own spelling, so list the account by that.
+      const accounts = [...new Set(managed.length ? managed.map(m => known.find(k => sameAccount(k, m)) ?? m) : known)].sort();
       this.results = await Promise.all(accounts.map(async account => {
         const signedIn = stored.some(s => sameAccount(s, account));
         return {

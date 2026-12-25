@@ -71,7 +71,7 @@ async function main() {
     await runTests({
       extensionDevelopmentPath: root,
       extensionTestsPath: path.join(__dirname, 'preview-suite.cjs'),
-      launchArgs: [at('storefront'), '--user-data-dir', at('ud'), '--disable-extensions', '--skip-welcome', '--skip-release-notes', '--disable-workspace-trust', '--disable-gpu', '--force-device-scale-factor=2'],
+      launchArgs: [at('storefront'), '--user-data-dir', at('ud'), '--skip-welcome', '--skip-release-notes', '--disable-workspace-trust', '--disable-gpu', '--force-device-scale-factor=2'],
       extensionTestsEnv: { FAKE_GCLOUD_DIR: at('gcloud'), XDG_CONFIG_HOME: at('xdg'), PREVIEW_FILE: at('storefront', 'buckets.py'), PREVIEW_OUT: path.resolve('preview-full.png') },
     });
   } finally {

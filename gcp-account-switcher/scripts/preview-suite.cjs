@@ -24,12 +24,12 @@ exports.run = async function () {
   await api.checkAccounts({ force: true });
   await run('gcpAccountSwitcher.accounts.focus');
   await run('workbench.action.increaseViewSize');
-  await run('notifications.clearAll');
   for (const id of xdotool('search', '--onlyvisible', '--name', 'storefront').trim().split('\n')) {
     xdotool('windowsize', id, ...SIZE);
     xdotool('windowmove', id, 0, 0);
   }
   await sleep(2000);
+  await run('notifications.clearAll');
   // With the pointer on the first account, its buttons show: sign in again, sign out, remove.
   xdotool('mousemove', 380, 190);
   xdotool('mousemove', 375, 203);
