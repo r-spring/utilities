@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://marketplace.visualstudio.com/items?itemName=r-spring.codex-chat-organizer"><img src="https://img.shields.io/visual-studio-marketplace/v/r-spring.codex-chat-organizer?label=VS%20Code%20Marketplace" alt="VS Code Marketplace version"></a>
+  <a href="https://marketplace.visualstudio.com/items?itemName=r-spring.codex-chat-organizer"><img src="https://vsmarketplacebadges.dev/version/r-spring.codex-chat-organizer.svg?label=VS%20Code%20Marketplace" alt="VS Code Marketplace version"></a>
   <a href="https://open-vsx.org/extension/r-spring/codex-chat-organizer"><img src="https://img.shields.io/open-vsx/v/r-spring/codex-chat-organizer?label=Open%20VSX" alt="Open VSX version"></a>
   <a href="https://github.com/r-spring/codex-chat-organizer/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/r-spring/codex-chat-organizer/ci.yml?branch=main&label=tests" alt="Tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>

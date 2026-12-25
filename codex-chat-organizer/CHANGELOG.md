@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3 - 2026-12-24
+
+- The VS Code Marketplace badge on the store page works again. The service that drew it had retired it, which made the page say "retired badge". The extension itself is unchanged.
+
 ## 0.2.2 - 2026-12-10
 
 - Chats started in a task worktree are listed under their repository. A folder such as `shop/.agents/wt/25adaf` used to appear as a project named `25adaf`; it is now part of `shop`. This covers `<repo>/.<tool>/wt`, `worktrees` and `tmp` folders, and `<repo>/.worktrees`.
