@@ -28,6 +28,7 @@ It is an independent project. It is not made by, or affiliated with, Google.
 ## What it does
 
 - **Switches account and project from the status bar.** The gcloud configuration and the application credentials change together.
+- **Adds accounts without the terminal.** Give the account a name, sign in on Google's page and choose a project.
 - **Shows which accounts still work.** The Accounts view tests each account's gcloud sign-in and its application credentials, separately.
 - **Repairs expired sign-ins.** It walks you through only the accounts that need it, one browser sign-in at a time, and checks that you picked the right account before it replaces any saved credentials.
 - **Signs out of accounts and removes them.** See [Sign out or remove an account](#sign-out-or-remove-an-account).
@@ -51,20 +52,21 @@ It needs VS Code 1.90 or later and the [Google Cloud CLI](https://cloud.google.c
 
 ## Set up your accounts
 
-A *profile* in this extension is a gcloud configuration: an account, a project and their settings, under one name. Make one for each account you use:
+Open the cloud icon in the Activity Bar and press **+** on the Accounts view:
 
-```
-gcloud config configurations create work
-gcloud auth login you@example.com
-gcloud config set project my-project
-```
+1. Give the account a short name, such as `work`.
+2. Sign in to it on Google's page, in your browser.
+3. Choose its project, or press Escape to choose one later.
 
-The profiles appear in VS Code by themselves. Open the cloud icon in the Activity Bar: an account marked **Sign in needed** has no application credentials yet, so click it once and finish the browser sign-in.
+It is then ready for `gcloud` and for your code. Do the same for each account you use, or twice for one account that needs two projects. If you do not finish the sign-in, nothing is left behind.
+
+Each name is a *profile*: a gcloud configuration (an account, a project and their settings) with its saved application credentials. Configurations that you made with `gcloud config configurations create` appear by themselves. If one is marked **Sign in needed**, it has no application credentials yet: click it once and finish the browser sign-in.
 
 ## Use
 
 | To do this | Do this |
 | --- | --- |
+| Add an account | The **+** button on the Accounts view |
 | Switch account | Click the cloud in the status bar |
 | Switch project, same account | Click the project in the status bar |
 | Test every account now | The refresh button on the Accounts view |
@@ -96,6 +98,7 @@ Both ask first, and both act on this computer only: your Google account itself i
 - Because Google revokes the sign-in, `gcloud` on your other computers may also ask you to sign in to that account again.
 - If the account you remove is the active one, another profile takes over. The dialog names it, or lets you choose.
 - An account that no profile uses leaves the list as soon as it is signed out.
+- To use a profile that you kept without an account again, add an account under the same name.
 - A service account key file that a profile points at is never deleted.
 - gcloud's own shared ADC file does not say whose it is. It is deleted only when it holds the same sign-in; otherwise `gcloud auth application-default revoke` ends it.
 

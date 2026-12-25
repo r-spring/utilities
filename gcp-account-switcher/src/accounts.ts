@@ -21,10 +21,18 @@ export interface Removal {
   /** The profile that takes over, when the active one belongs to the account. */
   next?: Profile;
 }
+export interface Added {
+  account: string;
+  profile: Profile;
+  /** It became the active profile, because the active one had no account. */
+  active: boolean;
+}
 interface Host {
   gcloud: string;
   profiles: Profile[];
   refresh(): Promise<void>;
+  /** Ask for a name, sign in and set up the profile. Undefined, with nothing left behind, when that was not finished. */
+  addAccount(): Promise<Added | undefined>;
   signIn(account: string, profiles: Profile[]): Promise<boolean>;
   /** End the account's sign-in on this computer. Throws, with nothing changed, when Google cannot be told. */
   signOut(account: string): Promise<void>;
@@ -186,11 +194,14 @@ export class AccountsProvider implements vscode.TreeDataProvider<Row>, vscode.Di
       void vscode.window.showWarningMessage(`Google sign-in is needed for: ${warning}.`, 'Repair sign-ins').then(choice => {
         if (choice) void this.repair();
       });
+    } else if (notify && !this.results.length) {
+      void vscode.window.showInformationMessage('No Google account is set up yet.', 'Add Account').then(choice => {
+        if (choice) void this.add();
+      });
     } else if (notify) {
       void vscode.window.showInformationMessage(unknown ? 'Some Google credentials could not be verified. See GCP Accounts.'
         : checked ? 'All checked Google credentials are valid.'
-        : out ? 'No Google account is signed in. Sign in to one in GCP Accounts.'
-        : 'No Google accounts configured. Run gcloud auth login first.');
+        : 'No Google account is signed in. Sign in to one in GCP Accounts.');
     }
     if (!bad.length) this.lastWarning = '';
   }
@@ -220,6 +231,28 @@ export class AccountsProvider implements vscode.TreeDataProvider<Row>, vscode.Di
       }
       await this.check({ force: true });
     } finally { this.repairing = false; }
+  }
+
+  /** Add an account, then look again, so that the list shows it with what really works. */
+  async add(): Promise<void> {
+    let added: Added | undefined;
+    let failure = '';
+    try {
+      added = await this.host.addAccount();
+    } catch (e) {
+      failure = e instanceof Error ? e.message : String(e);
+    }
+    if (!added && !failure) return;
+    await this.checking; // a check that was already running may have read the old state
+    await this.check({ force: true });
+    if (failure) void vscode.window.showErrorMessage(`GCP Account Switcher: ${failure}`);
+    if (!added) return;
+    const { account, profile, active } = added;
+    const done = `Added ${account} as "${profile.name}".`;
+    if (active) void vscode.window.showInformationMessage(`${done} It is the active profile now.`);
+    else void vscode.window.showInformationMessage(done, 'Switch to It').then(choice => {
+      if (choice) void vscode.commands.executeCommand('gcpAccountSwitcher.switch', profile.configuration);
+    });
   }
 
   /** Sign an account out on this computer. Its profiles stay, so signing in again brings everything back. */
@@ -303,7 +336,11 @@ export class AccountsProvider implements vscode.TreeDataProvider<Row>, vscode.Di
   }
 
   getChildren(row?: Row): Row[] {
-    if (!row) return this.results.length ? this.results : [{ account: '', label: this.error || 'No accounts checked yet', check: { state: 'unknown', detail: 'Use Check All Account Credentials to retry.' } }];
+    if (!row) {
+      // Checked, and there is nobody: the view's welcome text in package.json then offers to add an account.
+      if (this.results.length || (this.checkedAt && !this.error)) return this.results;
+      return [{ account: '', label: this.error || 'No accounts checked yet', check: { state: 'unknown', detail: 'Use Check All Account Credentials to retry.' } }];
+    }
     if (!('cli' in row)) return [];
     return [
       { account: row.account, label: 'Google Cloud CLI', check: row.cli },

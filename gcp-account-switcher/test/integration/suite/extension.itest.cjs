@@ -274,6 +274,77 @@ describe('GCP Account Switcher in VS Code', () => {
     assert.deepEqual(api.accountHealth().map((r) => r.account), ['c@example.com'], 'only the account without a profile is left');
   });
 
+  // --- adding accounts. gcloud has one configuration left, "home", which is active and has no account. ---
+  const nextLogin = (account) => fs.writeFileSync(file('next-login.json'), JSON.stringify(account));
+
+  /** Adds an account: types `name`, picks `project` from the list, and answers a dialog with `answer`. Returns all that was said. */
+  async function adding({ name, project, answer }) {
+    const { showInputBox, showQuickPick, showInformationMessage } = vscode.window;
+    const seen = { notes: [] };
+    vscode.window.showInputBox = async (options) => {
+      seen.check = options.validateInput;
+      return name;
+    };
+    vscode.window.showQuickPick = async (items, options) => {
+      seen.asked = options.placeHolder;
+      return items.find((i) => i.projectId === project);
+    };
+    vscode.window.showInformationMessage = async (message) => void seen.notes.push(message);
+    try {
+      seen.said = await answering([answer], () => run('add'));
+    } finally {
+      Object.assign(vscode.window, { showInputBox, showQuickPick, showInformationMessage });
+    }
+    return seen;
+  }
+
+  it('a sign-in that is not finished leaves nothing behind', async function () {
+    this.timeout(60_000);
+    nextLogin(null);
+    const { said, asked } = await adding({ name: 'Client A' });
+    assert.equal(callsOf('config', 'configurations', 'create').at(-1).args[3], 'client-a');
+    assert.ok(!fs.existsSync(file('configurations', 'config_client-a')), 'the new configuration is still there');
+    assert.match(said, /No account was added/);
+    assert.equal(asked, undefined, 'a project was asked for');
+  });
+
+  it('adds an account: signs in under its new name, sets the project and saves its credentials', async function () {
+    this.timeout(60_000);
+    nextLogin('d@example.com');
+    await settings().update('managedAccounts', ['c@example.com'], vscode.ConfigurationTarget.Global);
+    const { notes, asked } = await adding({ name: 'Client A', project: 'alpha-1' });
+
+    const login = callsOf('auth', 'login').at(-1);
+    assert.equal(login.config, 'client-a', 'gcloud was not told to sign in under the new configuration');
+    assert.equal(login.gac, null);
+    assert.match(asked, /"client-a"/);
+    assert.deepEqual(readCfg('client-a'), { account: 'd@example.com', project: 'alpha-1' });
+    const saved = JSON.parse(fs.readFileSync(file('adc-client-a.json'), 'utf8'));
+    assert.equal(saved.refresh_token, 'token-for-d@example.com');
+    assert.equal(saved.quota_project_id, 'alpha-1');
+    assert.deepEqual([...settings().get('managedAccounts')], ['c@example.com', 'd@example.com']);
+    const row = api.accountHealth().find((r) => r.account === 'd@example.com');
+    assert.deepEqual([row.cli.state, row.profiles[0].adc.state], ['valid', 'valid']);
+    // The active profile had no account, so the first real one takes over.
+    assert.equal(api.current().name, 'client-a');
+    assert.ok(notes.some((n) => /Added d@example\.com as "client-a"\. It is the active profile now/.test(n)), notes.join('\n'));
+  });
+
+  it('refuses a name in use, and asks before it adds the same account twice', async function () {
+    this.timeout(60_000);
+    const { check, said } = await adding({ name: 'home', answer: undefined }); // "home" is there without an account
+    assert.match(check('Client A'), /already the name for d@example\.com/);
+    assert.match(check('home').message, /without an account, and gets this one/);
+    assert.equal(check('fresh'), undefined);
+    assert.match(said, /d@example\.com is already here as "client-a"/);
+    assert.equal(readCfg('home').account, undefined, 'cancelled, yet the account was added');
+
+    const { notes } = await adding({ name: 'home', project: 'beta-2', answer: 'Add Profile' });
+    assert.deepEqual(readCfg('home'), { account: 'd@example.com', project: 'beta-2' });
+    assert.equal(fs.readFileSync(file('active_config'), 'utf8').trim(), 'client-a', 'the active profile changed');
+    assert.ok(notes.includes('Added d@example.com as "home".'), notes.join('\n'));
+  });
+
   it('shows a newer check from another window without running gcloud', async () => {
     const before = callsOf('config', 'config-helper').length;
     const row = { account: 'z@example.com', cli: { state: 'signed-out', detail: '' }, profiles: [] };

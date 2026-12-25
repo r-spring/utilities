@@ -67,6 +67,19 @@ export function parseConfigurations(json: string): GcloudConfiguration[] {
   return out;
 }
 
+/**
+ * What someone typed, as a name gcloud accepts for a configuration: small letters, digits and hyphens, starting with a
+ * letter. "My Client" becomes "my-client"; without a single letter nothing is left.
+ */
+export function toConfigurationName(typed: string): string {
+  return typed
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^[^a-z]+|-+$/g, '');
+}
+
 export function expandHome(p: string, home: string): string {
   if (p === '~') return home;
   if (p.startsWith('~/') || p.startsWith('~\\')) return path.join(home, p.slice(2));

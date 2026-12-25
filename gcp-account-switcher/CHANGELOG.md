@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 - 2026-12-24
+
+- **Add an account without the terminal.** Press **+** on the Accounts view, choose **Add account…** when you switch, or run **GCP: Add Account...**. Give it a name, sign in on Google's page and choose a project; it is then ready for `gcloud` and for your code. It used to take three `gcloud` commands and another sign-in.
+- If the sign-in is not finished, nothing is left behind. If you sign in to an account that is already here, you are asked before it gets a second profile.
+- A profile that was kept without an account can be used again: add an account under the same name.
+- When there is no account yet, the Accounts view offers to add one, and the first one becomes the active profile.
+
 ## 0.6.1 - 2026-12-24
 
 - The VS Code Marketplace badge on the store page works again. The service that drew it had retired it, which made the page say "retired badge". The extension itself is unchanged.

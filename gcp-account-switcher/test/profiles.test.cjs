@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { parseConfigurations, resolveProfiles, envFor, expandHome, defaultAdcPath, isProfileStateFile } = require('../out/profiles.js');
+const { parseConfigurations, resolveProfiles, envFor, expandHome, defaultAdcPath, isProfileStateFile, toConfigurationName } = require('../out/profiles.js');
 
 const SAMPLE = JSON.stringify([
   { is_active: false, name: 'work', properties: { core: { account: 'user@example.com', project: 'work-project-1' }, compute: { region: 'us-west1' } } },
@@ -25,6 +25,14 @@ test('parseConfigurations reads name, active flag, account and project', () => {
 test('parseConfigurations rejects non-JSON and non-array output', () => {
   assert.throws(() => parseConfigurations('ERROR: gcloud crashed'), /non-JSON/);
   assert.throws(() => parseConfigurations('{"name":"x"}'), /expected a JSON array/);
+});
+
+test('toConfigurationName turns what was typed into a name gcloud accepts', () => {
+  const names = { work: 'work', 'client-2': 'client-2', 'My Client': 'my-client', '  Café #1 ': 'cafe-1', '2024 audit': 'audit', '--x--': 'x', '42': '', ' ': '', 日本: '' };
+  for (const [typed, name] of Object.entries(names)) {
+    assert.equal(toConfigurationName(typed), name, JSON.stringify(typed));
+    if (name) assert.match(name, /^[a-z][-a-z0-9]*$/); // gcloud's own rule
+  }
 });
 
 test('expandHome and defaultAdcPath', () => {

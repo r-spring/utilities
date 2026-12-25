@@ -50,7 +50,10 @@ if (is('auth', 'list')) {
   if (saved.expired) { process.stderr.write('invalid_grant: expired'); process.exit(1); }
   process.stdout.write('fake.' + Buffer.from(saved.account || 'b@example.com').toString('base64'));
 } else if (is('auth', 'login')) {
-  const account = args[2];
+  // Without an account on the command line, next-login.json says who is chosen in the browser; nobody means it was closed.
+  const account = args[2]?.startsWith('--') ? readJson('next-login.json', null) : args[2];
+  if (!account) fail('ERROR: (gcloud.auth.login) There was a problem with web authentication.');
+  if (!args.includes('--no-activate')) fs.writeFileSync(cfgPath(active()), JSON.stringify({ ...readCfg(active()), account }));
   fs.writeFileSync(adc, JSON.stringify({ type: 'authorized_user', account, client_id: 'fake', refresh_token: `token-for-${account}` }));
   writeJson('auth-state.json', { ...states(), [account]: undefined });
   writeJson('accounts.json', [...new Set([...signedIn(), account])]);
@@ -65,6 +68,10 @@ if (is('auth', 'list')) {
   process.stdout.write(JSON.stringify(out));
 } else if (is('info')) {
   process.stdout.write(`${dir}\n`);
+} else if (is('config', 'configurations', 'create')) {
+  if (fs.existsSync(cfgPath(args[3]))) fail(`ERROR: (gcloud.config.configurations.create) Cannot create configuration [${args[3]}], it already exists.`);
+  fs.writeFileSync(cfgPath(args[3]), '{}');
+  if (!args.includes('--no-activate')) fs.writeFileSync(path.join(dir, 'active_config'), args[3]);
 } else if (is('config', 'configurations', 'activate')) {
   fs.writeFileSync(path.join(dir, 'active_config'), args[3]);
 } else if (is('config', 'configurations', 'delete')) {

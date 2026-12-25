@@ -6,6 +6,7 @@ import {
   activateConfiguration,
   clearAccount,
   comSpec,
+  createConfiguration,
   deleteConfigurations,
   globalConfigDir,
   listConfigurations,
@@ -15,9 +16,9 @@ import {
   setProject,
   winCommandLine,
 } from './gcloud';
-import { Profile, ProfileOverride, envFor, isProfileStateFile, resolveProfiles } from './profiles';
+import { Profile, ProfileOverride, envFor, isProfileStateFile, resolveProfiles, toConfigurationName } from './profiles';
 import { ResourcesProvider } from './resources';
-import { AccountsProvider, CheckOptions, Removal } from './accounts';
+import { AccountsProvider, Added, CheckOptions, Removal } from './accounts';
 import { checkAdc, checkCli, sameAccount, storedAccounts } from './auth';
 import { SHARED_ADC, credentialFiles } from './signout';
 import { copyPrivate, profileStateFingerprint, readCredentials, stateDir, watchDir, writeState } from './state';
@@ -26,6 +27,7 @@ type Mode = 'global' | 'workspace';
 const WS_KEY = 'gcpAccountSwitcher.activeProfile';
 /** Per-window project choices in workspace mode: profile name -> project ID. */
 const WS_PROJECTS_KEY = 'gcpAccountSwitcher.projectOverrides';
+const SIGN_IN_OPEN = 'Another Google sign-in is still open. Finish it, or close its terminal, and try again.';
 
 function mtimeMs(file: string): number | undefined {
   try {
@@ -259,7 +261,7 @@ class Switcher implements vscode.Disposable {
     this.applyCurrent();
   }
 
-  private async pickProject(p: Profile): Promise<string | undefined> {
+  private async pickProject(p: Profile, options?: vscode.QuickPickOptions): Promise<string | undefined> {
     let projects;
     try {
       projects = await vscode.window.withProgress(
@@ -282,12 +284,13 @@ class Switcher implements vscode.Disposable {
     const chosen = await vscode.window.showQuickPick(items, {
       placeHolder: `Active project for ${p.account ?? p.name}`,
       matchOnDescription: true,
+      ...options,
     });
     return chosen?.projectId;
   }
 
   /** Ask which profile, or resolve `name` (a profile label or configuration name) without asking. */
-  async pick(placeHolder: string, name?: unknown): Promise<Profile | undefined> {
+  async pick(placeHolder: string, name?: unknown, offerAdd = false): Promise<Profile | undefined> {
     if (this.lastError || !this.profiles.length) {
       await this.refresh();
       if (this.lastError) {
@@ -301,13 +304,16 @@ class Switcher implements vscode.Disposable {
       return found;
     }
     const cur = this.current();
-    const items = this.profiles.map((p) => ({
+    const items: (vscode.QuickPickItem & { profile?: Profile })[] = this.profiles.map((p) => ({
       label: `$(cloud) ${p.name}${p.name === cur?.name ? '  $(check)' : ''}`,
       description: p.account ?? '',
       detail: `project ${(p.name === cur?.name ? cur.project : p.project) ?? '—'}  ·  ADC ${p.adcExists ? 'saved' : 'missing'}  ·  configuration ${p.configuration}`,
       profile: p,
     }));
+    const add = { label: '$(add) Add account…', detail: 'Sign in to another Google account' };
+    if (offerAdd) items.push({ label: '', kind: vscode.QuickPickItemKind.Separator }, add);
     const chosen = await vscode.window.showQuickPick(items, { placeHolder, matchOnDescription: true, matchOnDetail: true });
+    if (chosen === add) void vscode.commands.executeCommand('gcpAccountSwitcher.accounts.add');
     return chosen?.profile;
   }
 
@@ -345,6 +351,50 @@ class Switcher implements vscode.Disposable {
     await this.signIn(p.account, [p]);
   }
 
+  /** gcloud's own Application Default Credentials file, which every sign-in here rewrites. */
+  private get sharedAdc(): string {
+    return path.join(this.configDir, SHARED_ADC);
+  }
+
+  /**
+   * Run a gcloud sign-in in a terminal of its own and wait for it to close. Nothing that this window pins for its
+   * terminals reaches it, except `configuration`: that is where gcloud then records the account. True when gcloud
+   * finished and wrote new application credentials.
+   */
+  private async login(title: string, args: string[], configuration = '', cancel?: vscode.CancellationToken): Promise<boolean> {
+    const before = mtimeMs(this.sharedAdc);
+    const pins = { GOOGLE_APPLICATION_CREDENTIALS: '', CLOUDSDK_ACTIVE_CONFIG_NAME: configuration, CLOUDSDK_CORE_ACCOUNT: '', CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: '' };
+    const names = Object.keys(pins);
+    // VS Code applies this window's pins after `env`, so the shell has to take them off again.
+    const shell = process.platform === 'win32'
+      ? { shellPath: comSpec(), shellArgs: winCommandLine(this.gcloud, args, c => [...Object.entries(pins).map(([k, v]) => `set "${k}=${v}"`), c].join(' & ')) }
+      : { shellPath: '/bin/sh', shellArgs: ['-c', `unset ${names.join(' ')}; ${configuration && `export CLOUDSDK_ACTIVE_CONFIG_NAME=${configuration}; `}exec "$0" "$@"`, this.gcloud, ...args] };
+    const term = vscode.window.createTerminal({ name: `Google sign-in: ${title}`, env: Object.fromEntries(names.map(k => [k, null])), ...shell });
+    const stop = cancel?.onCancellationRequested(() => term.dispose());
+    const code = await new Promise<number | undefined>(resolve => {
+      const sub = vscode.window.onDidCloseTerminal(t => {
+        if (t !== term) return;
+        sub.dispose();
+        resolve(t.exitStatus?.code);
+      });
+      term.show();
+    });
+    stop?.dispose();
+    const after = mtimeMs(this.sharedAdc);
+    return code === 0 && after !== undefined && after !== before;
+  }
+
+  /** Give profiles their own copy of gcloud's shared application credentials, with each profile's project for quota. */
+  private async copyAdc(profiles: Profile[]): Promise<void> {
+    for (const p of profiles) {
+      if (p.project) {
+        try { await setAdcQuotaProject(this.gcloud, p.project, p.configuration); }
+        catch { void vscode.window.showWarningMessage(`Signed in, but the quota project for ${p.name} could not be updated.`); }
+      }
+      copyPrivate(this.sharedAdc, p.adcFile);
+    }
+  }
+
   /** One browser flow refreshes CLI and ADC; never change the active configuration. */
   async signIn(account: string, profiles: Profile[]): Promise<boolean> {
     if (this.changingSignIn) return false;
@@ -352,50 +402,115 @@ class Switcher implements vscode.Disposable {
     if (!this.configDir) return false;
     this.changingSignIn = true;
     try {
-      const src = path.join(this.configDir, SHARED_ADC);
-      const before = mtimeMs(src);
-      const login = ['auth', 'login', account, '--force', '--no-activate', '--update-adc', '--brief'];
-      const shell = process.platform === 'win32'
-        ? { shellPath: comSpec(), shellArgs: winCommandLine(this.gcloud, login, c =>
-            `set "GOOGLE_APPLICATION_CREDENTIALS=" & set "CLOUDSDK_ACTIVE_CONFIG_NAME=" & set "CLOUDSDK_CORE_ACCOUNT=" & set "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=" & ${c}`) }
-        : { shellPath: '/bin/sh', shellArgs: ['-c', 'unset GOOGLE_APPLICATION_CREDENTIALS CLOUDSDK_ACTIVE_CONFIG_NAME CLOUDSDK_CORE_ACCOUNT CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE; exec "$0" "$@"', this.gcloud, ...login] };
-      const term = vscode.window.createTerminal({
-        name: `Google sign-in: ${account}`,
-        env: { GOOGLE_APPLICATION_CREDENTIALS: null, CLOUDSDK_ACTIVE_CONFIG_NAME: null,
-          CLOUDSDK_CORE_ACCOUNT: null, CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: null },
-        ...shell,
-      });
-      const code = await new Promise<number | undefined>(resolve => {
-        const sub = vscode.window.onDidCloseTerminal(t => {
-          if (t !== term) return;
-          sub.dispose();
-          resolve(t.exitStatus?.code);
-        });
-        term.show();
-      });
-      if (code !== 0 || mtimeMs(src) === undefined || mtimeMs(src) === before) {
+      if (!await this.login(account, ['auth', 'login', account, '--force', '--no-activate', '--update-adc', '--brief'])) {
         void vscode.window.showWarningMessage(`Sign-in for ${account} did not complete. No profile credentials were replaced.`);
         return false;
       }
-      const [cli, adc] = await Promise.all([checkCli(this.gcloud, account), checkAdc(this.gcloud, account, src)]);
+      const [cli, adc] = await Promise.all([checkCli(this.gcloud, account), checkAdc(this.gcloud, account, this.sharedAdc)]);
       if (cli.state !== 'valid' || adc.state !== 'valid') {
         void vscode.window.showWarningMessage(`Sign-in for ${account} could not be verified. ${cli.state !== 'valid' ? cli.detail : adc.detail} No profile credentials were replaced.`);
         return false;
       }
-      for (const p of profiles) {
-        if (p.account !== account) continue;
-        if (p.project) {
-          try { await setAdcQuotaProject(this.gcloud, p.project, p.configuration); }
-          catch { void vscode.window.showWarningMessage(`Signed in, but the quota project for ${p.name} could not be updated.`); }
-        }
-        copyPrivate(src, p.adcFile);
-      }
+      await this.copyAdc(profiles.filter(p => p.account === account));
       await this.refresh();
       void vscode.window.showInformationMessage(`Verified Google sign-in for ${account}.`);
       return true;
     } catch {
       void vscode.window.showErrorMessage(`Could not finish sign-in for ${account}. Check the sign-in terminal and retry.`);
       return false;
+    } finally { this.changingSignIn = false; }
+  }
+
+  /** Ask what to call a new account. A configuration that is there without an account may be filled in. */
+  private async askProfileName(): Promise<string | undefined> {
+    const typed = await vscode.window.showInputBox({
+      title: 'Add a Google Account',
+      prompt: 'A short name for it, such as work or personal. Next you sign in and choose a project.',
+      placeHolder: 'work',
+      validateInput: (value) => {
+        const name = toConfigurationName(value);
+        if (!name) return 'Type a name with at least one letter, such as work.';
+        const own = this.profiles.find((p) => p.configuration === name);
+        const taken = own?.account ? own : this.profiles.find((p) => p !== own && p.name === name);
+        if (taken) return `"${name}" is already the name for ${taken.account ?? taken.configuration}. Choose another one.`;
+        const note = own ? `"${name}" is there without an account, and gets this one.` : name !== value ? `It will be called "${name}".` : '';
+        return note ? { message: note, severity: vscode.InputBoxValidationSeverity.Info } : undefined;
+      },
+    });
+    return typed && toConfigurationName(typed);
+  }
+
+  /**
+   * Add a Google account: a named profile, signed in, with a project. The configuration comes first and gcloud signs in
+   * under it, so gcloud itself records which account was chosen in the browser, and nobody types an address. When the
+   * sign-in is not finished, the configuration goes again.
+   */
+  async addAccount(): Promise<Added | undefined> {
+    if (this.lastError || !this.configDir) await this.refresh();
+    if (this.lastError) throw new Error(this.lastError);
+    const name = await this.askProfileName();
+    if (!name) return undefined;
+    if (this.changingSignIn) throw new Error(SIGN_IN_OPEN);
+    this.changingSignIn = true;
+    try {
+      const nobodyYet = !this.current()?.account;
+      const isNew = !this.profiles.some((p) => p.configuration === name);
+      /** Put gcloud back as it was: the new configuration goes, and one that was there loses the account again. */
+      const undo = async () => {
+        if (isNew) await deleteConfigurations(this.gcloud, [name]);
+        else await clearAccount(this.gcloud, name);
+        await this.refresh();
+      };
+      const account = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: `Adding "${name}"`, cancellable: true },
+        async (progress, cancel) => {
+          progress.report({ message: 'opening the Google sign-in…' });
+          if (isNew) await createConfiguration(this.gcloud, name);
+          progress.report({ message: 'in your browser, sign in with the account you want to add.' });
+          if (!cancel.isCancellationRequested) await this.login(name, ['auth', 'login', '--update-adc', '--brief'], name, cancel);
+          return (await listConfigurations(this.gcloud)).find((c) => c.name === name)?.account;
+        },
+      );
+      if (!account) {
+        await undo();
+        void vscode.window.showWarningMessage('No account was added, because the Google sign-in was not finished.');
+        return undefined;
+      }
+
+      const twin = this.profiles.find((p) => p.configuration !== name && p.account && sameAccount(p.account, account));
+      if (twin) {
+        const yes = 'Add Profile';
+        const choice = await vscode.window.showWarningMessage(`${account} is already here as "${twin.name}".`, {
+          modal: true,
+          detail: `Add "${name}" as a second profile for the same account, for example for another project?\n\nTo add a different account, cancel, start again and choose it in the browser.`,
+        }, yes);
+        if (choice !== yes) {
+          await undo();
+          return undefined;
+        }
+      }
+
+      await this.refresh();
+      const made = this.profiles.find((p) => p.configuration === name);
+      if (!made) throw new Error(this.lastError ?? `gcloud no longer lists "${name}".`);
+      // The window comes back from the browser at some point here, which must not count as "no project".
+      const project = await this.pickProject(made, { placeHolder: `Which project should "${name}" use? Press Escape to choose later.`, ignoreFocusOut: true });
+      await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Saving the sign-in for ${account}…` }, async () => {
+        if (project) await setProject(this.gcloud, name, project);
+        // Checked only now, right before the copy: the shared file is anyone's. When it is not this account's, the
+        // profile works for gcloud, and the account check that follows says that a sign-in is still needed for code.
+        const adc = await checkAdc(this.gcloud, account, this.sharedAdc);
+        if (adc.state === 'valid') await this.copyAdc([{ ...made, project: project ?? made.project }]);
+      });
+      const managed = this.cfg.get<string[]>('managedAccounts') ?? [];
+      if (managed.length && !managed.some((a) => sameAccount(a, account))) {
+        await this.cfg.update('managedAccounts', [...managed, account], vscode.ConfigurationTarget.Global);
+      }
+      await this.refresh();
+      const profile = this.profiles.find((p) => p.configuration === name) ?? made;
+      if (nobodyYet) await this.switchTo(profile);
+      this.out.appendLine(`added ${account} as ${name} (project ${project ?? 'none chosen'})`);
+      return { account, profile, active: nobodyYet };
     } finally { this.changingSignIn = false; }
   }
 
@@ -406,12 +521,12 @@ class Switcher implements vscode.Disposable {
    * are left alone, so signing in again brings the profiles back.
    */
   async signOut(account: string): Promise<void> {
-    if (this.changingSignIn) throw new Error('Another Google sign-in is still open. Finish it, or close its terminal, and try again.');
+    if (this.changingSignIn) throw new Error(SIGN_IN_OPEN);
     this.changingSignIn = true;
     try {
       if (!this.configDir) await this.refresh();
       if (!this.configDir) throw new Error(this.lastError ?? 'gcloud is not available.');
-      const files = credentialFiles(account, this.profiles, path.join(this.configDir, SHARED_ADC), readCredentials);
+      const files = credentialFiles(account, this.profiles, this.sharedAdc, readCredentials);
       const stored = (await storedAccounts(this.gcloud)).find((a) => sameAccount(a, account));
       if (stored) await revokeAccount(this.gcloud, stored);
       for (const f of files) fs.rmSync(f, { force: true });
@@ -488,6 +603,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<Api> {
   /** Commands get the clicked row, an account address (keybindings), or nothing (the Command Palette). */
   const accountOf = (row?: { account?: string } | string) => (typeof row === 'string' ? row : row?.account) || undefined;
   ctx.subscriptions.push(accounts, accountView,
+    vscode.commands.registerCommand('gcpAccountSwitcher.accounts.add', () => accounts.add()),
     vscode.commands.registerCommand('gcpAccountSwitcher.accounts.check', () => accounts.check({ notify: true, force: true })),
     vscode.commands.registerCommand('gcpAccountSwitcher.accounts.repair', () => accounts.repair()),
     vscode.commands.registerCommand('gcpAccountSwitcher.accounts.show', () => vscode.commands.executeCommand('gcpAccountSwitcher.accounts.focus')),
@@ -516,7 +632,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<Api> {
   ctx.subscriptions.push(
     // Commands take an optional profile name / project ID so keybindings (and tests) can skip the picker.
     vscode.commands.registerCommand('gcpAccountSwitcher.switch', async (name?: unknown) => {
-      const p = await sw.pick('Switch the active Google Cloud account / profile', name);
+      const p = await sw.pick('Switch the active Google Cloud account / profile', name, true);
       if (!p) return;
       try {
         await sw.switchTo(p);

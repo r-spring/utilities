@@ -1,7 +1,7 @@
 {
   "name": "gcp-account-switcher",
   "displayName": "GCP Account Switcher",
-  "description": "Switch Google Cloud accounts, projects and application credentials (ADC) from the status bar without signing in again. Check, repair, sign out of and remove accounts in one place.",
+  "description": "Switch Google Cloud accounts, projects and application credentials (ADC) from the status bar without signing in again. Add, check, repair, sign out of and remove accounts in one place.",
   "version": "0.6.1",
   "publisher": "r-spring",
   "license": "MIT",
@@ -110,6 +110,12 @@
         "title": "Copy Full Resource Name"
       },
       {
+        "command": "gcpAccountSwitcher.accounts.add",
+        "category": "GCP",
+        "title": "Add Account...",
+        "icon": "$(add)"
+      },
+      {
         "command": "gcpAccountSwitcher.accounts.check",
         "category": "GCP",
         "title": "Check All Account Credentials",
@@ -168,6 +174,12 @@
         }
       ]
     },
+    "viewsWelcome": [
+      {
+        "view": "gcpAccountSwitcher.accounts",
+        "contents": "No Google account is set up yet.\n[Add Account](command:gcpAccountSwitcher.accounts.add)\nGive it a name, sign in on Google's page in your browser, and choose a project."
+      }
+    ],
     "menus": {
       "view/title": [
         {
@@ -191,14 +203,19 @@
           "group": "2_setup"
         },
         {
-          "command": "gcpAccountSwitcher.accounts.check",
+          "command": "gcpAccountSwitcher.accounts.add",
           "when": "view == gcpAccountSwitcher.accounts",
           "group": "navigation@1"
         },
         {
-          "command": "gcpAccountSwitcher.accounts.repair",
+          "command": "gcpAccountSwitcher.accounts.check",
           "when": "view == gcpAccountSwitcher.accounts",
           "group": "navigation@2"
+        },
+        {
+          "command": "gcpAccountSwitcher.accounts.repair",
+          "when": "view == gcpAccountSwitcher.accounts",
+          "group": "navigation@3"
         }
       ],
       "view/item/context": [

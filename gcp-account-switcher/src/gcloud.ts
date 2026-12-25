@@ -104,6 +104,11 @@ export async function activateConfiguration(gcloud: string, name: string): Promi
   await run(gcloud, ['config', 'configurations', 'activate', name]);
 }
 
+/** Make an empty configuration without making it the active one. */
+export async function createConfiguration(gcloud: string, name: string): Promise<void> {
+  await run(gcloud, ['config', 'configurations', 'create', name, '--no-activate', '--quiet', '--verbosity=error']);
+}
+
 /**
  * End an account's gcloud sign-in: Google revokes it, then gcloud deletes the
  * credential it stored.
