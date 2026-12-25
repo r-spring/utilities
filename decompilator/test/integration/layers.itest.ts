@@ -186,7 +186,7 @@ describe('installers', () => {
 
   it('Inno Setup: an installer that names a file outside the output folder is refused', async (t) => {
     const file = path.join(LAYERS, 'setup-inno-escape.exe');
-    if (os !== 'win32') return t.skip('innounp runs only on Windows');
+    if (os !== 'win32') return t.skip(); // innounp runs only on Windows
     if (await skipUnless(t, file, "the Windows fixture runner's own Inno Setup could not build it")) return;
     const r = await dispatcher.decompileLayers(file, { mode: 'deep' });
     expect(r.attempts.find((a) => a.handlerId === 'innounp')?.reason).toMatch(/outside the output folder .*escaped\.txt/);
