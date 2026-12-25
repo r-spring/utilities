@@ -1,7 +1,7 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { ResultCache } from '../../src/core/cache.js';
-import { Dispatcher, type ConfirmRequest } from '../../src/core/dispatcher.js';
+import { Dispatcher, type ConfirmAnswer, type ConfirmRequest } from '../../src/core/dispatcher.js';
 import { HandlerRegistry } from '../../src/core/registry.js';
 import { Toolbox, type ConfirmDownload, type ToolSettings } from '../../src/core/toolchain/toolbox.js';
 import type { ToolchainManager } from '../../src/core/toolchain/manager.js';
@@ -48,7 +48,7 @@ export function harness(
   root: string,
   handlers: Handler[],
   opts: {
-    confirm?: (req: ConfirmRequest) => boolean;
+    confirm?: (req: ConfirmRequest) => ConfirmAnswer;
     settings?: ToolSettings;
     resourcesDir?: string;
     /** Without a manager nothing is downloaded. */

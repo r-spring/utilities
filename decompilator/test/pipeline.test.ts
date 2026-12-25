@@ -223,6 +223,17 @@ describe('layered pipeline', () => {
     expect(confirms.map((c) => c.tool.id)).toEqual(['fake-java-tool']);
   });
 
+  it('ends the whole run, after one question, when the user goes to choose tools instead', async () => {
+    const root = await tempDir();
+    const file = await writeFile(root, 'two.zip', buildZip([{ name: 'a.jar', data: jar('a') }, { name: 'b.jar', data: jar('b') }]));
+    const java = fakeJava({ external: true });
+    const { dispatcher, confirms } = harness(root, [new ZipExtractHandler(), java], { confirm: () => 'stop' });
+    const r = await dispatcher.decompileLayers(file, { mode: 'deep' });
+    expect(r.status).toBe('cancelled');
+    expect(java.runs).toHaveLength(0);
+    expect(confirms).toHaveLength(1);
+  });
+
   it('drops child paths that leave the output folder', async () => {
     const root = await tempDir();
     const outside = await writeFile(root, 'secret.jar', jar('secret'));

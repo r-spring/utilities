@@ -121,6 +121,32 @@ describe('Dispatcher confirmation', () => {
     expect(confirms.map((x) => [x.tool.name, path.basename(x.filePath)])).toEqual([['ext-a tool', 'lib.jar']]);
     expect(a.runs.length + b.runs.length).toBe(0);
   });
+
+  it('names the download in the question, and a yes to it is good for that run only', async () => {
+    const root = await tempDir();
+    const file = await writeFile(root, 'lib.jar', jar());
+    const download = { id: 'jadx', name: 'JADX', version: '1.5.7', size: 1, host: 'example.invalid', license: 'Apache-2.0', url: 'https://example.invalid/jadx.zip' };
+    const h = fakeHandler('ext-a', ['java-jar'], 100, { external: true, available: { available: true, downloads: [download] } });
+    let answer: boolean | 'download' = 'download';
+    const { dispatcher, env, confirms } = harness(root, [h], { confirm: () => answer });
+    await dispatcher.decompile(file);
+    answer = true;
+    await dispatcher.decompile(file, { ignoreCache: true });
+    expect(confirms.map((c) => c.downloads)).toEqual([[download], [download]]);
+    // The toolbox that does not ask again is a new one; every other run keeps the one that asks.
+    expect(h.runs.map((ctx) => ctx.env.toolbox === env.toolbox)).toEqual([false, true]);
+  });
+
+  it('ends the run when the user goes to choose tools instead', async () => {
+    const root = await tempDir();
+    const file = await writeFile(root, 'lib.jar', jar());
+    const a = fakeHandler('ext-a', ['java-jar'], 100, { external: true });
+    const b = fakeHandler('builtin', ['java-jar'], 10);
+    const { dispatcher } = harness(root, [a, b], { confirm: () => 'stop' });
+    const r = await dispatcher.decompile(file);
+    expect(r.status).toBe('cancelled');
+    expect(a.runs.length + b.runs.length).toBe(0);
+  });
 });
 
 describe('Dispatcher cache', () => {

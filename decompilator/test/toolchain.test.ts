@@ -163,7 +163,11 @@ describe('ToolchainManager', () => {
     const { s, manifest } = await fixtureServer();
     const m = new ToolchainManager(root, { platform: 'linux-x64', manifest });
     expect(await m.installed('fake-zip')).toBeUndefined();
-    const t = await m.install('fake-zip');
+    const steps: string[] = [];
+    const t = await m.install('fake-zip', { onStep: (s) => steps.push(s.step === 'downloading' ? `${s.received} of ${s.total}` : s.step) });
+    const count = steps.length;
+    const size = manifest['fake-zip']?.downloads['linux-x64']?.size;
+    expect(steps.slice(-2)).toEqual([`${size} of ${size}`, 'unpacking']);
     expect(t.version).toBe('1.0');
     expect(t.entry).toBe(path.join(root, 'fake-zip', '1.0', 'bin', 'tool'));
     expect(await fs.readFile(path.join(t.dir, 'README'), 'utf8')).toBe('read me');
@@ -176,7 +180,8 @@ describe('ToolchainManager', () => {
     }
     expect(await m.isCurrent('fake-zip')).toBe(true);
     // Installing again does not download again.
-    await m.install('fake-zip');
+    await m.install('fake-zip', { onStep: (s) => steps.push(s.step) });
+    expect(steps.slice(count)).toEqual([]);
     expect(s.hits.get('tool.zip')).toBe(1);
     expect((await m.installed('fake-zip'))?.entry).toBe(t.entry);
     // Nothing is left in the staging folder.
@@ -316,6 +321,27 @@ describe('Toolbox', () => {
     expect(tools.map((t) => t.managed)).toEqual([true, true]);
     expect(tools[0]?.path).toBe(path.join(root, 'toolchain', 'fake-jar', '3.0', 'tool-3.0.jar'));
     expect(Toolbox.describeDownloads(asked[0]?.downloads ?? [])).toMatch(/Fake Jar 3\.0 \(.+\) and Fake Tar Tool 2\.0/);
+  });
+
+  it('gets what was agreed to without asking again, and still asks about anything else', async () => {
+    const root = await tempDir();
+    const { manifest } = await fixtureServer();
+    const manager = new ToolchainManager(path.join(root, 'toolchain'), { platform: 'linux-x64', manifest });
+    const asked: string[][] = [];
+    const box = new Toolbox({
+      manager,
+      settings: () => ({}),
+      env: {},
+      confirmDownload: (r) => {
+        asked.push(r.downloads.map((d) => d.id));
+        return Promise.resolve(false);
+      },
+    }).withApproved(['fake-jar']);
+    const missing = (id: string) => ({ found: false as const, reason: 'missing', download: manager.downloadInfo(id) });
+    expect(await box.ensure([missing('fake-jar')], { purpose: 'test' })).toMatchObject([{ managed: true }]);
+    expect(asked).toEqual([]);
+    await expect(box.ensure([missing('fake-tar')], { purpose: 'test' })).rejects.toBeInstanceOf(DownloadDeclinedError);
+    expect(asked).toEqual([['fake-tar']]);
   });
 
   it('offers Ghidra as a download only when no installation was found, and says how to install it', async () => {

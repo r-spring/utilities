@@ -56,7 +56,7 @@ export class ToolsPage implements vscode.Disposable {
 
   /**
    * Shows the page, with the tools for these downloads ticked when a file waits for them.
-   * Resolves true once the page has drawn itself, false when it has not after 15 seconds.
+   * Resolves true once the page shows the tools, false when it does not within 30 seconds.
    */
   async open(downloads?: readonly string[]): Promise<boolean> {
     if (downloads) this.wanted = downloads;
@@ -65,7 +65,7 @@ export class ToolsPage implements vscode.Disposable {
     void this.look().catch((err: unknown) => this.fail(err));
     if (this.drawn) return true;
     return new Promise((resolve) => {
-      const timer = setTimeout(() => resolve(false), 15_000);
+      const timer = setTimeout(() => resolve(false), 30_000);
       this.waiting.push(() => {
         clearTimeout(timer);
         resolve(true);

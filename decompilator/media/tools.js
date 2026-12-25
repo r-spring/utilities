@@ -210,10 +210,9 @@
   window.addEventListener('message', (event) => {
     if (event.data?.type !== 'view') return;
     show(event.data.view);
-    if (!drawn && !event.data.view.checking) {
-      drawn = true;
-      byId('page').scrollTop = saved.y;
-    }
+    if (event.data.view.checking) return;
+    if (!drawn) byId('page').scrollTop = saved.y;
+    drawn = true;
     send('drawn');
   });
   send('ready');
