@@ -1,0 +1,343 @@
+{
+  "name": "gcp-account-switcher",
+  "displayName": "GCP Account Switcher",
+  "description": "Switch Google Cloud accounts, projects and application credentials (ADC) from the status bar without signing in again. Check, repair, sign out of and remove accounts in one place.",
+  "version": "0.6.0",
+  "publisher": "r-spring",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#16203a",
+    "theme": "dark"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/r-spring/vscode-gcp-account-switcher.git"
+  },
+  "homepage": "https://github.com/r-spring/vscode-gcp-account-switcher#readme",
+  "bugs": {
+    "url": "https://github.com/r-spring/vscode-gcp-account-switcher/issues"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "gcloud",
+    "gcp",
+    "google cloud",
+    "google cloud platform",
+    "account",
+    "accounts",
+    "switch",
+    "switcher",
+    "project",
+    "configuration",
+    "profile",
+    "adc",
+    "application default credentials",
+    "credentials",
+    "login",
+    "logout",
+    "sign out",
+    "terraform",
+    "cloud run",
+    "asset inventory"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "gcloudPath and profiles are machine-level settings and are never read from a workspace.",
+      "restrictedConfigurations": [
+        "gcpAccountSwitcher.gcloudPath",
+        "gcpAccountSwitcher.profiles",
+        "gcpAccountSwitcher.managedAccounts"
+      ]
+    }
+  },
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "gcpAccountSwitcher.switch",
+        "category": "GCP",
+        "title": "Switch Account / Profile"
+      },
+      {
+        "command": "gcpAccountSwitcher.refresh",
+        "category": "GCP",
+        "title": "Refresh Profiles"
+      },
+      {
+        "command": "gcpAccountSwitcher.loginAdc",
+        "category": "GCP",
+        "title": "Save Application Default Credentials for a Profile"
+      },
+      {
+        "command": "gcpAccountSwitcher.showStatus",
+        "category": "GCP",
+        "title": "Show Active Profile"
+      },
+      {
+        "command": "gcpAccountSwitcher.resources.refresh",
+        "category": "GCP Resources",
+        "title": "Refresh",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "gcpAccountSwitcher.switchProject",
+        "category": "GCP",
+        "title": "Switch Project (for the active account)",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "gcpAccountSwitcher.resources.enableAssetApi",
+        "category": "GCP Resources",
+        "title": "Enable Cloud Asset API on This Project"
+      },
+      {
+        "command": "gcpAccountSwitcher.resources.open",
+        "title": "Open in Cloud Console",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "gcpAccountSwitcher.resources.copyName",
+        "title": "Copy Full Resource Name"
+      },
+      {
+        "command": "gcpAccountSwitcher.accounts.check",
+        "category": "GCP",
+        "title": "Check All Account Credentials",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "gcpAccountSwitcher.accounts.repair",
+        "category": "GCP",
+        "title": "Repair Expired Sign-ins",
+        "icon": "$(sign-in)"
+      },
+      {
+        "command": "gcpAccountSwitcher.accounts.signIn",
+        "category": "GCP",
+        "title": "Sign In Again",
+        "icon": "$(sign-in)"
+      },
+      {
+        "command": "gcpAccountSwitcher.accounts.signOut",
+        "category": "GCP",
+        "title": "Sign Out...",
+        "icon": "$(sign-out)"
+      },
+      {
+        "command": "gcpAccountSwitcher.accounts.remove",
+        "category": "GCP",
+        "title": "Remove Account...",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "gcpAccountSwitcher.accounts.show",
+        "category": "GCP",
+        "title": "Show Account Health"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "gcpAccountSwitcher",
+          "title": "GCP",
+          "icon": "media/cloud.svg"
+        }
+      ]
+    },
+    "views": {
+      "gcpAccountSwitcher": [
+        {
+          "id": "gcpAccountSwitcher.accounts",
+          "name": "Accounts"
+        },
+        {
+          "id": "gcpAccountSwitcher.resources",
+          "name": "Resources",
+          "contextualTitle": "GCP Resources",
+          "icon": "media/cloud.svg"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "gcpAccountSwitcher.resources.refresh",
+          "when": "view == gcpAccountSwitcher.resources",
+          "group": "navigation@1"
+        },
+        {
+          "command": "gcpAccountSwitcher.switchProject",
+          "when": "view == gcpAccountSwitcher.resources",
+          "group": "navigation@2"
+        },
+        {
+          "command": "gcpAccountSwitcher.switch",
+          "when": "view == gcpAccountSwitcher.resources",
+          "group": "1_profile"
+        },
+        {
+          "command": "gcpAccountSwitcher.resources.enableAssetApi",
+          "when": "view == gcpAccountSwitcher.resources",
+          "group": "2_setup"
+        },
+        {
+          "command": "gcpAccountSwitcher.accounts.check",
+          "when": "view == gcpAccountSwitcher.accounts",
+          "group": "navigation@1"
+        },
+        {
+          "command": "gcpAccountSwitcher.accounts.repair",
+          "when": "view == gcpAccountSwitcher.accounts",
+          "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "gcpAccountSwitcher.resources.open",
+          "when": "view == gcpAccountSwitcher.resources && viewItem == asset",
+          "group": "inline"
+        },
+        {
+          "command": "gcpAccountSwitcher.resources.open",
+          "when": "view == gcpAccountSwitcher.resources && viewItem == asset",
+          "group": "1_open@1"
+        },
+        {
+          "command": "gcpAccountSwitcher.resources.copyName",
+          "when": "view == gcpAccountSwitcher.resources && viewItem == asset",
+          "group": "1_open@2"
+        },
+        {
+          "command": "gcpAccountSwitcher.accounts.signIn",
+          "when": "view == gcpAccountSwitcher.accounts && viewItem =~ /^gcp(Account\\.|Credential$)/",
+          "group": "inline@1"
+        },
+        {
+          "command": "gcpAccountSwitcher.accounts.signOut",
+          "when": "view == gcpAccountSwitcher.accounts && viewItem == gcpAccount.signedIn",
+          "group": "inline@2"
+        },
+        {
+          "command": "gcpAccountSwitcher.accounts.remove",
+          "when": "view == gcpAccountSwitcher.accounts && viewItem =~ /^gcpAccount\\./",
+          "group": "inline@3"
+        },
+        {
+          "command": "gcpAccountSwitcher.accounts.signIn",
+          "when": "view == gcpAccountSwitcher.accounts && viewItem =~ /^gcpAccount\\./",
+          "group": "1_account@1"
+        },
+        {
+          "command": "gcpAccountSwitcher.accounts.signOut",
+          "when": "view == gcpAccountSwitcher.accounts && viewItem == gcpAccount.signedIn",
+          "group": "1_account@2"
+        },
+        {
+          "command": "gcpAccountSwitcher.accounts.remove",
+          "when": "view == gcpAccountSwitcher.accounts && viewItem =~ /^gcpAccount\\./",
+          "group": "2_remove@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "gcpAccountSwitcher.resources.open",
+          "when": "false"
+        },
+        {
+          "command": "gcpAccountSwitcher.resources.copyName",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "GCP Account Switcher",
+      "properties": {
+        "gcpAccountSwitcher.gcloudPath": {
+          "type": "string",
+          "default": "gcloud",
+          "description": "Path to the gcloud executable (on Windows, gcloud or the full path to gcloud.cmd). Machine-level only: a workspace's settings cannot change it, because the extension runs it on startup.",
+          "scope": "machine"
+        },
+        "gcpAccountSwitcher.mode": {
+          "type": "string",
+          "enum": [
+            "global",
+            "workspace"
+          ],
+          "enumDescriptions": [
+            "One active profile for the whole machine. Switching runs `gcloud config configurations activate`, so every terminal and every window follows.",
+            "Each window keeps its own profile and project. Nothing global changes; terminals in this window are pinned with CLOUDSDK_ACTIVE_CONFIG_NAME (and CLOUDSDK_CORE_PROJECT after a project switch)."
+          ],
+          "default": "global",
+          "description": "Whether a switch applies to the whole machine or only to this window."
+        },
+        "gcpAccountSwitcher.profiles": {
+          "type": "array",
+          "default": [],
+          "description": "Optional overrides. Profiles are discovered from `gcloud config configurations list`; add an entry here only to give one a friendlier name or a custom ADC file path. Machine-level only: a workspace's settings cannot change where credentials are written.",
+          "items": {
+            "type": "object",
+            "required": [
+              "configuration"
+            ],
+            "properties": {
+              "configuration": {
+                "type": "string",
+                "description": "Name of the gcloud configuration this profile wraps."
+              },
+              "name": {
+                "type": "string",
+                "description": "Label shown in the status bar and picker. Defaults to the configuration name."
+              },
+              "adcFile": {
+                "type": "string",
+                "description": "Path to this profile's saved Application Default Credentials. Defaults to <gcloud config dir>/adc-<configuration>.json. ~ is expanded."
+              }
+            }
+          },
+          "scope": "machine"
+        },
+        "gcpAccountSwitcher.managedAccounts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine",
+          "description": "Accounts to check and repair. Empty discovers all saved accounts. Other accounts and their credentials are left untouched."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "test": "npm run compile && node --test \"test/**/*.test.cjs\"",
+    "test:integration": "npm run compile && node test/integration/run.cjs",
+    "preview": "npm run compile && node scripts/preview.cjs",
+    "vscode:prepublish": "npm run compile",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/vscode": "^1.90.0",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.0.0",
+    "mocha": "^12.0.3",
+    "typescript": "^5.5.0"
+  },
+  "overrides": {
+    "glob": "^15.0.2",
+    "minimatch": "^11.0.10"
+  }
+}
