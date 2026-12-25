@@ -6,6 +6,7 @@
 - If the sign-in is not finished, nothing is left behind. If you sign in to an account that is already here, you are asked before it gets a second profile.
 - A profile that was kept without an account can be used again: add an account under the same name.
 - When there is no account yet, the Accounts view offers to add one, and the first one becomes the active profile.
+- The README now says in plain words what this is for, and shows it. Everything else moved to [the manual](https://github.com/r-spring/vscode-gcp-account-switcher/blob/main/MANUAL.md).
 
 ## 0.6.1 - 2026-12-24
 

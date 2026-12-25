@@ -18,7 +18,9 @@ const PROFILES = [
 /** Two real pixels for each VS Code pixel, and small enough that the text is readable in a README. The title bar is cut off. */
 const SIZE = { width: 2040, height: 1240, titleBar: 58 };
 /** Where the mouse is in two of the pictures. The camera does not see it, so it is drawn in. */
-const POINTER = { '1-work': [150, 1152], '2-menu': [760, 196] };
+const POINTER = { '1-work': [195, 1140], '2-menu': [880, 196] };
+/** What the switch changed, outlined in the last picture: left, top, right, bottom. */
+const CHANGED = [[88, 1126, 446, 1174], [158, 648, 806, 692]];
 /** For each project: service, type, collection, names */
 const RESOURCES = { 'storefront-prod': [
   ['run', 'Service', 'services', ['checkout', 'catalog', 'search', 'image-resizer']],
@@ -67,6 +69,7 @@ async function main() {
     'gcpAccountSwitcher.gcloudPath': path.join(root, 'test', 'integration', 'fake-gcloud', 'gcloud'),
     'chat.disableAIFeatures': true,
     'editor.minimap.enabled': false,
+    'editor.scrollBeyondLastLine': false,
     'security.workspace.trust.enabled': false,
     'telemetry.telemetryLevel': 'off',
     'update.mode': 'none',
@@ -93,12 +96,13 @@ async function main() {
     fs.rmSync(sandbox, { recursive: true, force: true, maxRetries: 5 });
   }
 
-  // The animation: click the cloud, pick the other account, and everything has changed.
+  // The animation: click the cloud, pick the other account, and see what changed.
   const convert = (...args) => execFileSync('convert', args.map(String), { stdio: 'inherit' });
   const frame = (name) => path.join(out, `${name}.png`);
   for (const [name, [x, y]] of Object.entries(POINTER)) {
     convert(frame(name), '-fill', 'white', '-stroke', 'black', '-strokewidth', 2.5, '-draw', `translate ${x},${y} path 'M 0,0 L 0,45 L 10,36 L 17,53 L 26,49 L 19,33 L 33,33 Z'`, frame(name));
   }
+  convert(frame('3-personal'), '-fill', 'none', '-stroke', '#f2c152', '-strokewidth', 4, ...CHANGED.flatMap(([l, t, r, b]) => ['-draw', `roundrectangle ${l},${t} ${r},${b} 10,10`]), frame('3-personal'));
   convert('-delay', 200, frame('1-work'), '-delay', 260, frame('2-menu'), '-delay', 420, frame('3-personal'), '-resize', '1360x', '-dither', 'None', '-treedepth', 8, '-colors', 255, '-layers', 'Optimize', '-loop', 0, path.join(out, 'demo.gif'));
 }
 

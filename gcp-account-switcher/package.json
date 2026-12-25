@@ -1,7 +1,7 @@
 {
   "name": "gcp-account-switcher",
   "displayName": "GCP Account Switcher",
-  "description": "Switch Google Cloud accounts, projects and application credentials (ADC) from the status bar without signing in again. Add, check, repair, sign out of and remove accounts in one place.",
+  "description": "One click switches your Google Cloud account, project and application credentials (ADC), for gcloud and for your code. The button Google forgot.",
   "version": "0.6.1",
   "publisher": "r-spring",
   "license": "MIT",

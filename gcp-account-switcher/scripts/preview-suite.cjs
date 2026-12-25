@@ -23,14 +23,14 @@ exports.run = async function () {
     return { ok: true, json: async () => ({ email: Buffer.from(token, 'base64').toString() }) };
   };
   const api = await vscode.extensions.getExtension('r-spring.gcp-account-switcher').activate();
-  await vscode.window.showTextDocument(vscode.Uri.file(process.env.PREVIEW_FILE), { preview: false });
+  await vscode.window.showTextDocument(vscode.Uri.file(process.env.PREVIEW_FILE), { preview: false, selection: new vscode.Range(1, 0, 1, 0) });
   await run('workbench.action.closePanel');
   await run('workbench.action.closeAuxiliaryBar');
   await run('gcpAccountSwitcher.resources.focus');
   await run('gcpAccountSwitcher.resources.refresh');
   await api.checkAccounts({ force: true });
   await run('gcpAccountSwitcher.accounts.focus');
-  await run('workbench.action.increaseViewSize');
+  for (let i = 0; i < 2; i++) await run('workbench.action.increaseViewSize');
   for (const id of xdotool('search', '--onlyvisible', '--name', 'storefront').trim().split('\n')) {
     xdotool('windowsize', id, width, height);
     xdotool('windowmove', id, 0, 0);
