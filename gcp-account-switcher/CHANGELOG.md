@@ -7,7 +7,7 @@
 - Both ask first, and change nothing if Google cannot be reached.
 - An account with no sign-in on this computer now shows as **Signed out** and no longer brings up the "sign-in is needed" warning.
 - A sign-out, a removal or a check in one window now shows in every open window.
-- First release on the VS Code Marketplace and Open VSX, with an icon. If you installed an earlier version from a `.vsix` file, uninstall that copy first: the two cannot run side by side.
+- First release on the VS Code Marketplace and Open VSX, with an icon.
 
 ## 0.5.1 - 2026-10-31
 
