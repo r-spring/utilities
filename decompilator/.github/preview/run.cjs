@@ -52,8 +52,6 @@ async function main() {
   const settings = path.join(sandbox, 'ud', 'User', 'settings.json');
   fs.mkdirSync(path.dirname(settings), { recursive: true });
   fs.writeFileSync(settings, JSON.stringify({
-    'decompilator.security.confirmExternalProcess': false,
-    'decompilator.toolchain.autoDownload': true,
     'breadcrumbs.enabled': false,
     'chat.disableAIFeatures': true,
     'editor.fontFamily': "'JetBrains Mono', monospace",
@@ -83,7 +81,7 @@ async function main() {
       extensionDevelopmentPath: root,
       extensionTestsPath: path.join(__dirname, 'suite.cjs'),
       launchArgs: [downloads, '--user-data-dir', path.join(sandbox, 'ud'), '--skip-welcome', '--skip-release-notes', '--disable-workspace-trust', '--force-disable-user-env', '--disable-gpu', '--force-device-scale-factor=2'],
-      extensionTestsEnv: { ...bare, PREVIEW_OUT: out, PREVIEW_SIZE: JSON.stringify(SIZE) },
+      extensionTestsEnv: { ...bare, PREVIEW_OUT: out, PREVIEW_SIZE: JSON.stringify(SIZE), PREVIEW_TOOLS: path.join(sandbox, 'ud', 'User', 'globalStorage', 'r-spring.decompilator', 'toolchain') },
     });
   } finally {
     fs.rmSync(sandbox, { recursive: true, force: true, maxRetries: 5 });

@@ -1,6 +1,7 @@
 'use strict';
 // Runs inside the VS Code that run.cjs starts: sets each scene, then photographs the virtual screen.
 const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
 const path = require('node:path');
 const vscode = require('vscode');
 
@@ -40,6 +41,18 @@ async function until(what, test, seconds) {
 
 const decompiled = () => vscode.window.activeTextEditor?.document.uri.scheme === 'decompilator';
 
+/** The downloaded tools: the folders with the marker of a finished install. */
+function installed() {
+  const inside = (dir) => {
+    try {
+      return fs.readdirSync(dir).map((f) => path.join(dir, f));
+    } catch {
+      return [];
+    }
+  };
+  return inside(process.env.PREVIEW_TOOLS).filter((tool) => inside(tool).some((version) => fs.existsSync(path.join(version, '.decompilator-tool.json')))).map((tool) => path.basename(tool));
+}
+
 exports.run = async function () {
   const folder = vscode.workspace.workspaceFolders[0].uri;
   const file = (name) => vscode.Uri.joinPath(folder, name);
@@ -59,6 +72,17 @@ exports.run = async function () {
   await tidy('workbench.action.closeSidebar');
   if (!(await run('decompilator.manageTools'))) throw new Error('the tools page did not show the tools');
   await shot('0-tools', tall);
+
+  // Its Install button, pressed with the mouse, as a new user does. The later scenes run with Decompilator's own
+  // default settings, so a question that should not come up any more stops this run. Not in the README; to look at.
+  mouse(1750, 1583, 'click', 1);
+  mouse(1400, 1250);
+  await sleep(1000);
+  await shot('0a-installing', tall);
+  await until('the ten tools', () => installed().length >= 10, 300);
+  console.log(`installed from the page: ${installed().join(', ')}`);
+  await sleep(1500);
+  await shot('0b-installed', tall);
   resize(height);
   await run('workbench.action.closeAllEditors');
   await run('workbench.view.explorer');
