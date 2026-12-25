@@ -60,6 +60,7 @@ async function main() {
     'update.mode': 'none',
     'window.commandCenter': false,
     'workbench.colorTheme': 'Default Dark Modern',
+    'workbench.hover.delay': 60000,
     'workbench.layoutControl.enabled': false,
     'workbench.secondarySideBar.defaultVisibility': 'hidden',
     'workbench.startupEditor': 'none',

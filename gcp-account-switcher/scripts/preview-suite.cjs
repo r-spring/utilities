@@ -5,6 +5,9 @@ const vscode = require('vscode');
 
 const run = (...args) => vscode.commands.executeCommand(...args);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const xdotool = (...args) => execFileSync('xdotool', args.map(String), { encoding: 'utf8' });
+/** The picture, in real pixels at a scale of 2: small enough that the text is readable in a README. */
+const SIZE = [2040, 1240];
 
 exports.run = async function () {
   // The fake gcloud hands out tokens that name their account; answer Google's identity check from them.
@@ -13,16 +16,23 @@ exports.run = async function () {
     return { ok: true, json: async () => ({ email: Buffer.from(token, 'base64').toString() }) };
   };
   const api = await vscode.extensions.getExtension('r-spring.gcp-account-switcher').activate();
-  await vscode.window.showTextDocument(vscode.Uri.file(process.env.PREVIEW_FILE));
+  await vscode.window.showTextDocument(vscode.Uri.file(process.env.PREVIEW_FILE), { preview: false });
   await run('workbench.action.closePanel');
   await run('workbench.action.closeAuxiliaryBar');
   await run('gcpAccountSwitcher.resources.focus');
   await run('gcpAccountSwitcher.resources.refresh');
   await api.checkAccounts({ force: true });
-  // With the first account's row in focus, its buttons show: sign in again, sign out, remove.
   await run('gcpAccountSwitcher.accounts.focus');
-  await run('list.focusFirst');
+  await run('workbench.action.increaseViewSize');
   await run('notifications.clearAll');
-  await sleep(3000);
-  execFileSync('import', ['-window', 'root', process.env.PREVIEW_OUT]);
+  for (const id of xdotool('search', '--onlyvisible', '--name', 'storefront').trim().split('\n')) {
+    xdotool('windowsize', id, ...SIZE);
+    xdotool('windowmove', id, 0, 0);
+  }
+  await sleep(2000);
+  // With the pointer on the first account, its buttons show: sign in again, sign out, remove.
+  xdotool('mousemove', 380, 190);
+  xdotool('mousemove', 375, 203);
+  await sleep(1500);
+  execFileSync('import', ['-window', 'root', '-crop', `${SIZE.join('x')}+0+0`, process.env.PREVIEW_OUT]);
 };
