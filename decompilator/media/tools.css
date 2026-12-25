@@ -32,6 +32,12 @@ main {
   overflow-y: auto;
 }
 
+/* The bar keeps room for a scrollbar as well, so that both line up. */
+main,
+footer {
+  scrollbar-gutter: stable;
+}
+
 main > * {
   max-width: 880px;
   margin-inline: auto;
@@ -340,6 +346,7 @@ label {
 /* The bar that stays in view */
 footer {
   flex: none;
+  overflow: hidden;
   border-top: 1px solid var(--line);
   background: var(--vscode-editorWidget-background);
 }

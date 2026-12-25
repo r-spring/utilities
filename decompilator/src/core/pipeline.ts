@@ -417,16 +417,22 @@ const LANGUAGE_SCORE: Readonly<Record<string, number>> = {
 
 /**
  * The result to open: readable source over listings, the chain of main files (what the
- * file really is) over side files, and deeper over shallower.
+ * file really is) over side files, and deeper over shallower. A file that was opened
+ * further, such as a minified script, is shown as what came out of it, never raw.
  */
 export function chooseOpen(nodes: readonly LayerNode[]): { node: number; file: string } | null {
   const mainChain = (n: LayerNode): boolean => {
     for (let c: LayerNode | undefined = n; c && c.parent !== null; c = nodes[c.parent]) if (!c.main) return false;
     return true;
   };
+  const openedFurther = (n: LayerNode): boolean =>
+    n.children.some((id) => {
+      const c = nodes[id];
+      return c !== undefined && c.path === n.primary && hasOutput(c) && !!c.primary;
+    });
   let best: { node: number; file: string; score: number } | undefined;
   for (const n of nodes) {
-    if (!hasOutput(n) || !n.primary) continue;
+    if (!hasOutput(n) || !n.primary || openedFurther(n)) continue;
     const score = (LANGUAGE_SCORE[n.language ?? ''] ?? (n.language ? 1 : 0)) * 100 + (mainChain(n) ? 50 : 0) + n.depth * 10;
     if (!best || score > best.score) best = { node: n.id, file: n.primary, score };
   }

@@ -16,6 +16,8 @@
 - Tools installed on the page run without a question each time. A tick box on
   the page turns that off, and **Forget Always-Allowed Tools** undoes it.
 - The Decompilator view has a button for the tools.
+- **Decompile Deeply** opens the readable version of a minified script. When
+  an archive's main file was one, it used to open the script as it was.
 
 ## 0.4.2 (2026-12-24)
 

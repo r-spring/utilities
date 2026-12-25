@@ -331,5 +331,10 @@ describe('child selection', () => {
     expect(chooseOpen([node(0, null, 0, 'properties'), node(1, 0, 1, 'java')])).toEqual({ node: 1, file: 'p1' });
     // A packed program: the unpacked main file wins.
     expect(chooseOpen([node(0, null, 0, null), node(1, 0, 1, 'c', true), node(2, 1, 2, 'python', true)])).toEqual({ node: 2, file: 'p2' });
+    // A zip whose main file is a minified script: the readable version, unless there is none.
+    const zip: LayerNode = { ...node(0, null, 0, 'javascript'), primary: 'app.min.js', children: [1] };
+    const script: LayerNode = { ...node(1, 0, 1, 'javascript'), path: 'app.min.js' };
+    expect(chooseOpen([zip, script])).toEqual({ node: 1, file: 'p1' });
+    expect(chooseOpen([zip, { ...script, status: 'failed', primary: null }])).toEqual({ node: 0, file: 'app.min.js' });
   });
 });
