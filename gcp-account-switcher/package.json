@@ -2,7 +2,7 @@
   "name": "gcp-account-switcher",
   "displayName": "GCP Account Switcher",
   "description": "Switch your Google Cloud account, project and application credentials (ADC) from the status bar, for gcloud and for your code. The button Google forgot.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publisher": "r-spring",
   "license": "MIT",
   "icon": "media/icon.png",
