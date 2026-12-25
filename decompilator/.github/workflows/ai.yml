@@ -40,7 +40,8 @@ jobs:
       # javac and jar for the JAR fixture.
       - uses: actions/setup-java@v6
         with:
-          distribution: temurin
+          # The macOS image has no Java 21, so it is downloaded there; Temurin's own site went down for hours once.
+          distribution: ${{ runner.os == 'macOS' && 'zulu' || 'temurin' }}
           java-version: 21
 
       - name: Install
