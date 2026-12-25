@@ -2,7 +2,7 @@
   "name": "decompilator",
   "displayName": "Decompilator",
   "description": "Open the unopenable. Right-click any file to see what it is, then decompile or unpack it: Android and Java, .NET, native programs with Ghidra, Python, JavaScript bundles, WebAssembly, Unity, Flutter and React Native apps, installers and archives.",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "publisher": "r-spring",
   "license": "MIT",
   "icon": "media/icon.png",
