@@ -48,7 +48,7 @@ an empty stub in the bundle.
 ### The MCP server
 
 The MCP server (`dist/mcp.js`) bundles the MCP TypeScript SDK and the libraries
-it needs, listed below; CI (`.github/workflows/ai.yml`) lists what was bundled
+it needs, listed below; CI (`.github/workflows/decompilator-ai.yml`) lists what was bundled
 and fails on a licence outside MIT, ISC, BSD or Apache-2.0, or on a library
 missing from this table.
 
@@ -100,7 +100,7 @@ These build the JavaScript test fixtures (`test/fixtures/js`, pinned in its own
 | Ghidra | 12.2 | Apache-2.0 (its GNU demangler under `GPL/`: GPL-3.0) | https://github.com/NationalSecurityAgency/ghidra | native programs (PE, ELF, Mach-O), when no Ghidra is installed; always asked about, naming its size (about 570 MB) |
 | Cpp2IL | 2022.1.0-pre-release.21 | MIT | https://github.com/SamboyCoding/Cpp2IL | Unity IL2CPP games: rebuilds the assemblies from `global-metadata.dat` and the native binary (self-contained builds for Windows x64, macOS x64 and ARM64, Linux x64 and ARM64) |
 | unluac | 2025.12.23 | MIT | https://sourceforge.net/projects/unluac/ | Lua 5.0 to 5.4 bytecode |
-| LuaJIT Decompiler v2 | 6a8a0ce | MIT | https://github.com/marsinator358/luajit-decompiler-v2; the program is built in this repository's CI (`.github/workflows/tools-bytecode.yml`) from that upstream commit, with a one-line fix described in `BUILD.txt`, and attached to the pre-release `tools-luajit-decompiler-v2-6a8a0ce` | LuaJIT bytecode, Windows only (upstream's own release files are replaced in place, so they cannot be pinned) |
+| LuaJIT Decompiler v2 | 6a8a0ce | MIT | https://github.com/marsinator358/luajit-decompiler-v2; the program is built in this repository's CI (`.github/workflows/decompilator-tools-bytecode.yml`) from that upstream commit, with a one-line fix described in `BUILD.txt`, and attached to the pre-release `tools-luajit-decompiler-v2-6a8a0ce` | LuaJIT bytecode, Windows only (upstream's own release files are replaced in place, so they cannot be pinned) |
 | JPEXS FFDec | 26.6.0 | GPL-3.0-or-later (its library `ffdec_lib`: LGPL-3.0-or-later) | https://github.com/jindrapetrik/jpexs-decompiler | Flash SWF: ActionScript 1, 2 and 3 |
 | heimdall | 0.9.3 | MIT | https://github.com/Jon-Becker/heimdall-rs; the Windows program is built unchanged in this repository's CI from the 0.9.3 tag and attached to the pre-release `tools-heimdall-13ae7cb` (upstream publishes no Windows build) | Ethereum (EVM) bytecode |
 | de4dot | 3.2.0 | GPL-3.0-or-later (its dnlib: MIT) | https://github.com/kant2002/de4dot (the maintained fork; https://github.com/de4dot/de4dot is archived) | cleaning obfuscated .NET assemblies before ILSpy, Windows only (the .NET Framework 4.8 build) |

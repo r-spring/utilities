@@ -12,11 +12,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/r-spring/codex-chat-organizer.git"
+    "url": "https://github.com/r-spring/utilities.git",
+    "directory": "codex-chat-organizer"
   },
-  "homepage": "https://github.com/r-spring/codex-chat-organizer#readme",
+  "homepage": "https://github.com/r-spring/utilities/tree/main/codex-chat-organizer#readme",
   "bugs": {
-    "url": "https://github.com/r-spring/codex-chat-organizer/issues"
+    "url": "https://github.com/r-spring/utilities/issues"
   },
   "keywords": [
     "codex",

@@ -12,7 +12,7 @@ import { FIXTURES, allText, exists, failureMarkers, logger, pipeline, readTexts 
 /**
  * Unpacking in layers with real tools, through the same pipeline the extension runs:
  * installers, packers and archives inside archives, down to the code. Fixtures are
- * built by test/fixtures/layers/build.sh in .github/workflows/layers.yml; every tool
+ * built by test/fixtures/layers/build.sh in .github/workflows/decompilator-layers.yml; every tool
  * is downloaded from its pin.
  */
 

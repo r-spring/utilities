@@ -48,12 +48,13 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/r-spring/decompilator"
+    "url": "https://github.com/r-spring/utilities.git",
+    "directory": "decompilator"
   },
   "bugs": {
-    "url": "https://github.com/r-spring/decompilator/issues"
+    "url": "https://github.com/r-spring/utilities/issues"
   },
-  "homepage": "https://github.com/r-spring/decompilator#readme",
+  "homepage": "https://github.com/r-spring/utilities/tree/main/decompilator#readme",
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",

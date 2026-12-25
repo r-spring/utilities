@@ -20,8 +20,8 @@ dependencies = [
 dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.6"]
 
 [project.urls]
-Homepage = "https://github.com/r-spring/multigmail"
-Issues = "https://github.com/r-spring/multigmail/issues"
+Homepage = "https://github.com/r-spring/utilities/tree/main/multigmail"
+Issues = "https://github.com/r-spring/utilities/issues"
 
 [project.scripts]
 multigmail = "multigmail.cli:main"

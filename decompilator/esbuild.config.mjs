@@ -80,7 +80,7 @@ async function writeNotices(metafile, target) {
 
 // The MCP server (src/mcp): `node dist/mcp.js --allow <folder>`. Same core, no VS Code;
 // it bundles the MCP SDK, which the extension itself never loads. The metafile lists
-// the bundled packages for the licence check in .github/workflows/ai.yml.
+// the bundled packages for the licence check in .github/workflows/decompilator-ai.yml.
 const pkg = JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8'));
 /** @type {import('esbuild').BuildOptions} */
 const mcpOptions = {

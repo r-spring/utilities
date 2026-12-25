@@ -3,7 +3,7 @@
 <a href="https://buymeacoffee.com/r.spring"><img src="https://img.shields.io/badge/Buy_me_a_beer-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a beer"></a>
 <a href="https://ko-fi.com/rspring"><img src="https://img.shields.io/badge/Ko--fi-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support me on Ko-fi"></a>
 <a href="https://github.com/sponsors/r-spring"><img src="https://img.shields.io/badge/Sponsor_on_GitHub-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub"></a>
-<a href="https://github.com/r-spring/reload-button"><img src="https://img.shields.io/badge/Star_this_repo-24292F?style=for-the-badge&logo=github&logoColor=white" alt="Star this repo"></a>
+<a href="https://github.com/r-spring/utilities"><img src="https://img.shields.io/badge/Star_this_repo-24292F?style=for-the-badge&logo=github&logoColor=white" alt="Star this repo"></a>
 </p>
 
 # Reload Button
@@ -37,7 +37,7 @@ Search for **Reload Button** in the Extensions view, or get it from the [VS Code
 
 It works in VS Code 1.95 or later and in editors built on it, such as VSCodium and Cursor. It also works in remote windows (SSH, WSL, dev containers).
 
-To install a release by hand, download the `.vsix` file from the [releases page](https://github.com/r-spring/reload-button/releases) and run **Extensions: Install from VSIX...**.
+To install a release by hand, download the `.vsix` file from the [releases page](https://github.com/r-spring/utilities/releases?q=reload-button) and run **Extensions: Install from VSIX...**.
 
 ## License
 

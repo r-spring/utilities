@@ -1,6 +1,6 @@
 /**
  * Small hand-written bundles in the shapes real bundlers produce, for unit tests. The
- * JavaScript workflow (.github/workflows/js.yml) checks the same code paths on output
+ * JavaScript workflow (.github/workflows/decompilator-js.yml) checks the same code paths on output
  * of the real webpack, esbuild and Rollup.
  */
 

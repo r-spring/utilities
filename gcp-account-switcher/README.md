@@ -3,7 +3,7 @@
 <a href="https://buymeacoffee.com/r.spring"><img src="https://img.shields.io/badge/Buy_me_a_beer-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a beer"></a>
 <a href="https://ko-fi.com/rspring"><img src="https://img.shields.io/badge/Ko--fi-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support me on Ko-fi"></a>
 <a href="https://github.com/sponsors/r-spring"><img src="https://img.shields.io/badge/Sponsor_on_GitHub-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub"></a>
-<a href="https://github.com/r-spring/vscode-gcp-account-switcher"><img src="https://img.shields.io/badge/Star_this_repo-24292F?style=for-the-badge&logo=github&logoColor=white" alt="Star this repo"></a>
+<a href="https://github.com/r-spring/utilities"><img src="https://img.shields.io/badge/Star_this_repo-24292F?style=for-the-badge&logo=github&logoColor=white" alt="Star this repo"></a>
 </p>
 
 <p align="center">
@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://marketplace.visualstudio.com/items?itemName=r-spring.gcp-account-switcher"><img src="https://vsmarketplacebadges.dev/version/r-spring.gcp-account-switcher.svg?label=VS%20Code%20Marketplace" alt="VS Code Marketplace version"></a>
   <a href="https://open-vsx.org/extension/r-spring/gcp-account-switcher"><img src="https://img.shields.io/open-vsx/v/r-spring/gcp-account-switcher?label=Open%20VSX" alt="Open VSX version"></a>
-  <a href="https://github.com/r-spring/vscode-gcp-account-switcher/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/r-spring/vscode-gcp-account-switcher/test.yml?branch=main&label=tests" alt="Tests"></a>
+  <a href="https://github.com/r-spring/utilities/actions/workflows/gcp-account-switcher-test.yml"><img src="https://img.shields.io/github/actions/workflow/status/r-spring/utilities/gcp-account-switcher-test.yml?branch=main&label=tests" alt="Tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
@@ -107,7 +107,7 @@ A fair question for something that sits between you and your cloud bill.
 - **It never sees your password.** You sign in on Google's page, in your own browser, through Google's own `gcloud`.
 - **Your sign-ins stay on your computer**, next to the ones `gcloud` already keeps there.
 - **It reports to nobody.** There is no telemetry. The only request it makes itself goes to Google, to ask whose sign-in a file holds, so that it never mixes up two accounts.
-- **You can check.** [The code](https://github.com/r-spring/vscode-gcp-account-switcher) is open, and the manual lists [what it reads, writes and sends](MANUAL.md#what-it-reads-writes-and-sends).
+- **You can check.** [The code](https://github.com/r-spring/utilities/tree/main/gcp-account-switcher) is open, and the manual lists [what it reads, writes and sends](MANUAL.md#what-it-reads-writes-and-sends).
 
 ## The small print
 
@@ -115,4 +115,4 @@ A fair question for something that sits between you and your cloud bill.
 - Some organizations make everyone sign in again every few hours. That's your administrator, and no extension can talk them out of it.
 - This is an independent project. Google didn't make it and isn't affiliated with it, which is rather the point.
 
-[What's new](CHANGELOG.md) · [What's next](ROADMAP.md) · [The manual](MANUAL.md) · [Bugs and ideas](https://github.com/r-spring/vscode-gcp-account-switcher/issues) · [MIT license](LICENSE)
+[What's new](CHANGELOG.md) · [What's next](ROADMAP.md) · [The manual](MANUAL.md) · [Bugs and ideas](https://github.com/r-spring/utilities/issues) · [MIT license](LICENSE)

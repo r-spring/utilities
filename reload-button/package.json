@@ -12,12 +12,13 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/r-spring/reload-button"
+    "url": "https://github.com/r-spring/utilities.git",
+    "directory": "reload-button"
   },
   "bugs": {
-    "url": "https://github.com/r-spring/reload-button/issues"
+    "url": "https://github.com/r-spring/utilities/issues"
   },
-  "homepage": "https://github.com/r-spring/reload-button#readme",
+  "homepage": "https://github.com/r-spring/utilities/tree/main/reload-button#readme",
   "engines": {
     "vscode": "^1.95.0"
   },

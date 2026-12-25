@@ -278,7 +278,7 @@ pytest -q          # fake Google at httpx transport; callback/MCP tests use loca
 ruff check src tests
 ```
 
-CI (`.github/workflows/ci.yml`) runs the suite on Linux with Python 3.10 to 3.13 and
+CI (`.github/workflows/multigmail-ci.yml`) runs the suite on Linux with Python 3.10 to 3.13 and
 on Windows with 3.13, and lints, for every push to `main` and every pull request. Two of the tests
 launch `python -m multigmail serve` and complete a real MCP stdio handshake, so a
 break in transport, tool registration, or serialization fails CI rather than a client.

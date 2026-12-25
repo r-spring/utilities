@@ -9,7 +9,7 @@ import { ok, pipeline } from './setup.js';
 
 /**
  * Real Hermes bytecode: test/fixtures/mobile/bundle.js compiled by one Hermes compiler per
- * bytecode version (test/fixtures/mobile/hermes.sh, in .github/workflows/mobile.yml), read
+ * bytecode version (test/fixtures/mobile/hermes.sh, in .github/workflows/decompilator-mobile.yml), read
  * by the built-in disassembler through the dispatcher.
  */
 

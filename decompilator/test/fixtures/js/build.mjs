@@ -1,5 +1,5 @@
 // Builds the JavaScript fixtures for test/integration/js.itest.ts. CI only (see
-// .github/workflows/js.yml): run `npm ci` in this folder first, then
+// .github/workflows/decompilator-js.yml): run `npm ci` in this folder first, then
 //
 //   node build.mjs [out dir]        (default: ./out)
 //

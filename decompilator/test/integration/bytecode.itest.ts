@@ -14,7 +14,7 @@ import { REPO, allText, exists, failureMarkers, ok, pipeline, readTexts } from '
 
 /**
  * The bytecode formats with real compilers and real tools: fixtures built by
- * test/fixtures/bytecode/build.sh in CI (.github/workflows/bytecode.yml), decompiled
+ * test/fixtures/bytecode/build.sh in CI (.github/workflows/decompilator-bytecode.yml), decompiled
  * through the same dispatcher the extension uses, every tool downloaded from its pin.
  */
 

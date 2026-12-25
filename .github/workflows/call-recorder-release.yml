@@ -1,0 +1,83 @@
+# Releases Call Recorder whenever main gets a new version in package.json: builds the VSIX, writes
+# SHA256SUMS and creates the GitHub release call-recorder-v<version>. A release that already exists is left as it is.
+# Run it by hand (Actions > Release > Run workflow) with the tag of the version on main to build it
+# when its release was never made.
+#
+# The stores are published by publish.yml, which holds the only store credentials:
+#   gh workflow run publish.yml -R r-spring/utilities -f app=call-recorder -f version=<version>
+name: 'Call Recorder: Release'
+
+on:
+  push:
+    branches: [main]
+    paths: [call-recorder/package.json]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag of the version on main, for example call-recorder-v1.0.0
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: call-recorder-release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: call-recorder
+
+jobs:
+  test:
+    # The tests run first: a commit whose tests fail is not released.
+    permissions:
+      contents: read
+    uses: ./.github/workflows/call-recorder-test.yml
+
+  release:
+    needs: test
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install the locked packaging CLI
+        working-directory: .github/publish
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build and create the release if it is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANTED: ${{ inputs.tag }}
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="call-recorder-v$version"
+          if [[ -n "$WANTED" && "$WANTED" != "$tag" ]]; then
+            echo "::error::$WANTED is not the version on main ($tag)."
+            exit 1
+          fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists; leaving it as it is."
+            exit 0
+          fi
+          asset="call-recorder-$version.vsix"
+          mkdir dist
+          ../.github/publish/node_modules/.bin/vsce package --no-dependencies \
+            --baseContentUrl https://github.com/r-spring/utilities/blob/main/call-recorder --baseImagesUrl https://github.com/r-spring/utilities/raw/main/call-recorder \
+            --out "dist/$asset"
+          (cd dist && sha256sum "$asset" > SHA256SUMS)
+          {
+            awk -v head="## $version" '$0 == head {on = 1; next} on && /^## / {exit} on' CHANGELOG.md
+            printf '\n### Install or update\n\n'
+            printf 'Download `%s` below, then run **Extensions: Install from VSIX...** in VS Code and pick the file. Windows only.\n' "$asset"
+          } > notes.md
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Call Recorder $version" --notes-file notes.md \
+            "dist/$asset" dist/SHA256SUMS

@@ -1,6 +1,6 @@
 import { defineConfig } from '@vscode/test-cli';
 
-// The JavaScript workflow (.github/workflows/js.yml): the packaged extension, unpacked
+// The JavaScript workflow (.github/workflows/decompilator-js.yml): the packaged extension, unpacked
 // from the .vsix into DECOMPILATOR_IT_JS_EXTENSION, in a real VS Code.
 export default defineConfig({
   files: 'out/exthost-js/**/*.test.js',

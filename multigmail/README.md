@@ -3,7 +3,7 @@
 <a href="https://buymeacoffee.com/r.spring"><img src="https://img.shields.io/badge/Buy_me_a_beer-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a beer"></a>
 <a href="https://ko-fi.com/rspring"><img src="https://img.shields.io/badge/Ko--fi-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support me on Ko-fi"></a>
 <a href="https://github.com/sponsors/r-spring"><img src="https://img.shields.io/badge/Sponsor_on_GitHub-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub"></a>
-<a href="https://github.com/r-spring/multigmail"><img src="https://img.shields.io/badge/Star_this_repo-24292F?style=for-the-badge&logo=github&logoColor=white" alt="Star this repo"></a>
+<a href="https://github.com/r-spring/utilities"><img src="https://img.shields.io/badge/Star_this_repo-24292F?style=for-the-badge&logo=github&logoColor=white" alt="Star this repo"></a>
 </p>
 
 <p align="center">
@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/r-spring/multigmail/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/r-spring/multigmail/ci.yml?branch=main&label=tests" alt="Tests"></a>
+  <a href="https://github.com/r-spring/utilities/actions/workflows/multigmail-ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/r-spring/utilities/multigmail-ci.yml?branch=main&label=tests" alt="Tests"></a>
   <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10 or later">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
@@ -59,13 +59,13 @@ It has no way to delete mail, move it to trash or spam, create a forwarding filt
 You need Python 3.10 or later. With [pipx](https://pipx.pypa.io):
 
 ```
-pipx install git+https://github.com/r-spring/multigmail
+pipx install "git+https://github.com/r-spring/utilities#subdirectory=multigmail"
 ```
 
 Or with [uv](https://docs.astral.sh/uv/):
 
 ```
-uv tool install git+https://github.com/r-spring/multigmail
+uv tool install "git+https://github.com/r-spring/utilities#subdirectory=multigmail"
 ```
 
 ## Set up
@@ -145,8 +145,8 @@ multigmail read work:18f2a1b3c4d5e6f7 --thread
 ## More
 
 - [Reference](docs/REFERENCE.md): every tool, setting and limit, Google Workspace domains, and moving to another computer
-- [multidrive](https://github.com/r-spring/multidrive): the same idea for Google Drive
-- [Report a problem](https://github.com/r-spring/multigmail/issues). Leave out email text, addresses and sign-in files.
+- [multidrive](https://github.com/r-spring/utilities/tree/main/multidrive): the same idea for Google Drive
+- [Report a problem](https://github.com/r-spring/utilities/issues). Leave out email text, addresses and sign-in files.
 
 ## Development
 

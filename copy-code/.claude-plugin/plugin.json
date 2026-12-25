@@ -3,8 +3,8 @@
   "version": "1.0.1",
   "description": "Copy and run buttons for the inline code in Claude's replies",
   "author": { "name": "Robert Spring" },
-  "homepage": "https://github.com/r-spring/copy-code",
-  "repository": "https://github.com/r-spring/copy-code",
+  "homepage": "https://github.com/r-spring/utilities/tree/main/copy-code",
+  "repository": "https://github.com/r-spring/utilities/tree/main/copy-code",
   "license": "MIT",
   "userConfig": {
     "extraPrograms": {

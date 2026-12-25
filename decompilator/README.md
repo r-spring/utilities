@@ -3,7 +3,7 @@
 <a href="https://buymeacoffee.com/r.spring"><img src="https://img.shields.io/badge/Buy_me_a_beer-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a beer"></a>
 <a href="https://ko-fi.com/rspring"><img src="https://img.shields.io/badge/Ko--fi-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support me on Ko-fi"></a>
 <a href="https://github.com/sponsors/r-spring"><img src="https://img.shields.io/badge/Sponsor_on_GitHub-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub"></a>
-<a href="https://github.com/r-spring/decompilator"><img src="https://img.shields.io/badge/Star_this_repo-24292F?style=for-the-badge&logo=github&logoColor=white" alt="Star this repo"></a>
+<a href="https://github.com/r-spring/utilities"><img src="https://img.shields.io/badge/Star_this_repo-24292F?style=for-the-badge&logo=github&logoColor=white" alt="Star this repo"></a>
 </p>
 
 <p align="center">
@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://marketplace.visualstudio.com/items?itemName=r-spring.decompilator"><img src="https://vsmarketplacebadges.dev/version/r-spring.decompilator.svg?label=VS%20Code%20Marketplace&color=dc9c1f" alt="VS Code Marketplace version"></a>
   <a href="https://open-vsx.org/extension/r-spring/decompilator"><img src="https://img.shields.io/open-vsx/v/r-spring/decompilator?label=Open%20VSX&color=dc9c1f" alt="Open VSX version"></a>
-  <a href="https://github.com/r-spring/decompilator/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/r-spring/decompilator/ci.yml?branch=main&label=tests" alt="Tests"></a>
+  <a href="https://github.com/r-spring/utilities/actions/workflows/decompilator-ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/r-spring/utilities/decompilator-ci.yml?branch=main&label=tests" alt="Tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
@@ -123,6 +123,6 @@ Agents in VS Code chat can identify, decompile, read and search files with Decom
 
 ## Help and source
 
-Something does not open, or opens wrong? [Report it](https://github.com/r-spring/decompilator/issues) with the text of **Identify File Format**. To build or change it, see [DEVELOPMENT.md](docs/DEVELOPMENT.md); what changed in each version is in the [changelog](CHANGELOG.md).
+Something does not open, or opens wrong? [Report it](https://github.com/r-spring/utilities/issues) with the text of **Identify File Format**. To build or change it, see [DEVELOPMENT.md](docs/DEVELOPMENT.md); what changed in each version is in the [changelog](CHANGELOG.md).
 
 MIT licensed. It began as a rewrite of [tintinweb/vscode-decompiler](https://github.com/tintinweb/vscode-decompiler) and stands on the work of the people behind the tools above.

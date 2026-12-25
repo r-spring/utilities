@@ -2,7 +2,7 @@
 
 Purpose: connector over several Google Drive accounts (MCP server and CLI). Every account
 is read only unless its holder opts in to the write tier. Forked from multigmail
-(https://github.com/r-spring/multigmail). See README.md and docs/REFERENCE.md.
+(https://github.com/r-spring/utilities/tree/main/multigmail). See README.md and docs/REFERENCE.md.
 
 The write tier is deliberately narrow. Do not widen it unless the maintainer asks.
 

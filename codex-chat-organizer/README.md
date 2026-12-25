@@ -3,7 +3,7 @@
 <a href="https://buymeacoffee.com/r.spring"><img src="https://img.shields.io/badge/Buy_me_a_beer-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a beer"></a>
 <a href="https://ko-fi.com/rspring"><img src="https://img.shields.io/badge/Ko--fi-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support me on Ko-fi"></a>
 <a href="https://github.com/sponsors/r-spring"><img src="https://img.shields.io/badge/Sponsor_on_GitHub-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub"></a>
-<a href="https://github.com/r-spring/codex-chat-organizer"><img src="https://img.shields.io/badge/Star_this_repo-24292F?style=for-the-badge&logo=github&logoColor=white" alt="Star this repo"></a>
+<a href="https://github.com/r-spring/utilities"><img src="https://img.shields.io/badge/Star_this_repo-24292F?style=for-the-badge&logo=github&logoColor=white" alt="Star this repo"></a>
 </p>
 
 <p align="center">
@@ -19,7 +19,7 @@
 <p align="center">
   <a href="https://marketplace.visualstudio.com/items?itemName=r-spring.codex-chat-organizer"><img src="https://vsmarketplacebadges.dev/version/r-spring.codex-chat-organizer.svg?label=VS%20Code%20Marketplace" alt="VS Code Marketplace version"></a>
   <a href="https://open-vsx.org/extension/r-spring/codex-chat-organizer"><img src="https://img.shields.io/open-vsx/v/r-spring/codex-chat-organizer?label=Open%20VSX" alt="Open VSX version"></a>
-  <a href="https://github.com/r-spring/codex-chat-organizer/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/r-spring/codex-chat-organizer/ci.yml?branch=main&label=tests" alt="Tests"></a>
+  <a href="https://github.com/r-spring/utilities/actions/workflows/codex-chat-organizer-ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/r-spring/utilities/codex-chat-organizer-ci.yml?branch=main&label=tests" alt="Tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
@@ -57,7 +57,7 @@ From a terminal:
 code --install-extension r-spring.codex-chat-organizer
 ```
 
-Each [release](https://github.com/r-spring/codex-chat-organizer/releases/latest) also carries the `.vsix` file, for **Install from VSIX…**.
+Each [release](https://github.com/r-spring/utilities/releases?q=codex-chat-organizer) also carries the `.vsix` file, for **Install from VSIX…**.
 
 It needs VS Code 1.95 or later and the official [Codex extension](https://marketplace.visualstudio.com/items?itemName=openai.chatgpt).
 

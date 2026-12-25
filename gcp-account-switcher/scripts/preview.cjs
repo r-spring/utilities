@@ -2,7 +2,7 @@
 // Takes the README pictures: the extension in a real VS Code, against the fake gcloud from the integration tests.
 // Every account, project and resource in them is made up. Linux only, inside a virtual screen:
 //   xvfb-run -a -s "-screen 0 2400x1600x24" npm run preview
-// It writes preview/: preview.png and demo.gif for media/, and the single frames. .github/workflows/preview.yml runs it.
+// It writes preview/: preview.png and demo.gif for media/, and the single frames. .github/workflows/gcp-account-switcher-preview.yml runs it.
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');

@@ -1,7 +1,7 @@
 {
   "name": "decompilator-js-fixtures",
   "private": true,
-  "description": "Builds the JavaScript test fixtures in CI (.github/workflows/js.yml). Nothing here ships in the extension.",
+  "description": "Builds the JavaScript test fixtures in CI (.github/workflows/decompilator-js.yml). Nothing here ships in the extension.",
   "license": "MIT",
   "type": "module",
   "scripts": {

@@ -3,8 +3,8 @@
 ## Build from source
 
 ```powershell
-git clone https://github.com/r-spring/decompilator.git
-cd decompilator
+git clone https://github.com/r-spring/utilities.git
+cd utilities/decompilator
 npm install
 npm run build
 code .                   # then press F5 ("Run Extension") to open a test window
@@ -25,7 +25,7 @@ no C++ compiler), run `npm install --ignore-scripts` instead.
   assembly and single-file app with records, async and LINQ; a WebAssembly
   module), checking class and method names and the absence of decompiler error
   markers. CI runs them on Windows, macOS and Linux. Native programs have their
-  own workflow (`.github/workflows/native.yml`): C and C++ test programs built
+  own workflow (`.github/workflows/decompilator-native.yml`): C and C++ test programs built
   with MSVC, clang and gcc, decompiled with Ghidra on all three.
 - Layer tests (`test/integration/layers.itest.ts`, workflow `layers.yml`): an
   NSIS installer holding a .NET DLL, decompiled to C#; an Electron-style
@@ -44,7 +44,7 @@ no C++ compiler), run `npm install --ignore-scripts` instead.
   three compressions; AutoIt scripts compiled with AutoIt's own Aut2Exe (3.3 and
   3.2) on Windows. Each is decompiled with the downloaded tool on Windows, macOS
   and Linux and checked for the original names and strings.
-- Python integration tests (`.github/workflows/python.yml`): a small program
+- Python integration tests (`.github/workflows/decompilator-python.yml`): a small program
   built in CI by `test/fixtures/python/build.sh` with PyInstaller, py2exe,
   Nuitka and Cython on several Python versions, decompiled with the downloaded
   pycdc; the job summary lists, for every name, whether it came back as source,
@@ -52,7 +52,7 @@ no C++ compiler), run `npm install --ignore-scripts` instead.
 - Extension-host test (`npm run test:exthost`): a real VS Code runs Decompile on
   a CRX and a JAR and reads the result back from `decompilator:/`, Decompile
   Deeply on a zip holding a JAR, and opens the tools page (Linux in CI).
-- JavaScript (`.github/workflows/js.yml`): webpack 5, esbuild, Rollup and
+- JavaScript (`.github/workflows/decompilator-js.yml`): webpack 5, esbuild, Rollup and
   javascript-obfuscator build fixtures from `test/fixtures/js/src` in CI. With the
   worker taken from the packaged `.vsix`, unpacked outside the repository, each
   kind of source map must give back the original files byte for byte, the bundles
@@ -64,7 +64,7 @@ on Windows, macOS and Linux.
 
 ## Pictures
 
-The README's pictures are taken by `.github/workflows/preview.yml`: a real VS Code on
+The README's pictures are taken by `.github/workflows/decompilator-preview.yml`: a real VS Code on
 Linux opens the tools page and decompiles small apps built from
 `.github/preview/samples`. The banner is
 `media/readme/banner.html`, photographed 1280 by 400 pixels at a scale of 1.25.

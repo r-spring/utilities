@@ -12,11 +12,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/r-spring/vscode-gcp-account-switcher.git"
+    "url": "https://github.com/r-spring/utilities.git",
+    "directory": "gcp-account-switcher"
   },
-  "homepage": "https://github.com/r-spring/vscode-gcp-account-switcher#readme",
+  "homepage": "https://github.com/r-spring/utilities/tree/main/gcp-account-switcher#readme",
   "bugs": {
-    "url": "https://github.com/r-spring/vscode-gcp-account-switcher/issues"
+    "url": "https://github.com/r-spring/utilities/issues"
   },
   "engines": {
     "vscode": "^1.90.0"

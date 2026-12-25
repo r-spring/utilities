@@ -12,12 +12,13 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/r-spring/call-recorder"
+    "url": "https://github.com/r-spring/utilities.git",
+    "directory": "call-recorder"
   },
   "bugs": {
-    "url": "https://github.com/r-spring/call-recorder/issues"
+    "url": "https://github.com/r-spring/utilities/issues"
   },
-  "homepage": "https://github.com/r-spring/call-recorder#readme",
+  "homepage": "https://github.com/r-spring/utilities/tree/main/call-recorder#readme",
   "engines": {
     "vscode": "^1.95.0"
   },

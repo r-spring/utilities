@@ -12,7 +12,7 @@ import { Toolbox } from '../../src/core/toolchain/toolbox.js';
 import { FIXTURES, REPO, TOOLCHAIN, logger, ok, pipeline } from './setup.js';
 
 /**
- * Ghidra on native programs compiled in CI (.github/workflows/native.yml) by
+ * Ghidra on native programs compiled in CI (.github/workflows/decompilator-native.yml) by
  * test/fixtures/native/build.sh and build-msvc.ps1: gcc on Linux, clang on macOS,
  * MSVC with and without a PDB on Windows.
  *

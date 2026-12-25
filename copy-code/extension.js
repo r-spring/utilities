@@ -20,7 +20,7 @@ const { SHELLS, bridgeFile, parseRun, tokenOf } = require("./core");
 
 const BRIDGE_DIR = path.join(os.homedir(), ".copy-code");
 const BRIDGE_FILE = path.join(BRIDGE_DIR, "bridge.json");
-const INSTALL_MOD = "claude plugin install copy-code --marketplace r-spring/copy-code";
+const INSTALL_MOD = "claude plugin install copy-code --marketplace r-spring/utilities";
 const ASKED_KEY = "copyCode.askedToInstallMod";
 const IS_WINDOWS = process.platform === "win32";
 

@@ -1,0 +1,16 @@
+{
+  "name": "r-spring-utilities",
+  "owner": {
+    "name": "Robert Spring"
+  },
+  "metadata": {
+    "description": "Claude Code mods from r-spring/utilities"
+  },
+  "plugins": [
+    {
+      "name": "copy-code",
+      "source": "./copy-code",
+      "description": "Copy and run buttons for the inline code in Claude's replies"
+    }
+  ]
+}

@@ -12,12 +12,13 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/r-spring/copy-code"
+    "url": "https://github.com/r-spring/utilities.git",
+    "directory": "copy-code"
   },
   "bugs": {
-    "url": "https://github.com/r-spring/copy-code/issues"
+    "url": "https://github.com/r-spring/utilities/issues"
   },
-  "homepage": "https://github.com/r-spring/copy-code#readme",
+  "homepage": "https://github.com/r-spring/utilities/tree/main/copy-code#readme",
   "engines": {
     "vscode": "^1.95.0"
   },

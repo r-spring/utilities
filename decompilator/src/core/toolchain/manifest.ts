@@ -540,7 +540,7 @@ export const MANIFEST: ToolManifest = {
   // ───────────────────────────── Python ─────────────────────────────
 
   // pycdc and pycdas publish no binaries, so this repository builds them from a pinned
-  // upstream commit (.github/workflows/tools-pycdc.yml) and attaches them, with the exact
+  // upstream commit (.github/workflows/decompilator-tools-pycdc.yml) and attaches them, with the exact
   // source, to the helper pre-release tools-pycdc-b4289760. macOS gets one universal build.
   // Run as their own processes. Hashes: GitHub digest, equal to the release's SHA256SUMS.txt.
   pycdc: {
@@ -653,7 +653,7 @@ export const MANIFEST: ToolManifest = {
 
   // LuaJIT Decompiler v2 is Windows-only (MSVC, Windows API), and its own release assets
   // are replaced in place, so they cannot be pinned. This zip is built in this
-  // repository's CI (.github/workflows/tools-bytecode.yml) from
+  // repository's CI (.github/workflows/decompilator-tools-bytecode.yml) from
   // upstream commit 6a8a0cec48fdf175dddaca5d3fbfe3aa59b5550a, with the one-line change
   // described there, and holds the program, its MIT licence and BUILD.txt.
   // Hash: GitHub digest of the helper pre-release asset.
@@ -720,7 +720,7 @@ export const MANIFEST: ToolManifest = {
   // heimdall publishes single binaries for Linux and macOS, none for Windows.
   // Hashes: GitHub digests of the 0.9.3 release assets (tag commit 13ae7cb0).
   // Windows: built from that same tag commit in this repository's CI
-  // (.github/workflows/tools-bytecode.yml, unchanged source, static CRT) and attached to
+  // (.github/workflows/decompilator-tools-bytecode.yml, unchanged source, static CRT) and attached to
   // the helper pre-release tools-heimdall-13ae7cb; hash: GitHub digest of that asset.
   heimdall: {
     id: 'heimdall',

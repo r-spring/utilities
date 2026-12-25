@@ -3,7 +3,7 @@
 <a href="https://buymeacoffee.com/r.spring"><img src="https://img.shields.io/badge/Buy_me_a_beer-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a beer"></a>
 <a href="https://ko-fi.com/rspring"><img src="https://img.shields.io/badge/Ko--fi-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support me on Ko-fi"></a>
 <a href="https://github.com/sponsors/r-spring"><img src="https://img.shields.io/badge/Sponsor_on_GitHub-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub"></a>
-<a href="https://github.com/r-spring/copy-code"><img src="https://img.shields.io/badge/Star_this_repo-24292F?style=for-the-badge&logo=github&logoColor=white" alt="Star this repo"></a>
+<a href="https://github.com/r-spring/utilities"><img src="https://img.shields.io/badge/Star_this_repo-24292F?style=for-the-badge&logo=github&logoColor=white" alt="Star this repo"></a>
 </p>
 
 <img src="media/icon.png" width="96" alt="Copy Code icon">
@@ -57,13 +57,13 @@ You need Claude Code 2.1.275 or later.
 2. The extension offers to install the mod. Say yes, or run this yourself in a terminal:
 
    ```
-   claude plugin install copy-code --marketplace r-spring/copy-code
+   claude plugin install copy-code --marketplace r-spring/utilities
    ```
 
    In a Claude Code terminal session the same thing is:
 
    ```
-   /plugin install copy-code --marketplace r-spring/copy-code
+   /plugin install copy-code --marketplace r-spring/utilities
    ```
 
    Answer `y` to add the marketplace, then pick a scope.
