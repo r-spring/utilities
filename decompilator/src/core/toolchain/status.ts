@@ -3,7 +3,7 @@ import type { DownloadInfo, InstalledTool } from './manager.js';
 import { DECOMPILER_JAVA_MIN, ILSPY_DOTNET_MIN, hasLargeDownload, type Lookup, type Toolbox } from './toolbox.js';
 import { bytecodeToolSpecs, lookupManagedTool } from './bytecodeTools.js';
 
-/** One line of "Decompilator: Manage Tools". */
+/** One tool in "Decompilator: Manage Tools". */
 export interface ToolRow {
   key: string;
   label: string;

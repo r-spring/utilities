@@ -17,6 +17,7 @@ import type {
 import { UserError, errorMessage, nullProgress } from './types.js';
 import { detectFile } from './detect/index.js';
 import type { HandlerRegistry } from './registry.js';
+import type { DownloadInfo } from './toolchain/manager.js';
 import { DownloadDeclinedError } from './toolchain/toolbox.js';
 import { folderStats, type CacheEntry, type ResultCache, type ResultRecord } from './cache.js';
 import { sha256File } from './util/hash.js';
@@ -26,14 +27,24 @@ export interface ConfirmRequest {
   tool: ExternalTool;
   handler: Handler;
   filePath: string;
+  /** What has to be downloaded first, when the tool is not on this computer. */
+  downloads: readonly DownloadInfo[];
 }
+
+/**
+ * - `true`: run the tool. A download it needs is asked about separately.
+ * - `'download'`: run it, and get what `downloads` lists without asking again.
+ * - `false`: do not run it; the next handler is tried.
+ * - `'stop'`: end the whole run.
+ */
+export type ConfirmAnswer = boolean | 'download' | 'stop';
 
 export interface DispatcherDeps {
   registry: HandlerRegistry;
   env: HandlerEnvironment;
   cache: ResultCache;
-  /** Asked before a handler starts an external program. Resolve false to skip it. */
-  confirmExternal?: ((req: ConfirmRequest) => Promise<boolean>) | undefined;
+  /** Asked before a handler starts an external program. */
+  confirmExternal?: ((req: ConfirmRequest) => Promise<ConfirmAnswer>) | undefined;
   /** Parent folder for per-run scratch folders. Defaults to the OS temp folder. */
   tempRoot?: string | undefined;
   extensionVersion?: string | undefined;
@@ -66,6 +77,8 @@ export interface RunSession {
   declinedTools: Set<string>;
   /** Handlers whose download the user refused for this run. */
   declinedHandlers: Set<string>;
+  /** The user ended the run from a prompt; files not reached yet are left alone. */
+  stopped?: boolean | undefined;
 }
 
 export function newSession(): RunSession {
@@ -215,18 +228,28 @@ export class Dispatcher {
         attempts.push({ ...base, outcome: 'declined', reason: `You declined what ${h.displayName} needs earlier in this run.` });
         continue;
       }
+      const downloads = availability.downloads ?? [];
+      let runEnv = env;
       if (h.externalTool && this.deps.confirmExternal && !session?.allowedTools.has(h.externalTool.id)) {
         if (declinedExternal || session?.declinedTools.has(h.externalTool.id)) {
           attempts.push({ ...base, outcome: 'skipped', reason: `You chose not to run ${h.externalTool.name} in this run.` });
           continue;
         }
-        if (!(await this.deps.confirmExternal({ tool: h.externalTool, handler: h, filePath }))) {
+        const answer = await this.deps.confirmExternal({ tool: h.externalTool, handler: h, filePath, downloads });
+        if (answer === 'stop') {
+          if (session) session.stopped = true;
+          attempts.push({ ...base, outcome: 'declined', reason: 'You ended the run.' });
+          return { status: 'cancelled', attempts };
+        }
+        if (!answer) {
           declinedExternal = true;
           session?.declinedTools.add(h.externalTool.id);
           attempts.push({ ...base, outcome: 'declined', reason: `You chose not to run ${h.externalTool.name}.` });
           continue;
         }
         session?.allowedTools.add(h.externalTool.id);
+        // The yes covers these downloads, for this handler on this file, and nothing after it.
+        if (answer === 'download') runEnv = { ...env, toolbox: env.toolbox.withApproved(downloads.map((d) => d.id)) };
       }
 
       logger.info(`${name}: running ${h.id} for format ${c.format.id}`);
@@ -245,7 +268,7 @@ export class Dispatcher {
           tempDir,
           signal,
           progress,
-          env,
+          env: runEnv,
           fresh: opts.ignoreCache === true,
           budget: opts.budget,
         });

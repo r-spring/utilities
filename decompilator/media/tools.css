@@ -1,0 +1,384 @@
+/* The "Decompilator Tools" page. Colours come from the user's VS Code theme. */
+:root {
+  --line: var(--vscode-widget-border, var(--vscode-panel-border, var(--vscode-contrastBorder, transparent)));
+  --soft: var(--vscode-descriptionForeground);
+  --good: var(--vscode-testing-iconPassed, var(--vscode-charts-green));
+  --bad: var(--vscode-errorForeground);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  margin: 0;
+  padding: 0;
+  color: var(--vscode-foreground);
+  background: var(--vscode-editor-background);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+  line-height: 1.5;
+}
+
+main {
+  flex: 1;
+  overflow-y: auto;
+}
+
+main > * {
+  max-width: 880px;
+  margin-inline: auto;
+  padding-inline: 24px;
+}
+
+header {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  padding-top: 28px;
+}
+
+h1 {
+  margin: 0 0 4px;
+  font-size: 1.85em;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+h2 {
+  margin-top: 28px;
+  margin-bottom: 8px;
+  font-size: 1.15em;
+  font-weight: 600;
+}
+
+p {
+  margin-top: 0;
+  margin-bottom: 0;
+  text-wrap: pretty;
+}
+
+.hint,
+.files,
+.badge,
+summary,
+dt,
+#lines {
+  color: var(--soft);
+}
+
+.hint {
+  margin-bottom: 8px;
+}
+
+.builtin {
+  margin-top: 18px;
+}
+
+.notice {
+  width: calc(100% - 48px);
+  max-width: 832px;
+  margin-top: 18px;
+  padding: 10px 14px;
+  border-left: 3px solid var(--vscode-focusBorder);
+  background: var(--vscode-editorWidget-background);
+}
+
+.checking > .found {
+  display: none;
+}
+
+code {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.95em;
+  color: inherit;
+  background: none;
+  overflow-wrap: anywhere;
+}
+
+a {
+  color: var(--vscode-textLink-foreground);
+  overflow-wrap: anywhere;
+}
+
+/* Buttons */
+button {
+  padding: 5px 12px;
+  border: 1px solid var(--vscode-button-border, transparent);
+  border-radius: 4px;
+  font: inherit;
+  cursor: pointer;
+}
+
+#quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+#quick [aria-pressed='true'] {
+  border-color: var(--vscode-focusBorder);
+}
+
+#quick button,
+.second {
+  color: var(--vscode-button-secondaryForeground);
+  background: var(--vscode-button-secondaryBackground);
+}
+
+#quick button:hover,
+.second:hover {
+  background: var(--vscode-button-secondaryHoverBackground);
+}
+
+.first {
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+}
+
+.first:hover {
+  background: var(--vscode-button-hoverBackground);
+}
+
+.first,
+.second {
+  padding: 7px 18px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  color: var(--vscode-textLink-foreground);
+  background: none;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 2px;
+}
+
+input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--vscode-button-background);
+}
+
+/* What can be opened */
+#recommended,
+#more,
+#runtimes {
+  display: grid;
+  gap: 8px;
+}
+
+.pack,
+.alone {
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--vscode-editorWidget-background);
+}
+
+.pack.ticked {
+  box-shadow: inset 3px 0 0 var(--vscode-focusBorder);
+}
+
+.head {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.head .name {
+  font-weight: 600;
+}
+
+.pack > .head .name {
+  font-size: 1.08em;
+}
+
+.head .files {
+  min-width: 0;
+}
+
+.head .badge {
+  margin-left: auto;
+  padding-left: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mark {
+  flex: none;
+  width: 16px;
+  text-align: center;
+  color: var(--good);
+}
+
+.ready > .head .badge {
+  color: var(--good);
+}
+
+.failed > .head .badge,
+.problem {
+  color: var(--bad);
+}
+
+.about {
+  padding-left: 26px;
+}
+
+.about p + p {
+  margin-top: 2px;
+}
+
+details {
+  margin-top: 6px;
+}
+
+summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.tools {
+  display: grid;
+  gap: 14px;
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 14px;
+  margin: 6px 0 0;
+}
+
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 6px;
+}
+
+progress {
+  display: block;
+  width: 100%;
+  height: 3px;
+  border: 0;
+  appearance: none;
+  background: var(--line);
+}
+
+progress::-webkit-progress-bar {
+  background: var(--line);
+}
+
+progress::-webkit-progress-value {
+  background: var(--vscode-progressBar-background);
+  transition: width 0.2s linear;
+}
+
+/* The rest of the page */
+fieldset {
+  display: grid;
+  gap: 6px;
+  border: 0;
+  padding-block: 0;
+}
+
+label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.facts {
+  display: grid;
+  gap: 5px;
+  margin-block: 0;
+  padding-left: 42px;
+}
+
+.folder {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: baseline;
+  margin-top: 12px;
+  padding-bottom: 32px;
+}
+
+/* The bar that stays in view */
+footer {
+  flex: none;
+  border-top: 1px solid var(--line);
+  background: var(--vscode-editorWidget-background);
+}
+
+.row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 12px 24px;
+}
+
+.said {
+  flex: 1;
+  min-width: 0;
+}
+
+#headline {
+  font-size: 1.08em;
+  font-variant-numeric: tabular-nums;
+}
+
+#allowLabel {
+  margin-top: 6px;
+}
+
+@media (max-width: 560px) {
+  .row {
+    flex-wrap: wrap;
+  }
+
+  .said {
+    flex-basis: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  progress::-webkit-progress-value {
+    transition: none;
+  }
+}

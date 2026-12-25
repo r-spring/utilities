@@ -188,6 +188,18 @@ export class Toolbox {
     return this.manager?.platform ?? currentPlatform(this.os);
   }
 
+  /**
+   * This toolbox for one run, after the user agreed to exactly these downloads (manifest
+   * ids): it gets them without asking again, and still asks about any other.
+   */
+  withApproved(ids: readonly string[]): Toolbox {
+    const ask = this.opts.confirmDownload;
+    return new Toolbox({
+      ...this.opts,
+      confirmDownload: (req) => (req.downloads.every((d) => ids.includes(d.id)) ? Promise.resolve(true) : ask ? ask(req) : Promise.resolve(false)),
+    });
+  }
+
   private exe(name: string): string {
     return this.os === 'win32' ? `${name}.exe` : name;
   }

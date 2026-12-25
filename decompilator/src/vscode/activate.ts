@@ -14,8 +14,9 @@ import { readConfig } from './config.js';
 import { CacheFileSystemProvider, SCHEME, cachePathFor, outputUri } from './fsProvider.js';
 import { REPORT_SCHEME, ReportProvider } from './reports.js';
 import { LayerTreeNode, PathNode, ResultNode, ResultsTreeProvider, VIEW_ID } from './resultsView.js';
-import { createConfirm, createDownloadConfirm, forgetAllowedTools } from './confirm.js';
-import { clearTools, manageTools } from './tools.js';
+import { allowTools, createConfirm, createDownloadConfirm, forgetAllowedTools } from './confirm.js';
+import { clearTools } from './tools.js';
+import { ToolsPage } from './toolsPage.js';
 import { registerAi } from './ai.js';
 import { GhidraProjectStore } from '../core/native/ghidraProject.js';
 import { GhidraSessions } from '../core/native/ghidraSession.js';
@@ -62,7 +63,29 @@ export function activate(context: vscode.ExtensionContext): void {
   };
   const registry = new HandlerRegistry();
   for (const h of createDefaultHandlers()) registry.register(h);
-  const dispatcher = new Dispatcher({ registry, env, cache, confirmExternal: createConfirm(context), extensionVersion: version });
+  const toolsPage = new ToolsPage({
+    toolbox,
+    manager,
+    logger,
+    media: vscode.Uri.joinPath(context.extensionUri, 'media'),
+    allowTools: (ids) => allowTools(context, ids),
+  });
+  context.subscriptions.push(toolsPage);
+  /** The downloads a run waited for when the user picked "Choose Tools…" instead; asking for them forgets them. */
+  let chosenInstead: readonly string[] | undefined;
+  const takeChosenInstead = (): readonly string[] | undefined => {
+    const ids = chosenInstead;
+    chosenInstead = undefined;
+    return ids;
+  };
+  const confirmExternal = createConfirm(context, {
+    storageDir: toolchainDir,
+    chooseTools: (ids) => {
+      chosenInstead = ids;
+      void toolsPage.open(ids);
+    },
+  });
+  const dispatcher = new Dispatcher({ registry, env, cache, confirmExternal, extensionVersion: version });
 
   const fsProvider = new CacheFileSystemProvider(cache.root, nativePendingResolver(nativeSessions, cache, logger));
   const reports = new ReportProvider();
@@ -199,9 +222,11 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
 
-  const runDecompile = async (uri: vscode.Uri, opts: Pick<LayeredOptions, 'mode' | 'handlerId' | 'ignoreCache'>): Promise<void> => {
+  /** False when the user went to the tools page instead: files after this one are left alone. */
+  const runDecompile = async (uri: vscode.Uri, opts: Pick<LayeredOptions, 'mode' | 'handlerId' | 'ignoreCache'>): Promise<boolean> => {
     const name = path.basename(uri.fsPath);
     const deep = readConfig().deep;
+    takeChosenInstead();
     const outcome = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title: `Decompilator${opts.mode === 'deep' ? ' (deeply)' : ''}: ${name}`, cancellable: true },
       async (progress, token) => {
@@ -220,7 +245,17 @@ export function activate(context: vscode.ExtensionContext): void {
         }
       },
     );
+    const waitsFor = takeChosenInstead();
+    if (outcome.status === 'cancelled' && waitsFor) {
+      toolsPage.offer(name, waitsFor, () => runDecompile(uri, opts));
+      return false;
+    }
     await showOutcome(name, outcome);
+    return true;
+  };
+
+  const runEach = async (targets: readonly vscode.Uri[], opts: Parameters<typeof runDecompile>[1]): Promise<void> => {
+    for (const target of targets) if (!(await runDecompile(target, opts))) return;
   };
 
   const describeAvailability = (c: CandidateInfo): string =>
@@ -232,10 +267,11 @@ export function activate(context: vscode.ExtensionContext): void {
     context.subscriptions.push(
       vscode.commands.registerCommand(id, async (...args: unknown[]) => {
         try {
-          await fn(...args);
+          return await fn(...args);
         } catch (err) {
           logger.error(`${id}: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
           void vscode.window.showErrorMessage(`Decompilator: ${errorMessage(err)}`);
+          return undefined;
         }
       }),
     );
@@ -245,17 +281,17 @@ export function activate(context: vscode.ExtensionContext): void {
 
   register('decompilator.decompile', async (uri, uris) => {
     if (!requireTrust()) return;
-    for (const target of await resolveTargets(uri, uris, true)) await runDecompile(target, { mode: 'follow' });
+    await runEach(await resolveTargets(uri, uris, true), { mode: 'follow' });
   });
 
   register('decompilator.decompileDeeply', async (uri, uris) => {
     if (!requireTrust()) return;
-    for (const target of await resolveTargets(uri, uris, true)) await runDecompile(target, { mode: 'deep' });
+    await runEach(await resolveTargets(uri, uris, true), { mode: 'deep' });
   });
 
   register('decompilator.decompileAgain', async (uri, uris) => {
     if (!requireTrust()) return;
-    for (const target of await resolveTargets(uri, uris, true)) await runDecompile(target, { mode: 'follow', ignoreCache: true });
+    await runEach(await resolveTargets(uri, uris, true), { mode: 'follow', ignoreCache: true });
   });
 
   register('decompilator.decompileWithChoice', async (uri) => {
@@ -320,9 +356,11 @@ export function activate(context: vscode.ExtensionContext): void {
     );
   });
 
-  register('decompilator.manageTools', () => manageTools(toolbox, manager, logger));
+  register('decompilator.manageTools', () => toolsPage.open());
 
-  register('decompilator.clearTools', () => clearTools(manager));
+  register('decompilator.clearTools', async () => {
+    if (await clearTools(manager)) toolsPage.refresh();
+  });
 
   register('decompilator.results.refresh', () => tree.refresh());
 
@@ -412,6 +450,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (e.affectsConfiguration('decompilator.cache.maxSizeMB')) {
         void cache.evict().then(() => tree.refresh());
       }
+      if (e.affectsConfiguration('decompilator')) toolsPage.refresh();
     }),
   );
   const startup = setTimeout(() => {

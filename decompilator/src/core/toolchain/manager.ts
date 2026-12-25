@@ -60,9 +60,13 @@ export interface DownloadInfo {
   license: string;
 }
 
+/** Where an install is, as numbers, for a progress bar. */
+export type InstallStep = { step: 'waiting' } | { step: 'downloading'; received: number; total: number } | { step: 'unpacking' };
+
 export interface InstallOptions {
   signal?: AbortSignal | undefined;
   onProgress?: ((message: string) => void) | undefined;
+  onStep?: ((step: InstallStep) => void) | undefined;
   fetchImpl?: typeof fetch | undefined;
 }
 
@@ -226,6 +230,7 @@ export class ToolchainManager {
               if (now - lastReport < 250 && received < total) return;
               lastReport = now;
               opts.onProgress?.(`downloading ${entry.name}: ${mbText(received)} of ${mbText(total)}`);
+              opts.onStep?.({ step: 'downloading', received, total });
             },
           });
           this.logger.info(`${entry.name} ${entry.version}: size and SHA-256 verified`);
@@ -233,6 +238,7 @@ export class ToolchainManager {
           const content = path.join(staging, 'content');
           await fs.mkdir(content, { recursive: true });
           opts.onProgress?.(`unpacking ${entry.name}…`);
+          opts.onStep?.({ step: 'unpacking' });
           let written: string[] = [];
           if (dl.archive === 'none') {
             await fs.rename(file, path.join(content, ...dl.entry.split('/')));
@@ -290,7 +296,13 @@ export class ToolchainManager {
         this.logger.info(`${entry.name} ${entry.version} installed in ${finalDir}`);
         return done;
       },
-      { signal: opts.signal, onWait: () => opts.onProgress?.(`waiting for another window that is downloading ${entry.name}…`) },
+      {
+        signal: opts.signal,
+        onWait: () => {
+          opts.onProgress?.(`waiting for another window that is downloading ${entry.name}…`);
+          opts.onStep?.({ step: 'waiting' });
+        },
+      },
     );
   }
 
@@ -301,7 +313,7 @@ export class ToolchainManager {
    */
   private async unpackWithHelper(name: string, dl: ToolDownload, file: string, content: string, opts: InstallOptions): Promise<string[]> {
     if (!dl.extractWith) throw new UserError(`${name}: the pinned download names no tool to unpack it with.`);
-    const helper = await this.install(dl.extractWith, opts);
+    const helper = await this.install(dl.extractWith, { ...opts, onStep: undefined });
     const r = await runProcess(helper.entry, {
       args: ['x', '-y', '-bd', '-bso0', '-bsp0', `-o${content}`, file],
       timeoutMs: 5 * 60 * 1000,

@@ -300,7 +300,7 @@ export async function runLayers(dispatcher: Dispatcher, deps: DispatcherDeps, fi
       signal.removeEventListener('abort', onAbort);
     }
     node.timings.runMs = Date.now() - tRun;
-    if (signal.aborted) throw new Cancelled();
+    if (signal.aborted || session.stopped) throw new Cancelled();
     if (out.status === 'cancelled') {
       node.status = 'timeout';
       node.reason = `Stopped after ${Math.round(nodeLimit / 60000)} minute(s), the time limit for one file ("decompilator.deep.maxMinutesPerFile").`;

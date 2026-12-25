@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src {{source}}; style-src {{source}}; script-src 'nonce-{{nonce}}';">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Decompilator Tools</title>
+  <link rel="stylesheet" href="{{media}}/tools.css">
+</head>
+<body>
+  <main id="page" class="checking">
+    <header>
+      <img src="{{media}}/icon.png" width="64" height="64" alt="">
+      <div>
+        <h1>What do you want to open?</h1>
+        <p>Decompilator opens many files by itself. For the rest it uses free tools made by other people. Tick what you need: nothing is downloaded before you press Install, and you can come back here at any time.</p>
+      </div>
+    </header>
+
+    <p class="notice" id="notice" hidden></p>
+
+    <p class="builtin"><b>Works right away, nothing to install:</b> ZIP files and everything built on them (browser and editor extensions, Office files, Android packages), Electron apps, JavaScript bundles and source maps, AutoIt programs, and the readable parts of React Native and Flutter apps.</p>
+
+    <div class="found" id="quick" role="group" aria-label="Tick"></div>
+
+    <h2 class="found">Recommended</h2>
+    <div class="found" id="recommended"></div>
+
+    <h2 class="found">More</h2>
+    <div class="found" id="more"></div>
+
+    <h2 class="found">What the tools run on</h2>
+    <p class="found hint">You never have to choose these. One comes along only when a tool you ticked needs it and this computer has no suitable copy.</p>
+    <div class="found" id="runtimes"></div>
+
+    <h2>When a file needs a tool you do not have</h2>
+    <fieldset>
+      <label><input type="radio" name="auto" id="ask"> Ask me first, with the tool’s name, size and address</label>
+      <label><input type="radio" name="auto" id="auto"> Download it without asking (Ghidra is still asked about, because of its size)</label>
+    </fieldset>
+
+    <h2>What happens on this computer</h2>
+    <ul class="facts">
+      <li><b>One folder.</b> Everything is kept in the folder below. No administrator rights, no change to your <code>PATH</code> or to other programs.</li>
+      <li><b>Every download is checked</b> against the exact size and SHA-256 written into this extension. A file that differs is deleted and never run.</li>
+      <li><b>What you already have is used first,</b> and never changed.</li>
+      <li><b>Nothing starts by itself.</b> A tool runs only when you open a file with it, with your user rights.</li>
+      <li><b>Nothing you open is uploaded.</b> The only connections are the downloads listed on this page.</li>
+      <li><b>Easy to undo.</b> Remove one tool or all of them here. Do that before you uninstall Decompilator: VS Code can leave the folder behind.</li>
+    </ul>
+    <div class="folder">
+      <code id="folder"></code>
+      <span id="ondisk"></span>
+      <button type="button" class="link" id="showFolder">Show Folder</button>
+      <button type="button" class="link" id="removeAll">Remove All Downloaded Tools…</button>
+    </div>
+  </main>
+
+  <footer id="bar" hidden>
+    <progress id="progress" max="100" value="0" aria-label="Installing"></progress>
+    <div class="row">
+      <div class="said">
+        <b id="headline"></b>
+        <div id="lines" role="status"></div>
+        <label id="allowLabel"><input type="checkbox" id="allow"> Run the tools I install here without asking each time</label>
+      </div>
+      <button type="button" class="first" id="resume"></button>
+      <button type="button" class="first" id="go"></button>
+    </div>
+  </footer>
+  <script nonce="{{nonce}}" src="{{media}}/tools.js"></script>
+</body>
+</html>
