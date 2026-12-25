@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+.multidrive/
+*.enc
+client_secret*.json
+service_account*.json
+LIVE-VERSION.md
