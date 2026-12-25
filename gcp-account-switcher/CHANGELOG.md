@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1 - 2026-12-24
+
+- The VS Code Marketplace badge on the store page works again. The service that drew it had retired it, which made the page say "retired badge". The extension itself is unchanged.
+
 ## 0.6.0 - 2026-12-24
 
 - **Sign out of an account** from its row in the Accounts view, or with **GCP: Sign Out...**. This ends its gcloud sign-in and deletes the application credentials saved for its profiles. The profiles stay, so signing in again brings everything back.

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://marketplace.visualstudio.com/items?itemName=r-spring.gcp-account-switcher"><img src="https://img.shields.io/visual-studio-marketplace/v/r-spring.gcp-account-switcher?label=VS%20Code%20Marketplace" alt="VS Code Marketplace version"></a>
+  <a href="https://marketplace.visualstudio.com/items?itemName=r-spring.gcp-account-switcher"><img src="https://vsmarketplacebadges.dev/version/r-spring.gcp-account-switcher.svg?label=VS%20Code%20Marketplace" alt="VS Code Marketplace version"></a>
   <a href="https://open-vsx.org/extension/r-spring/gcp-account-switcher"><img src="https://img.shields.io/open-vsx/v/r-spring/gcp-account-switcher?label=Open%20VSX" alt="Open VSX version"></a>
   <a href="https://github.com/r-spring/vscode-gcp-account-switcher/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/r-spring/vscode-gcp-account-switcher/test.yml?branch=main&label=tests" alt="Tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
