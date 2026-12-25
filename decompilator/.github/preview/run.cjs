@@ -1,7 +1,7 @@
 'use strict';
 // Takes the README pictures: Decompilator in a real VS Code, on small apps built from samples/ (all made up).
 // Linux only, inside a virtual screen, after `npm run build`; .github/workflows/preview.yml runs it:
-//   xvfb-run -a -s "-screen 0 2400x1600x24" node .github/preview/run.cjs
+//   xvfb-run -a -s "-screen 0 2400x2000x24" node .github/preview/run.cjs
 // It writes preview/: tools.png, demo.gif and deep.png for media/readme/, and the single frames.
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -14,7 +14,7 @@ const root = path.resolve(__dirname, '..', '..');
 const samples = path.join(__dirname, 'samples');
 const out = path.join(root, 'preview');
 /** Two real pixels for each VS Code pixel; the title bar (35 high) is cut off. */
-const SIZE = { width: 2040, height: 1330, titleBar: 70 };
+const SIZE = { width: 2040, height: 1330, tall: 1810, titleBar: 70 };
 
 const exec = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: 'inherit', ...opts });
 

@@ -4,7 +4,7 @@ const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 const vscode = require('vscode');
 
-const { width, height, titleBar } = JSON.parse(process.env.PREVIEW_SIZE);
+const { width, height, tall, titleBar } = JSON.parse(process.env.PREVIEW_SIZE);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const run = (...args) => vscode.commands.executeCommand(...args);
 const xdotool = (...args) => execFileSync('xdotool', args.map(String), { encoding: 'utf8' });
@@ -20,11 +20,11 @@ async function tidy(...ids) {
   }
 }
 
-async function shot(name) {
+async function shot(name, h = height) {
   await sleep(1500);
   await tidy('notifications.clearAll');
   await sleep(400);
-  execFileSync('import', ['-window', 'root', '-crop', `${width}x${height - titleBar}+0+${titleBar}`, '+repage', path.join(process.env.PREVIEW_OUT, `${name}.png`)]);
+  execFileSync('import', ['-window', 'root', '-crop', `${width}x${h - titleBar}+0+${titleBar}`, '+repage', path.join(process.env.PREVIEW_OUT, `${name}.png`)]);
 }
 
 /** The mouse, at a point of the finished picture. */
@@ -46,16 +46,20 @@ exports.run = async function () {
   await vscode.extensions.getExtension('r-spring.decompilator').activate();
 
   const windows = xdotool('search', '--onlyvisible', '--name', 'downloads').trim().split('\n');
-  for (const id of windows) {
-    xdotool('windowsize', id, width, height);
-    xdotool('windowmove', id, 0, 0);
-  }
+  const resize = (h) => {
+    for (const id of windows) {
+      xdotool('windowsize', id, width, h);
+      xdotool('windowmove', id, 0, 0);
+    }
+  };
+  resize(tall);
   await tidy('workbench.action.closePanel', 'workbench.action.closeAuxiliaryBar', 'outline.removeView', 'timeline.removeView');
 
   // 0. The tools page, before anything is downloaded.
   await tidy('workbench.action.closeSidebar');
   if (!(await run('decompilator.manageTools'))) throw new Error('the tools page did not show the tools');
-  await shot('0-tools');
+  await shot('0-tools', tall);
+  resize(height);
   await run('workbench.action.closeAllEditors');
   await run('workbench.view.explorer');
 
@@ -109,7 +113,8 @@ exports.run = async function () {
   // 5. The page that VS Code opens after an install. Not in the README; to look at.
   await run('workbench.action.closeAllEditors');
   await tidy('workbench.action.closeSidebar');
+  resize(tall);
   await run('workbench.action.openWalkthrough', 'r-spring.decompilator#start', false);
   await sleep(2000);
-  await shot('5-get-started');
+  await shot('5-get-started', tall);
 };
