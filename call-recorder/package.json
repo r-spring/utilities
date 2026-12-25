@@ -1,0 +1,112 @@
+{
+  "name": "call-recorder",
+  "displayName": "Call Recorder",
+  "description": "Record both sides of a call on Windows from a button in the status bar, then get a speaker-labelled transcript made on your own computer.",
+  "version": "1.0.0",
+  "publisher": "r-spring",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#111726",
+    "theme": "dark"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/r-spring/call-recorder"
+  },
+  "bugs": {
+    "url": "https://github.com/r-spring/call-recorder/issues"
+  },
+  "homepage": "https://github.com/r-spring/call-recorder#readme",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "call recording",
+    "transcript",
+    "whisper",
+    "audio",
+    "windows"
+  ],
+  "extensionKind": [
+    "ui"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "callRecorder.toggle",
+        "title": "Call Recorder: Start or Stop Recording"
+      },
+      {
+        "command": "callRecorder.listDevices",
+        "title": "Call Recorder: List Audio Devices"
+      },
+      {
+        "command": "callRecorder.installDependency",
+        "title": "Call Recorder: Install the Python Audio Package (PyAudioWPatch)"
+      }
+    ],
+    "configuration": {
+      "title": "Call Recorder",
+      "properties": {
+        "callRecorder.pythonPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Python to run the recorder with (3.10 or newer, with `PyAudioWPatch` installed). Empty means `python` on your PATH."
+        },
+        "callRecorder.device": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Part of the name of the headset or sound card to record, for example `Jabra`. It is matched against both speakers and microphones. Empty means the Windows default speaker and microphone. Run **Call Recorder: List Audio Devices** to see the names."
+        },
+        "callRecorder.outputFolder": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "Folder for recordings and transcripts. A relative path is inside the open workspace folder. Empty means `Documents/Call Recordings`."
+        },
+        "callRecorder.yourName": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Your name in the transcript. Empty means `Me`."
+        },
+        "callRecorder.language": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Language spoken on your calls, as a code such as `en` or `fr`. Empty lets whisper detect it."
+        },
+        "callRecorder.whisperCliPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Path to `whisper-cli.exe` from [whisper.cpp](https://github.com/ggml-org/whisper.cpp). Empty means `whisper-cli` on your PATH. Without it, calls are recorded but not transcribed."
+        },
+        "callRecorder.whisperModelPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Path to a whisper.cpp model file, for example `ggml-large-v3-turbo.bin`. Without it, calls are recorded but not transcribed."
+        },
+        "callRecorder.splitStereo": {
+          "type": "boolean",
+          "default": false,
+          "description": "Save a stereo file with you on the left and the caller on the right, instead of mixing both into one channel."
+        },
+        "callRecorder.keepStems": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also keep one file per side: _caller.wav and _mic.wav."
+        }
+      }
+    }
+  }
+}
