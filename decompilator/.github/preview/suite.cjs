@@ -1,0 +1,89 @@
+'use strict';
+// Runs inside the VS Code that run.cjs starts: sets each scene, then photographs the virtual screen.
+const { execFileSync } = require('node:child_process');
+const path = require('node:path');
+const vscode = require('vscode');
+
+const { width, height, titleBar } = JSON.parse(process.env.PREVIEW_SIZE);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const run = (...args) => vscode.commands.executeCommand(...args);
+const xdotool = (...args) => execFileSync('xdotool', args.map(String), { encoding: 'utf8' });
+
+/** Commands that only tidy the window: a VS Code that no longer has one still gives a picture. */
+async function tidy(...ids) {
+  for (const id of ids) {
+    try {
+      await run(id);
+    } catch (err) {
+      console.log(`tidy: ${id}: ${err}`);
+    }
+  }
+}
+
+async function shot(name) {
+  await sleep(1500);
+  await tidy('notifications.clearAll');
+  await sleep(400);
+  execFileSync('import', ['-window', 'root', '-crop', `${width}x${height - titleBar}+0+${titleBar}`, '+repage', path.join(process.env.PREVIEW_OUT, `${name}.png`)]);
+}
+
+async function until(what, test, seconds) {
+  for (let i = 0; i < seconds * 4; i++) {
+    if (await test()) return;
+    await sleep(250);
+  }
+  throw new Error(`waited ${seconds} s for ${what}`);
+}
+
+const decompiled = () => vscode.window.activeTextEditor?.document.uri.scheme === 'decompilator';
+
+exports.run = async function () {
+  const folder = vscode.workspace.workspaceFolders[0].uri;
+  const file = (name) => vscode.Uri.joinPath(folder, name);
+  await vscode.extensions.getExtension('r-spring.decompilator').activate();
+
+  const windows = xdotool('search', '--onlyvisible', '--name', 'downloads').trim().split('\n');
+  for (const id of windows) {
+    xdotool('windowsize', id, width, height);
+    xdotool('windowmove', id, 0, 0);
+  }
+  await run('workbench.view.explorer');
+  await tidy('workbench.action.closePanel', 'workbench.action.closeAuxiliaryBar', 'outline.removeView', 'timeline.removeView');
+
+  // 1. What VS Code shows for a Java app.
+  await run('vscode.open', file('recipe-box.jar'));
+  await shot('1-before');
+
+  // 2. The right-click menu, with Decompile chosen: it is the first of the last five entries.
+  await run('revealInExplorer', file('recipe-box.jar'));
+  await sleep(500);
+  xdotool('windowfocus', windows[windows.length - 1]);
+  xdotool('key', 'shift+F10');
+  await sleep(700);
+  for (let i = 0; i < 5; i++) xdotool('key', 'Up');
+  await sleep(300);
+  execFileSync('import', ['-window', 'root', '-crop', `${width}x${height - titleBar}+0+${titleBar}`, '+repage', path.join(process.env.PREVIEW_OUT, '2-menu.png')]);
+
+  // 3. Its source. The menu entry does it; when the virtual keyboard did not reach the menu, the command does.
+  xdotool('key', 'Return');
+  await until('the menu entry', decompiled, 90).catch((err) => console.log(String(err)));
+  if (!decompiled()) {
+    xdotool('key', 'Escape');
+    await run('decompilator.decompile', file('recipe-box.jar'));
+  }
+  await until('the Java source', decompiled, 5);
+  await run('workbench.action.closeOtherEditors');
+  await run('decompilator.results.focus');
+  await run('workbench.action.focusActiveEditorGroup');
+  await shot('3-source');
+
+  // 4. One archive, layer by layer.
+  await run('workbench.action.closeAllEditors');
+  await run('decompilator.results.focus');
+  await run('decompilator.decompileDeeply', file('weekend-apps.zip'));
+  await until('the source inside the archive', decompiled, 10);
+  await run('workbench.files.action.collapseExplorerFolders').then(undefined, () => undefined);
+  await run('workbench.action.increaseViewSize');
+  await run('workbench.action.focusActiveEditorGroup');
+  await shot('4-deep');
+};

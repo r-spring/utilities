@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Decompilator banner</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1280px; height: 400px; background: transparent; font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; }
+  .banner { position: relative; width: 1280px; height: 400px; border-radius: 26px; overflow: hidden;
+    background: radial-gradient(620px 420px at 74% 42%, #34436480, transparent 70%), linear-gradient(120deg, #1d2639 0%, #151c2d 48%, #0e1422 100%); }
+  .words { position: absolute; left: 64px; top: 104px; }
+  h1 { font-size: 74px; line-height: 1; font-weight: 700; letter-spacing: -2.2px; color: #f4f6fb; }
+  .tag { margin-top: 20px; font-size: 34px; font-weight: 600; letter-spacing: -.4px; color: #f2c152; }
+  .sub { margin-top: 14px; font-size: 21px; line-height: 1.45; color: #a9b5cc; width: 410px; }
+  svg { position: absolute; left: 0; top: 0; }
+  text { font-family: "Cascadia Code", Consolas, monospace; }
+</style>
+<div class="banner">
+  <svg width="1280" height="400" viewBox="0 0 1280 400">
+    <defs>
+      <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7d36b"/><stop offset="1" stop-color="#dc9c1f"/></linearGradient>
+      <radialGradient id="glow"><stop offset="0" stop-color="#f7d36b" stop-opacity=".6"/><stop offset="1" stop-color="#f7d36b" stop-opacity="0"/></radialGradient>
+      <linearGradient id="in" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#5d6d8f" stop-opacity="0"/><stop offset="1" stop-color="#5d6d8f" stop-opacity=".9"/></linearGradient>
+      <linearGradient id="out" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f2c152" stop-opacity=".9"/><stop offset="1" stop-color="#f2c152" stop-opacity=".1"/></linearGradient>
+    </defs>
+
+    <!-- files going in -->
+    <g fill="none" stroke="url(#in)" stroke-width="2" stroke-dasharray="2 7" stroke-linecap="round">
+      <path d="M 626 76 C 684 76 706 226 748 226.4"/>
+      <path d="M 656 138 C 714 138 706 232 748 232.4"/>
+      <path d="M 626 200 C 684 200 706 238 748 238.4"/>
+      <path d="M 656 262 C 714 262 706 244 748 244.4"/>
+      <path d="M 626 324 C 684 324 706 250 748 250.4"/>
+    </g>
+    <g font-size="19" font-weight="600" text-anchor="middle">
+      <rect x="544" y="57" width="76" height="38" rx="10" fill="#2a3650" stroke="#465677"/><text x="582" y="82.5" fill="#dfe6f4">.apk</text>
+      <rect x="574" y="119" width="76" height="38" rx="10" fill="#2a3650" stroke="#465677"/><text x="612" y="144.5" fill="#dfe6f4">.dll</text>
+      <rect x="544" y="181" width="76" height="38" rx="10" fill="#2a3650" stroke="#465677"/><text x="582" y="206.5" fill="#dfe6f4">.jar</text>
+      <rect x="574" y="243" width="76" height="38" rx="10" fill="#2a3650" stroke="#465677"/><text x="612" y="268.5" fill="#dfe6f4">.exe</text>
+      <rect x="544" y="305" width="76" height="38" rx="10" fill="#2a3650" stroke="#465677"/><text x="582" y="330.5" fill="#dfe6f4">.pyc</text>
+    </g>
+
+    <!-- the opened box (the icon, without its square) -->
+    <g transform="translate(680 28) scale(.62)">
+      <ellipse cx="256" cy="300" rx="260" ry="190" fill="url(#glow)" opacity=".28"/>
+      <path d="M 256 194 L 414 264 L 256 336 L 98 264 Z" fill="#0a0e18"/>
+      <ellipse cx="256" cy="268" rx="118" ry="52" fill="url(#glow)"/>
+      <g fill="none" stroke="url(#gold)" stroke-width="35" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M 218 74 C 178 74 190 120 188 144 C 186 164 172 174 154 176 C 172 178 186 188 188 208 C 190 232 178 282 218 282"/>
+        <path d="M 294 74 C 334 74 322 120 324 144 C 326 164 340 174 358 176 C 340 178 326 188 324 208 C 322 232 334 282 294 282"/>
+      </g>
+      <path d="M 98 264 L 256 336 V 458 L 114 398 Q 98 390 98 372 Z" fill="#f4f6fb"/>
+      <path d="M 414 264 L 256 336 V 458 L 398 398 Q 414 390 414 372 Z" fill="#c9d2e4"/>
+    </g>
+
+    <!-- source coming out -->
+    <path d="M 940 232 H 964" fill="none" stroke="#e9b544" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 8"/>
+    <g>
+      <rect x="976" y="92" width="256" height="226" rx="14" fill="#0f1524" stroke="#34415e"/>
+      <circle cx="996" cy="112" r="4.500" fill="#4a5979"/><circle cx="1011" cy="112" r="4.500" fill="#4a5979"/><circle cx="1026" cy="112" r="4.500" fill="#4a5979"/>
+      <g font-size="14.500" font-weight="400" fill="#e8edf7">
+        <text x="994" y="150"><tspan fill="#7fb2ff">class</tspan><tspan fill="#f2c152" dx="8">RecipeBox</tspan><tspan dx="8">{</tspan></text>
+        <text x="1011" y="177"><tspan fill="#7fb2ff">void</tspan><tspan dx="8">cook(Recipe r) {</tspan></text>
+        <text x="1028" y="204"><tspan fill="#7fb2ff">for</tspan><tspan dx="8">(Step s : r.steps)</tspan></text>
+        <text x="1045" y="231">timer.start(s);</text>
+        <text x="1011" y="258">}</text>
+        <text x="994" y="285">}</text>
+      </g>
+    </g>
+  </svg>
+  <div class="words">
+    <h1>Decompilator</h1>
+    <p class="tag">Open the unopenable.</p>
+    <p class="sub">Right-click any file in VS&nbsp;Code to see<br>what it is and read what is inside.</p>
+  </div>
+</div>
+</html>

@@ -1,0 +1,87 @@
+'use strict';
+// Takes the README pictures: Decompilator in a real VS Code, on small apps built from samples/ (all made up).
+// Linux only, inside a virtual screen, after `npm run build`; .github/workflows/preview.yml runs it:
+//   xvfb-run -a -s "-screen 0 2400x1600x24" node .github/preview/run.cjs
+// It writes preview/: demo.gif and deep.png for media/readme/, and the single frames.
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const esbuild = require('esbuild');
+const { runTests } = require('@vscode/test-electron');
+
+const root = path.resolve(__dirname, '..', '..');
+const samples = path.join(__dirname, 'samples');
+const out = path.join(root, 'preview');
+/** Two real pixels for each VS Code pixel; the title bar (35 high) is cut off. */
+const SIZE = { width: 2040, height: 1330, titleBar: 70 };
+
+const exec = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: 'inherit', ...opts });
+
+/** Builds the sample apps into `dir`: what someone might find in a downloads folder. */
+function buildSamples(dir, work) {
+  fs.mkdirSync(dir, { recursive: true });
+  const java = path.join(samples, 'java', 'app', 'recipes');
+  exec('javac', ['-g', '--release', '17', '-d', path.join(work, 'classes'), ...fs.readdirSync(java).map((f) => path.join(java, f))]);
+  exec('jar', ['--create', '--file', path.join(dir, 'recipe-box.jar'), '--main-class', 'app.recipes.RecipeBox', '-C', path.join(work, 'classes'), '.']);
+
+  fs.cpSync(path.join(samples, 'dotnet'), path.join(work, 'dotnet'), { recursive: true });
+  exec('dotnet', ['build', 'GardenPlanner.csproj', '-c', 'Release', '-o', path.join(work, 'dotnet-out'), '--nologo'], { cwd: path.join(work, 'dotnet') });
+  fs.copyFileSync(path.join(work, 'dotnet-out', 'GardenPlanner.dll'), path.join(dir, 'GardenPlanner.dll'));
+
+  exec('python', ['-c', 'import py_compile, sys; py_compile.compile(sys.argv[1], cfile=sys.argv[2], dfile="tide_clock.py", doraise=True)', path.join(samples, 'python', 'tide_clock.py'), path.join(dir, 'tide_clock.pyc')]);
+
+  esbuild.buildSync({ entryPoints: [path.join(samples, 'js', 'index.ts')], bundle: true, minify: true, sourcemap: 'inline', outfile: path.join(dir, 'shop-cart.min.js') });
+
+  const all = fs.readdirSync(dir).map((f) => path.join(dir, f));
+  exec('zip', ['-q', '-j', path.join(dir, 'weekend-apps.zip'), ...all]);
+}
+
+async function main() {
+  delete process.env.ELECTRON_RUN_AS_NODE;
+  fs.rmSync(out, { recursive: true, force: true });
+  fs.mkdirSync(out, { recursive: true });
+  const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'decompilator-preview-'));
+  const downloads = path.join(sandbox, 'downloads');
+  buildSamples(downloads, path.join(sandbox, 'work'));
+
+  const settings = path.join(sandbox, 'ud', 'User', 'settings.json');
+  fs.mkdirSync(path.dirname(settings), { recursive: true });
+  fs.writeFileSync(settings, JSON.stringify({
+    'decompilator.security.confirmExternalProcess': false,
+    'decompilator.toolchain.autoDownload': true,
+    'chat.disableAIFeatures': true,
+    'editor.minimap.enabled': false,
+    'explorer.compactFolders': false,
+    'security.workspace.trust.enabled': false,
+    'telemetry.telemetryLevel': 'off',
+    'update.mode': 'none',
+    'window.commandCenter': false,
+    'workbench.colorTheme': 'Default Dark Modern',
+    'workbench.layoutControl.enabled': false,
+    'workbench.secondarySideBar.defaultVisibility': 'hidden',
+    'workbench.startupEditor': 'none',
+    'workbench.tips.enabled': false,
+  }));
+
+  try {
+    await runTests({
+      extensionDevelopmentPath: root,
+      extensionTestsPath: path.join(__dirname, 'suite.cjs'),
+      launchArgs: [downloads, '--user-data-dir', path.join(sandbox, 'ud'), '--skip-welcome', '--skip-release-notes', '--disable-workspace-trust', '--disable-gpu', '--force-device-scale-factor=2'],
+      extensionTestsEnv: { PREVIEW_OUT: out, PREVIEW_SIZE: JSON.stringify(SIZE) },
+    });
+  } finally {
+    fs.rmSync(sandbox, { recursive: true, force: true, maxRetries: 5 });
+  }
+
+  // The animation: what VS Code shows for the file, the right-click, the source.
+  const frame = (name) => path.join(out, `${name}.png`);
+  exec('convert', ['-delay', '170', frame('1-before'), '-delay', '200', frame('2-menu'), '-delay', '480', frame('3-source'), '-resize', '1360x', '-dither', 'None', '-colors', '128', '-layers', 'Optimize', '-loop', '0', path.join(out, 'demo.gif')]);
+  fs.copyFileSync(frame('4-deep'), path.join(out, 'deep.png'));
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

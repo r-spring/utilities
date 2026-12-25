@@ -30,6 +30,9 @@ build/
 test/fixtures/dotnet/bin/
 test/fixtures/dotnet/obj/
 
+# README pictures, before they are looked at and copied to media/readme
+/preview/
+
 # scratch
 *.scratch
 *.tmp

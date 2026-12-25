@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.2 (2026-12-24)
+
+- A new icon and a new README, for GitHub and the store pages, with pictures.
+- The long format tables, the reference for tools, commands and settings, the
+  guide for AI agents and the notes for developers moved, unchanged, to
+  [docs/](https://github.com/r-spring/decompilator/tree/main/docs).
+- Nothing in how the extension works changed.
+
 ## 0.4.1 (2026-12-11)
 
 - The extension's code is no longer minified: `dist/` reads as it was written.

@@ -1,0 +1,51 @@
+# Retakes the pictures in the README: the extension in a real VS Code, on small made-up apps built from
+# .github/preview/samples. It runs when those files change, or by hand. Download the "preview" artifact, look
+# at it, and copy demo.gif and deep.png to media/readme/.
+name: Preview
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/preview/**
+      - .github/workflows/preview.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    # Ubuntu 24.04: the newest Ubuntu with a Python 3.8 build for setup-python; pycdc reads 3.8 best.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.8'
+      - run: npm ci
+      - run: npm run build
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick xdotool zip
+      - run: xvfb-run -a -s "-screen 0 2400x1600x24" node .github/preview/run.cjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: preview
+          path: preview

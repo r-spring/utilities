@@ -4,6 +4,8 @@
 src/**
 test/**
 docs/**
+media/icon.svg
+media/readme/**
 coverage/**
 node_modules/**
 .gitignore
