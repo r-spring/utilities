@@ -27,6 +27,9 @@ async function shot(name) {
   execFileSync('import', ['-window', 'root', '-crop', `${width}x${height - titleBar}+0+${titleBar}`, '+repage', path.join(process.env.PREVIEW_OUT, `${name}.png`)]);
 }
 
+/** The mouse, at a point of the finished picture. */
+const mouse = (x, y, ...then) => xdotool('mousemove', x, y + titleBar, ...then);
+
 async function until(what, test, seconds) {
   for (let i = 0; i < seconds * 4; i++) {
     if (await test()) return;
@@ -54,12 +57,14 @@ exports.run = async function () {
   await run('vscode.open', file('recipe-box.jar'));
   await shot('1-before');
 
-  // 2. The right-click menu, with Decompile chosen: it is the first of the last five entries.
+  // 2. The right-click menu on the second file, with Decompile chosen: it is the first of the last five entries.
   await run('revealInExplorer', file('recipe-box.jar'));
-  await sleep(500);
   xdotool('windowfocus', windows[windows.length - 1]);
-  xdotool('key', 'shift+F10');
-  await sleep(700);
+  await sleep(500);
+  mouse(300, 177);
+  await sleep(300);
+  xdotool('click', 3);
+  await sleep(900);
   for (let i = 0; i < 5; i++) xdotool('key', 'Up');
   await sleep(300);
   execFileSync('import', ['-window', 'root', '-crop', `${width}x${height - titleBar}+0+${titleBar}`, '+repage', path.join(process.env.PREVIEW_OUT, '2-menu.png')]);
@@ -71,19 +76,27 @@ exports.run = async function () {
     xdotool('key', 'Escape');
     await run('decompilator.decompile', file('recipe-box.jar'));
   }
+  mouse(1400, 900);
   await until('the Java source', decompiled, 5);
   await run('workbench.action.closeOtherEditors');
   await run('decompilator.results.focus');
   await run('workbench.action.focusActiveEditorGroup');
   await shot('3-source');
 
-  // 4. One archive, layer by layer.
+  // 4. One archive, layer by layer: the results get the whole sidebar, made wider, and the first program is unfolded.
   await run('workbench.action.closeAllEditors');
   await run('decompilator.results.focus');
   await run('decompilator.decompileDeeply', file('weekend-apps.zip'));
   await until('the source inside the archive', decompiled, 10);
-  await run('workbench.files.action.collapseExplorerFolders').then(undefined, () => undefined);
-  await run('workbench.action.increaseViewSize');
+  mouse(210, 84, 'click', 1);
+  await sleep(500);
+  mouse(699, 700, 'mousedown', 1);
+  for (const x of [720, 800, 900]) mouse(x, 700);
+  xdotool('mouseup', 1);
+  mouse(1400, 900);
+  await run('decompilator.results.focus');
+  await tidy('list.focusFirst', 'list.focusDown', 'list.focusDown', 'list.expand');
+  await sleep(500);
   await run('workbench.action.focusActiveEditorGroup');
   await shot('4-deep');
 };

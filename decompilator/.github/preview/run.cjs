@@ -33,8 +33,12 @@ function buildSamples(dir, work) {
 
   esbuild.buildSync({ entryPoints: [path.join(samples, 'js', 'index.ts')], bundle: true, minify: true, sourcemap: 'inline', outfile: path.join(dir, 'shop-cart.min.js') });
 
-  const all = fs.readdirSync(dir).map((f) => path.join(dir, f));
-  exec('zip', ['-q', '-j', path.join(dir, 'weekend-apps.zip'), ...all]);
+  // The archive: the three programs side by side, and the script in a folder of its own.
+  const pack = path.join(work, 'pack');
+  fs.cpSync(dir, pack, { recursive: true });
+  fs.mkdirSync(path.join(pack, 'web'));
+  fs.renameSync(path.join(pack, 'shop-cart.min.js'), path.join(pack, 'web', 'shop-cart.min.js'));
+  exec('zip', ['-q', '-r', path.join(dir, 'weekend-apps.zip'), '.'], { cwd: pack });
 }
 
 async function main() {
@@ -50,13 +54,17 @@ async function main() {
   fs.writeFileSync(settings, JSON.stringify({
     'decompilator.security.confirmExternalProcess': false,
     'decompilator.toolchain.autoDownload': true,
+    'breadcrumbs.enabled': false,
     'chat.disableAIFeatures': true,
+    'editor.fontFamily': "'JetBrains Mono', monospace",
     'editor.minimap.enabled': false,
     'explorer.compactFolders': false,
     'security.workspace.trust.enabled': false,
     'telemetry.telemetryLevel': 'off',
     'update.mode': 'none',
     'window.commandCenter': false,
+    'window.menuStyle': 'custom',
+    'window.titleBarStyle': 'custom',
     'workbench.colorTheme': 'Default Dark Modern',
     'workbench.layoutControl.enabled': false,
     'workbench.secondarySideBar.defaultVisibility': 'hidden',
