@@ -64,12 +64,18 @@ async function main() {
     'workbench.tips.enabled': false,
   }));
 
+  // A computer without any of the tools: VS Code sees none of the runner's own Java, .NET or 7-Zip.
+  const bin = path.join(sandbox, 'bin');
+  fs.mkdirSync(bin);
+  for (const name of ['xdotool', 'import']) fs.symlinkSync(execFileSync('which', [name], { encoding: 'utf8' }).trim(), path.join(bin, name));
+  const bare = { PATH: bin, JAVA_HOME: undefined, DOTNET_ROOT: undefined };
+
   try {
     await runTests({
       extensionDevelopmentPath: root,
       extensionTestsPath: path.join(__dirname, 'suite.cjs'),
-      launchArgs: [downloads, '--user-data-dir', path.join(sandbox, 'ud'), '--skip-welcome', '--skip-release-notes', '--disable-workspace-trust', '--disable-gpu', '--force-device-scale-factor=2'],
-      extensionTestsEnv: { PREVIEW_OUT: out, PREVIEW_SIZE: JSON.stringify(SIZE) },
+      launchArgs: [downloads, '--user-data-dir', path.join(sandbox, 'ud'), '--skip-welcome', '--skip-release-notes', '--disable-workspace-trust', '--force-disable-user-env', '--disable-gpu', '--force-device-scale-factor=2'],
+      extensionTestsEnv: { ...bare, PREVIEW_OUT: out, PREVIEW_SIZE: JSON.stringify(SIZE) },
     });
   } finally {
     fs.rmSync(sandbox, { recursive: true, force: true, maxRetries: 5 });

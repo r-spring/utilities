@@ -49,7 +49,7 @@ jobs:
 
       # The tests run from the repository, where every file is there anyway.
       - name: The package holds the tools page and its pictures
-        shell: bash
+        if: matrix.os == 'ubuntu-latest'
         run: |
           npx vsce ls --no-dependencies > package.txt
           for f in dist/extension.js dist/mcp.js media/icon.png media/tools.{html,css,js} media/walkthrough/{tools,open,deep,control,agents}.svg; do

@@ -92,4 +92,11 @@ exports.run = async function () {
   await run('workbench.action.increaseViewSize');
   await run('workbench.action.focusActiveEditorGroup');
   await shot('4-deep');
+
+  // 5. The page that VS Code opens after an install. Not in the README; to look at.
+  await run('workbench.action.closeAllEditors');
+  await tidy('workbench.action.closeSidebar');
+  await run('workbench.action.openWalkthrough', 'r-spring.decompilator#start', false);
+  await sleep(2000);
+  await shot('5-get-started');
 };
