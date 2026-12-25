@@ -85,7 +85,7 @@ async function main() {
 
   // The animation: what VS Code shows for the file, the right-click, the source.
   const frame = (name) => path.join(out, `${name}.png`);
-  exec('convert', ['-delay', '170', frame('1-before'), '-delay', '200', frame('2-menu'), '-delay', '480', frame('3-source'), '-resize', '1360x', '-dither', 'None', '-colors', '128', '-layers', 'Optimize', '-loop', '0', path.join(out, 'demo.gif')]);
+  exec('convert', ['-delay', '170', frame('1-before'), '-delay', '200', frame('2-menu'), '-delay', '480', frame('3-source'), '-resize', '1360x', '-dither', 'None', '-treedepth', '8', '-colors', '255', '-layers', 'Optimize', '-loop', '0', path.join(out, 'demo.gif')]);
   fs.copyFileSync(frame('4-deep'), path.join(out, 'deep.png'));
 }
 
