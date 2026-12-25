@@ -399,7 +399,7 @@ describe('GCP Account Switcher in VS Code', () => {
     fs.writeFileSync(file('quota-refused.json'), '["beta-2"]');
     const { said } = await asking({ name: 'spare', choice: 'beta-2' }, () => manage('copy', 'acme-inc'));
     fs.rmSync(file('quota-refused.json'));
-    assert.match(said, /did not accept beta-2 as the quota project for "spare"/);
+    assert.match(said, /beta-2 could not be set as the quota project for "spare"/);
     assert.deepEqual([readAdc('spare').refresh_token, readAdc('spare').quota_project_id], ['token-for-d@example.com', undefined]);
 
     await answering([undefined], () => manage('delete', 'spare'));
@@ -412,12 +412,13 @@ describe('GCP Account Switcher in VS Code', () => {
 
   it('uses a service account key where it is: it is never copied, moved or deleted', async function () {
     this.timeout(60_000);
-    const key = file('robot-key.json');
+    const key = file('adc-office.json'); // where a profile called "office" would save its sign-in
     fs.writeFileSync(key, JSON.stringify({ type: 'service_account', account: 'd@example.com' }));
     const entries = () => settings().get('profiles').map((p) => ({ ...p }));
     await settings().update('profiles', [{ configuration: 'home', adcFile: key }], vscode.ConfigurationTarget.Global);
 
-    await asking({ name: 'robot' }, () => manage('copy', 'home'));
+    const { check } = await asking({ name: 'robot' }, () => manage('copy', 'home'));
+    assert.match(check('office'), /would replace adc-office\.json, which is in use/);
     assert.deepEqual(entries(), [{ configuration: 'home', adcFile: key }, { configuration: 'robot', adcFile: key }]);
     await asking({ name: 'bot' }, () => manage('rename', 'robot'));
     assert.deepEqual(entries(), [{ configuration: 'home', adcFile: key }, { configuration: 'bot', adcFile: key }]);
@@ -426,6 +427,7 @@ describe('GCP Account Switcher in VS Code', () => {
     assert.deepEqual([has('robot'), has('bot')], [[false, false], [false, false]]);
     assert.ok(fs.existsSync(key), 'the key was deleted');
     await settings().update('profiles', [], vscode.ConfigurationTarget.Global);
+    await until('the settings to apply', () => /which is not a sign-in that was saved here/.test(check('office')));
   });
 
   it('a window with its own profile keeps it through a rename, and says so when that profile is gone', async function () {

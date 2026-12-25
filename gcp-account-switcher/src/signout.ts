@@ -16,6 +16,8 @@ export interface SavedCredentials {
 
 const key = (file: string) => (process.platform === 'win32' ? path.resolve(file).toLowerCase() : path.resolve(file));
 
+export const sameFile = (a: string, b: string) => key(a) === key(b);
+
 type Read = (file: string) => SavedCredentials | undefined;
 
 /**

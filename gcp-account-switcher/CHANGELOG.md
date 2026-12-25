@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0 - 2026-12-24
+
+- **Rename, copy and delete a profile** with the buttons on its row in the Accounts view, or with **GCP: Rename Profile...**, **GCP: Copy Profile...** and **GCP: Delete Profile...**.
+- A rename takes everything along: the gcloud configuration, the saved application credentials, the entry in your settings and what the window remembers.
+- A copy is for another project on the same account. There is nothing to sign in to, and Google counts your programs' API calls to the project you choose, not to the first one.
+- Deleting a profile asks first and leaves its account signed in. If it is the active one, another profile takes over.
+- In `workspace` mode, a window whose profile was renamed or deleted elsewhere now says so, and names the profile it uses instead.
+
 ## 0.7.0 - 2026-12-24
 
 - **Add an account without the terminal.** Press **+** on the Accounts view, choose **Add account…** when you switch, or run **GCP: Add Account...**. Give it a name, sign in on Google's page and choose a project; it is then ready for `gcloud` and for your code. It used to take three `gcloud` commands and another sign-in.

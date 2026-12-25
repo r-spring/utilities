@@ -2,11 +2,11 @@
 
 What would improve GCP Account Switcher most, in order. Sizes are rough: S is a small change, M a feature with its own screens or states, L a project.
 
-Done: adding an account, signing out of one and removing one, all without the terminal.
+Done, all without the terminal: adding an account, signing out of one and removing one, and renaming, copying and deleting a profile.
 
-## Next: finish setting up without the terminal
+## Next: tie up the loose ends
 
-1. **Manage profiles (M).** Rename, copy and delete one profile. Today a profile goes only together with its account.
+1. **A project switch that moves the bill too (S).** Switching the project changes what `gcloud` and new terminals use. The saved application credentials still name the project they were saved with, and some APIs go on billing that one.
 2. **A first-run guide (S).** Without `gcloud`, the status bar only says `gcloud?`. A short walkthrough should help install it and then add the first account.
 3. **Sign-in on remote machines (S).** Sign-in expects `gcloud` to open a browser on the same computer. Over SSH, in WSL or in a Dev Container the browser is somewhere else, and that has not been tested.
 

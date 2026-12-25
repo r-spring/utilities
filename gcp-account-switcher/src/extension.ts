@@ -30,7 +30,7 @@ import {
 import { ResourcesProvider } from './resources';
 import { AccountsProvider, Added, CheckOptions, Removal } from './accounts';
 import { checkAdc, checkCli, sameAccount, storedAccounts } from './auth';
-import { SHARED_ADC, credentialFiles, profileCredentials } from './signout';
+import { SHARED_ADC, credentialFiles, profileCredentials, sameFile } from './signout';
 import { copyPrivate, profileStateFingerprint, readCredentials, stateDir, watchDir, writeState } from './state';
 
 type Mode = 'global' | 'workspace';
@@ -456,16 +456,19 @@ class Switcher implements vscode.Disposable {
         const own = others.find((p) => p.configuration === name);
         const taken = own && (own.account || !fill) ? own : others.find((p) => p !== own && p.name === name);
         if (taken) return `"${name}" is already ${taken.account ? `the name for ${taken.account}` : 'in use'}. Choose another one.`;
-        // A sign-in that a deleted profile left there may be replaced. Anything else, such as a service account key, may not.
+        // A sign-in that a deleted profile left there may be replaced. A file that a profile uses may not, and neither may a key.
         const file = own?.adcFile ?? defaultAdcPath(this.configDir, name);
-        if (name !== current?.configuration && fs.existsSync(file) && readCredentials(file)?.type !== 'authorized_user') {
-          return `"${name}" would replace ${path.basename(file)}, which is not a sign-in that was saved here. Choose another name.`;
+        const inUse = this.profiles.some((p) => p !== own && sameFile(p.adcFile, file));
+        if (name !== current?.configuration && fs.existsSync(file) && (inUse || readCredentials(file)?.type !== 'authorized_user')) {
+          return `"${name}" would replace ${path.basename(file)}, which is ${inUse ? 'in use' : 'not a sign-in that was saved here'}. Choose another name.`;
         }
         const note = own ? `"${name}" is there without an account, and gets this one.` : name !== value ? `It will be called "${name}".` : '';
         return note ? { message: note, severity: vscode.InputBoxValidationSeverity.Info } : undefined;
       },
     });
-    return typed && typed !== current?.name ? toConfigurationName(typed) : undefined;
+    if (!typed || typed === current?.name) return undefined;
+    const name = toConfigurationName(typed);
+    return name === current?.name ? undefined : name;
   }
 
   /**
@@ -656,13 +659,12 @@ class Switcher implements vscode.Disposable {
     }
   }
 
-  /** gcloud's active configuration at this moment: someone may have switched in a terminal since the profiles were read. */
-  private activeNow(): string | undefined {
-    try {
-      return fs.readFileSync(path.join(this.configDir, 'active_config'), 'utf8').trim();
-    } catch {
-      return this.profiles.find((p) => p.isActive)?.configuration;
-    }
+  /** The profile as it is now: a terminal, another window or an edit of the settings may have changed it since the list was read. */
+  private async fresh(profile: Profile): Promise<Profile> {
+    await this.refresh();
+    const p = this.profiles.find((q) => q.configuration === profile.configuration);
+    if (!p) throw new Error(this.lastError ?? `The profile "${profile.name}" is not there any more.`);
+    return p;
   }
 
   /**
@@ -670,7 +672,8 @@ class Switcher implements vscode.Disposable {
    * and what this window remembers. gcloud refuses to rename the active configuration, and no other account may be
    * active meanwhile. So the new one is made first, complete, and takes over before the old one goes.
    */
-  async renameProfile(p: Profile, name: string): Promise<void> {
+  async renameProfile(profile: Profile, name: string): Promise<void> {
+    const p = await this.fresh(profile);
     await this.change(async () => {
       const old = p.configuration;
       const overrides = moveOverride(this.overrides, old, name);
@@ -689,7 +692,7 @@ class Switcher implements vscode.Disposable {
           }
           await this.saveOverrides(overrides);
         });
-        if (this.activeNow() === old) {
+        if (p.isActive) {
           await activateConfiguration(this.gcloud, name);
           writeState({ profile: name, configuration: name, updatedAt: new Date().toISOString() });
         }
@@ -704,17 +707,20 @@ class Switcher implements vscode.Disposable {
   }
 
   /** A second profile for the same account, with the same settings and sign-in; with `project`, for that project. */
-  async copyProfile(p: Profile, name: string, project?: string): Promise<void> {
+  async copyProfile(profile: Profile, name: string, project?: string): Promise<void> {
+    const p = await this.fresh(profile);
     await this.change(async () => {
+      let counted = true;
       await this.duplicate(p, name, async (adcFile) => {
         const overrides = moveOverride(this.overrides, name);
         const signIn = profileCredentials(p, [p], this.sharedAdc, readCredentials);
-        if (signIn && project) await this.copyAdcFor(project, signIn, name);
+        if (signIn && project) counted = await this.copyAdcFor(project, signIn, name);
         else if (signIn) copyPrivate(signIn, adcFile);
         else if (fs.existsSync(p.adcFile)) overrides.push({ configuration: name, adcFile: p.adcFile }); // a key is used, not copied
         if (project) await setProject(this.gcloud, name, project);
         await this.saveOverrides(overrides);
       });
+      if (!counted) void vscode.window.showWarningMessage(`Copied, but ${project} could not be set as the quota project for "${name}". APIs that need one will say so.`);
       return `copied ${p.name} to ${name} (project ${project ?? p.project ?? 'none'})`;
     });
   }
@@ -724,23 +730,26 @@ class Switcher implements vscode.Disposable {
    * quota project: Google counts a program's calls to it, and for some APIs bills them to it, so a plain copy would go
    * on charging the first project. gcloud checks that the account may use the new one, but edits only its own shared
    * file, which may be anyone's. So it gets a throwaway folder in which this copy is that file. When gcloud refuses, the
-   * copy names no quota project: an API that needs one then says so, instead of charging the wrong one.
+   * copy names no quota project, and the answer is false: an API that needs one then says so, instead of charging the
+   * wrong one.
    */
-  private async copyAdcFor(project: string, from: string, name: string): Promise<void> {
+  private async copyAdcFor(project: string, from: string, name: string): Promise<boolean> {
     const dir = fs.mkdtempSync(path.join(this.configDir, 'copy-'));
     const file = path.join(dir, SHARED_ADC);
+    let accepted = true;
     try {
       copyPrivate(from, file);
       copyPrivate(configurationPath(this.configDir, name), configurationPath(dir, name)); // it may name a proxy
       try {
         await setAdcQuotaProject(this.gcloud, project, name, dir);
       } catch {
+        accepted = false;
         const saved = JSON.parse(fs.readFileSync(from, 'utf8')) as Record<string, unknown>;
         delete saved.quota_project_id;
         fs.writeFileSync(file, `${JSON.stringify(saved, null, 2)}\n`);
-        void vscode.window.showWarningMessage(`Copied, but Google did not accept ${project} as the quota project for "${name}". APIs that need one will say so.`);
       }
       copyPrivate(file, defaultAdcPath(this.configDir, name));
+      return accepted;
     } finally {
       fs.rmSync(file, { force: true }); // the credentials first, in case something in there is still open
       try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } catch { /* only gcloud's caches are left */ }

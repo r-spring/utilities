@@ -4,6 +4,7 @@ The [README](README.md) says what GCP Account Switcher is for. This is everythin
 
 - [Accounts and profiles](#accounts-and-profiles)
 - [Everything you can do](#everything-you-can-do)
+- [Rename, copy or delete a profile](#rename-copy-or-delete-a-profile)
 - [Sign out or remove an account](#sign-out-or-remove-an-account)
 - [Whole machine or one window](#whole-machine-or-one-window)
 - [Settings](#settings)
@@ -17,7 +18,7 @@ The [README](README.md) says what GCP Account Switcher is for. This is everythin
 Each name in the switcher is a *profile*: a gcloud configuration (an account, a project and their settings) with its saved [Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials) (ADC), the sign-in that Python, Terraform and the client libraries use. gcloud itself keeps a single ADC file for all accounts. The extension keeps one for each profile and points your terminals at the right one.
 
 - **+** on the Accounts view makes a profile: a name, a sign-in on Google's page, and a project. Press Escape to choose the project later. If you do not finish the sign-in, nothing is left behind.
-- One account can have two profiles, for two projects.
+- One account can have several profiles, one for each project. [Copy the first one](#rename-copy-or-delete-a-profile) instead of signing in again.
 - Configurations that you made with `gcloud config configurations create` appear by themselves. If one is marked **Sign in needed**, it has no application credentials yet: click it once and finish the browser sign-in.
 
 In an SSH, WSL or Dev Container window the extension runs on that machine and uses that machine's `gcloud`.
@@ -34,6 +35,7 @@ In an SSH, WSL or Dev Container window the extension runs on that machine and us
 | Sign in to one account again | The sign-in button on its row |
 | Sign out of an account | The sign-out button on its row |
 | Remove an account | The trash button on its row |
+| Rename, copy or delete a profile | The buttons on its row, under its account |
 | Open a resource in the Cloud Console | Click it in the Resources view |
 
 Everything is in the Command Palette too, under **GCP**. Switching can have its own keys:
@@ -42,6 +44,22 @@ Everything is in the Command Palette too, under **GCP**. Switching can have its 
 { "key": "ctrl+alt+g w", "command": "gcpAccountSwitcher.switch", "args": "work" },
 { "key": "ctrl+alt+g p", "command": "gcpAccountSwitcher.switchProject", "args": "my-project" }
 ```
+
+## Rename, copy or delete a profile
+
+Every profile has a row of its own under its account, such as **Applications · work**, with a button for each of these. The commands in the Command Palette also reach a profile that has no account.
+
+- **Rename** gives the new name to everything that carries the old one: the gcloud configuration, the credentials saved for it and its entry in the settings. No other account is active at any moment.
+- **Copy** makes a second profile for the same account, with the same gcloud settings, for a project that you choose. There is nothing to sign in to. The copy gets its own [quota project](https://docs.cloud.google.com/docs/quotas/set-quota-project): the project that Google counts a program's API calls to and, for some APIs, bills. If that project cannot be set, you are told, and the copy names none.
+- **Delete** asks first. It deletes the gcloud configuration and the credentials saved for it, and leaves the account signed in. If the profile is the active one, another takes over. The only profile stays, because gcloud always needs one.
+
+A service account key, or any other credentials file that several profiles share, is not copied, moved or deleted. The profiles just point at it.
+
+What cannot follow a rename by itself:
+
+- Terminals that are already open. Relaunch them.
+- Other windows that had chosen that profile in `workspace` mode. They say that it is gone, and use the machine's active profile until you choose again.
+- Your own key bindings, scripts and `.env` files that name the profile or its `adc-<configuration>.json` file.
 
 ## Sign out or remove an account
 
@@ -96,6 +114,8 @@ If the Cloud Asset API is off in a project, the view offers to turn it on; it is
 
 - It runs your own `gcloud`, and never handles your password: you sign in on Google's page, in your browser.
 - It keeps one ADC file per profile beside gcloud's own, named `adc-<configuration>.json`, readable only by you on macOS and Linux.
+- It changes gcloud's configurations through `gcloud`, except that a rename or a copy duplicates the configuration's file itself, which is also how gcloud renames one.
+- While it sets the quota project of a copied profile, that copy is in a temporary folder beside the others, which is deleted right after.
 - It sets `GOOGLE_APPLICATION_CREDENTIALS` in new VS Code terminals. In `workspace` mode it also sets `CLOUDSDK_ACTIVE_CONFIG_NAME`, and `CLOUDSDK_CORE_PROJECT` after a project switch.
 - It shares its last account check with your other windows through `~/.config/gcp-account-switcher`. That folder holds account addresses and results, never tokens.
 - Apart from what `gcloud` does, it makes one request of its own: it asks Google whose application credentials it is about to trust. There is no telemetry.

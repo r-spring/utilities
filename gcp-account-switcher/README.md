@@ -43,6 +43,7 @@ This extension keeps one for every account, and always switches both together. T
 - **Adds an account without the homework.** Press **+**, give it a name, sign in on Google's page, pick a project. No commands to look up, because you were going to look them up every single time.
 - **Tells you which sign-ins have expired**, before your deploy does.
 - **Repairs those, and only those.** It also checks that you picked the right account in the browser, because Google's list is long and they're all you.
+- **Keeps the list tidy.** Every name in it is a profile: one account, one project. Need the same account on another project? Copy the profile, with no second sign-in. Give `test-2-final` a proper name. Or delete it, and we'll never speak of it again.
 - **Signs out properly.** Sign out of an account, or remove it altogether. It says what will be deleted before it deletes anything.
 - **Shows what's in the project**, from the Cloud Run services to the bucket nobody admits to creating. Click one to open it in the Cloud Console.
 - **Keeps up.** Switch in a terminal or in another window, and the button follows.
@@ -86,6 +87,7 @@ Already have gcloud configurations? They're in the list by themselves. If one sa
 | Test every account now | Press the refresh button there |
 | Repair everything that expired | Press the sign-in button there |
 | Sign out of an account, or remove it | Use the buttons on its row |
+| Rename, copy or delete a profile | Open the account and use the buttons on the profile's row |
 | Open something in the Cloud Console | Click it in the Resources view |
 
 It's all in the Command Palette too, under **GCP**. [The manual](MANUAL.md) has the rest: switching just one window, your own keys for it, every setting, and exactly what signing out deletes.
