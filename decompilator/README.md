@@ -70,7 +70,7 @@ ZIP files, browser extensions, Electron apps, JavaScript, React Native and Flutt
 | Android and Java | [JADX](https://github.com/skylot/jadx), [Vineflower](https://github.com/Vineflower/vineflower), [CFR](https://github.com/leibnitz27/cfr), and Java if you have none | up to 122 MB |
 | .NET | [ILSpy](https://github.com/icsharpcode/ILSpy) | 9 MB |
 | Windows, Linux and macOS programs | [Ghidra](https://github.com/NationalSecurityAgency/ghidra), and a Java development kit if you have none | up to 678 MB |
-| Installers and archives | [7-Zip](https://www.7-zip.org), [innoextract](https://constexpr.org/innoextract/), [lessmsi](https://github.com/activescott/lessmsi), [UPX](https://upx.github.io) | 4 MB |
+| Installers and archives | [7-Zip](https://www.7-zip.org), [innounp](https://github.com/jrathlev/InnoUnpacker-Windows-GUI), [innoextract](https://constexpr.org/innoextract/), [lessmsi](https://github.com/activescott/lessmsi), [UPX](https://upx.github.io) | 5 MB |
 | Python | [pycdc](https://github.com/zrax/pycdc) | 0.4 MB |
 | WebAssembly | [WABT](https://github.com/WebAssembly/wabt) | 5 MB |
 

@@ -219,7 +219,8 @@ async function probePe(ctx: Ctx): Promise<void> {
     if (pe.clr.readyToRun) {
       out.note('ReadyToRun: the assembly also carries precompiled native code. The IL is still complete, so the C# comes back in full; the native code is ignored.');
     }
-    if (!pe.clr.ilOnly) {
+    // ReadyToRun assemblies clear the IL-only flag too, for code compiled from their own IL.
+    if (!pe.clr.ilOnly && !pe.clr.readyToRun) {
       out.warn('Mixed-mode assembly (C++/CLI): the managed part decompiles to C#, the native C++ part does not. Use "Decompile With…" and Ghidra for the native code.');
     }
   } else if (pe.overlaySize > 0 || src.size < 2 * 1024 * 1024) {

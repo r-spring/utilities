@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.1 (2026-12-24)
+
+- **Saying no to a tool is no longer remembered as the result.** Cancelling the
+  question about a JAR's decompiler opened the bare archive and saved that, so
+  **Decompile** never offered the decompiler for that file again. Now it says why
+  you see only the archive, and asks again the next time. The same goes for a
+  result made while a tool was missing. Results saved by earlier versions heal
+  by themselves.
+- **Installers made with newer versions of Inno Setup open** (Windows). They are
+  unpacked by innounp, up to Inno Setup 7.1.1, with the setup script rebuilt.
+  Before, only versions up to 6.1 worked. The names inside are checked first: an
+  installer that would write outside the result folder is refused.
+- An Inno Setup installer that cannot be unpacked no longer leads to the large
+  Ghidra download, which could show only Inno Setup's own code. **Decompile
+  With…** still offers Ghidra.
+- .NET libraries with precompiled code (ReadyToRun), such as Microsoft's own, are
+  no longer called C++/CLI.
+
 ## 0.5.0 (2026-12-24)
 
 - **One page for the tools.** **Decompilator: Manage Tools** now opens a page

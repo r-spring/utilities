@@ -2,7 +2,7 @@
   "name": "decompilator",
   "displayName": "Decompilator",
   "description": "Open the unopenable. Right-click any file to see what it is, then decompile or unpack it: Android and Java, .NET, native programs with Ghidra, Python, JavaScript bundles, WebAssembly, Unity, Flutter and React Native apps, installers and archives.",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "publisher": "r-spring",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -994,6 +994,12 @@
           "default": "",
           "scope": "machine",
           "markdownDescription": "UPX to use instead of the pinned download: `upx` or its folder. UPX publishes no macOS build, so on macOS install it (`brew install upx`) or set this."
+        },
+        "decompilator.innounp.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "innounp to use instead of the pinned download (Windows only). It unpacks Inno Setup installers of every version up to 7.1.1; elsewhere innoextract unpacks them, up to 6.1."
         },
         "decompilator.innoextract.path": {
           "type": "string",

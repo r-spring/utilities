@@ -101,7 +101,7 @@ as its own process):
 | Format | Tool | What you get |
 |---|---|---|
 | NSIS installers, 7z, RAR, CAB, gzip, bzip2, xz, zstd, tar, ISO, deb, rpm, cpio, ar, SquashFS | 7-Zip 26.06 | The files inside; for an NSIS installer, the files it installs and its plug-ins (`$PLUGINSDIR/…`), not its script. A single compressed file keeps its own name. |
-| Inno Setup installers (made with Inno Setup up to 6.1) | innoextract 1.9 | The files it installs (`app/…`). Windows and Linux x64; on macOS run `brew install innoextract`. For newer installers, point `decompilator.innoextract.path` at a newer innoextract. |
+| Inno Setup installers | innounp 2.71.4 on Windows (made with Inno Setup up to 7.1.1); innoextract 1.9 elsewhere (up to 6.1) | The files it installs (`{app}/…`, or `app/…` with innoextract) and, on Windows, the setup script rebuilt as `install_script.iss`. innoextract is downloaded on Linux x64; on macOS run `brew install innoextract`. For newer installers there, point `decompilator.innoextract.path` at a newer innoextract. An installer nothing can unpack is not sent to Ghidra, which would show only Inno Setup's own code; **Decompile With…** still offers it. |
 | MSI packages | lessmsi 2.12.10 on Windows; 7-Zip elsewhere | On Windows, the files with their real names and folders. Elsewhere, 7-Zip gives the files with the MSI's internal names (`fil…`, no folders); **Decompile Deeply** still finds the programs among them by their headers. |
 | Programs packed with UPX (Windows, Linux, macOS) | UPX 5.3.1 | The program unpacked (`upx -d`), detected again and decompiled as what it really is. UPX publishes no macOS build: there run `brew install upx`. |
 | Electron apps: the program next to `resources/app.asar`, or an electron-builder installer | built in | The app's `app.asar` found and opened at its main script. In an electron-builder installer, **Decompile** follows `$PLUGINSDIR/app-64.7z` to it. |
@@ -109,8 +109,7 @@ as its own process):
 These tools are found the same way as the others (setting, `PATH`, a copy
 downloaded earlier), and 7-Zip also in its usual install folder on Windows. Archives with a password are
 not opened; Decompilator says so. Not tested in CI: RAR, CAB, zstd, ISO, deb,
-rpm, cpio and SquashFS files; UPX on Windows and macOS programs; innoextract on
-installers made with Inno Setup 6.1 or newer.
+rpm, cpio and SquashFS files; UPX on Windows and macOS programs.
 
 ## Mobile apps and game engines
 

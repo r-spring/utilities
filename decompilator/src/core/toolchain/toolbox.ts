@@ -42,6 +42,7 @@ export interface ToolSettings {
   sevenZipPath?: string | undefined;
   upxPath?: string | undefined;
   innoextractPath?: string | undefined;
+  innounpPath?: string | undefined;
   lessmsiPath?: string | undefined;
   pycdcPath?: string | undefined;
 }
@@ -62,7 +63,7 @@ export interface ProgramSpec {
   install: string;
 }
 
-export type ProgramId = '7zip' | 'upx' | 'innoextract' | 'lessmsi' | 'pycdc';
+export type ProgramId = '7zip' | 'upx' | 'innoextract' | 'innounp' | 'lessmsi' | 'pycdc';
 
 export const PROGRAMS: Readonly<Record<ProgramId, ProgramSpec>> = {
   '7zip': {
@@ -93,6 +94,14 @@ export const PROGRAMS: Readonly<Record<ProgramId, ProgramSpec>> = {
     settingName: 'decompilator.innoextract.path',
     names: ['innoextract'],
     install: 'Install innoextract (https://constexpr.org/innoextract/; on macOS: brew install innoextract) or set "decompilator.innoextract.path".',
+  },
+  innounp: {
+    id: 'innounp',
+    name: 'innounp',
+    settingKey: 'innounpPath',
+    settingName: 'decompilator.innounp.path',
+    names: ['innounp'],
+    install: 'Get innounp (https://github.com/jrathlev/InnoUnpacker-Windows-GUI) and set "decompilator.innounp.path".',
   },
   lessmsi: {
     id: 'lessmsi',
@@ -478,7 +487,7 @@ export class Toolbox {
   }
 
   // ---------------------------------------------------------------------------
-  // Command-line programs: 7-Zip, UPX, innoextract, lessmsi, pycdc
+  // Command-line programs: 7-Zip, UPX, innounp, innoextract, lessmsi, pycdc
   // ---------------------------------------------------------------------------
 
   async lookupProgram(id: ProgramId): Promise<Lookup> {

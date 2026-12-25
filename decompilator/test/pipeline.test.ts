@@ -92,6 +92,21 @@ describe('layered pipeline', () => {
     expect((await cache.list()).map((e) => e.handlerId).sort()).toEqual(['fake-java', 'zip-extract']);
   });
 
+  it('asks again about a file inside whose tool was refused, instead of reusing the saved tree', async () => {
+    const root = await tempDir();
+    const file = await writeFile(root, 'bundle.zip', buildZip([{ name: 'lib.jar', data: jar() }, { name: 'readme.txt', data: LONG_TEXT }]));
+    const java = fakeJava({ external: true });
+    let answer = false;
+    const { dispatcher, confirms } = harness(root, [new ZipExtractHandler(), java], { confirm: () => answer });
+    ok(await dispatcher.decompileLayers(file, { mode: 'deep' }));
+    expect(java.runs).toHaveLength(0);
+    answer = true;
+    const yes = ok(await dispatcher.decompileLayers(file, { mode: 'deep' }));
+    expect(confirms).toHaveLength(2);
+    expect(byPath(yes.layers, 'lib.jar')?.handler?.id).toBe('fake-java');
+    expect(ok(await dispatcher.decompileLayers(file, { mode: 'deep' })).fromCache).toBe(true);
+  });
+
   it('follows files a handler marks as main with plain "Decompile" (one-step chains)', async () => {
     const root = await tempDir();
     const file = await writeFile(root, 'packed.zip', buildZip([{ name: 'x.txt', data: LONG_TEXT }]));

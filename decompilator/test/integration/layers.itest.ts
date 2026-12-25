@@ -149,7 +149,7 @@ describe('installers', () => {
     expect(main).toContain('BrowserWindow');
   });
 
-  it('Inno Setup: innoextract unpacks it (Windows and Linux) and ILSpy decompiles the program', async (t) => {
+  it('Inno Setup: innounp (Windows) or innoextract (Linux) unpacks it and ILSpy decompiles the program', async (t) => {
     const file = path.join(LAYERS, 'setup-inno.exe');
     if (await skipUnless(t, file, 'Inno Setup could not be installed on the Windows fixture runner')) return;
     const r = await dispatcher.decompileLayers(file, { mode: 'deep' });
@@ -160,21 +160,38 @@ describe('installers', () => {
       return;
     }
     const ok = okLayers(r);
-    expect(ok.layers.nodes[0]?.handler?.id).toBe('innoextract');
+    expect(ok.layers.nodes[0]?.handler?.id).toBe(os === 'win32' ? 'innounp' : 'innoextract');
     const dll = await expectFixtureCSharp(ok);
     expect(dll.path).toMatch(/(^|\/)Fixture\.dll$/);
   });
 
-  it('Inno Setup newer than innoextract 1.9 reads: a plain message saying what to do', async (t) => {
+  it('Inno Setup newer than innoextract 1.9 reads: innounp unpacks it on Windows, a plain message elsewhere', async (t) => {
     const file = path.join(LAYERS, 'setup-inno-new.exe');
     if (await skipUnless(t, file, "the Windows fixture runner's own Inno Setup could not build it")) return;
     const r = await dispatcher.decompileLayers(file, { mode: 'deep' });
+    if (os === 'win32') {
+      const ok = okLayers(r);
+      expect(ok.layers.nodes[0]?.handler?.id).toBe('innounp');
+      expect(ok.entry.record.primary).toBe('install_script.iss');
+      expect((await expectFixtureCSharp(ok)).path).toMatch(/(^|\/)Fixture\.dll$/);
+      return;
+    }
     expect(r.status).toBe('failed');
     if (r.status !== 'failed') return;
     const attempt = r.attempts.find((a) => a.handlerId === 'innoextract');
     logger.info(`innoextract on a newer installer: ${attempt?.outcome}: ${attempt?.reason ?? ''}`);
     if (os === 'darwin') expect(attempt?.reason).toMatch(/brew install innoextract/);
     else expect(attempt?.reason).toMatch(/reads installers made with Inno Setup up to 6\.1.*decompilator\.innoextract\.path/s);
+  });
+
+  it('Inno Setup: an installer that names a file outside the output folder is refused', async (t) => {
+    const file = path.join(LAYERS, 'setup-inno-escape.exe');
+    if (os !== 'win32') return t.skip('innounp runs only on Windows');
+    if (await skipUnless(t, file, "the Windows fixture runner's own Inno Setup could not build it")) return;
+    const r = await dispatcher.decompileLayers(file, { mode: 'deep' });
+    expect(r.attempts.find((a) => a.handlerId === 'innounp')?.reason).toMatch(/outside the output folder .*escaped\.txt/);
+    const written = (await fs.readdir(root, { recursive: true })).map(String);
+    expect(written.filter((f) => f.endsWith('escaped.txt'))).toEqual([]);
   });
 
   it('MSI: lessmsi with real names on Windows, 7-Zip elsewhere, then ILSpy', async (t) => {

@@ -463,6 +463,29 @@ export const MANIFEST: ToolManifest = {
     },
   },
 
+  // Unpacks Inno Setup installers of every version up to 7.1.1, and rebuilds their script.
+  // Windows only; the program is GPL and runs as its own process. It does not check the
+  // paths an installer names, so InnounpHandler does before it unpacks. Upstream replaces its
+  // release files in place, so the same zip is taken from a fixed commit of its repository.
+  // Hash: computed, equal to the GitHub digest of innounp-2.zip in release ui_2_2_14.
+  innounp: {
+    id: 'innounp',
+    name: 'innounp',
+    version: '2.71.4',
+    purpose: 'Unpacks Inno Setup installers (made with Inno Setup up to 7.1.1)',
+    homepage: 'https://github.com/jrathlev/InnoUnpacker-Windows-GUI',
+    license: 'GPL-2.0',
+    downloads: {
+      'win32-x64': {
+        url: 'https://raw.githubusercontent.com/jrathlev/InnoUnpacker-Windows-GUI/5410e03e6ad409ac982ca9cb2365db815a8b53fb/innounp-2/bin/innounp-2.zip',
+        sha256: '078ddb005aa17e669f0b5545980bff92200f7401418174172dca0d75f9e5d8f0',
+        size: 621_366,
+        archive: 'zip',
+        entry: 'innounp.exe',
+      },
+    },
+  },
+
   // Unpacks Inno Setup installers. 1.9 (2020) is the newest release; it reads installers
   // made with Inno Setup up to 6.1. Newer installers need a newer innoextract built from
   // source, set in its setting. Builds exist only for Windows and Linux x64.

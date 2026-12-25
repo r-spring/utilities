@@ -58,9 +58,15 @@ export const FACTS: Readonly<Record<string, ToolFacts>> = {
     madeBy: 'Igor Pavlov',
     setting: 'decompilator.sevenZip.path',
   },
+  innounp: {
+    name: 'innounp',
+    does: 'Unpacks installers made with Inno Setup, new ones too, and rebuilds their setup script.',
+    madeBy: 'QuickeneR, Ariman and Jürgen Rathlev',
+    setting: 'decompilator.innounp.path',
+  },
   innoextract: {
     name: 'innoextract',
-    does: 'Unpacks installers made with Inno Setup.',
+    does: 'Unpacks installers made with Inno Setup up to 6.1.',
     madeBy: 'Daniel Scharrer',
     setting: 'decompilator.innoextract.path',
   },
@@ -190,7 +196,7 @@ export const PACKS: readonly Pack[] = [
     files: '.exe .msi .7z .rar .cab .iso .deb .rpm .tar.gz',
     gives: 'The files inside, ready to be opened in turn.',
     without: 'ZIP files and everything built on them still open; these do not.',
-    tools: ['7zip', 'innoextract', 'lessmsi', 'upx'],
+    tools: ['7zip', 'innounp', 'innoextract', 'lessmsi', 'upx'],
     recommended: true,
   },
   {

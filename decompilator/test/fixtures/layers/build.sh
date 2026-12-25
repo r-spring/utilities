@@ -12,7 +12,8 @@
 #             nested.tar.gz, a tar.gz holding a 7z holding lib/fixture.jar (7zz or 7z, tar);
 #             hello-upx, a static C program packed with UPX, and hello-static (gcc, upx).
 # inno:       setup-inno.exe, an Inno Setup installer holding Fixture.dll (ISCC, Windows);
-#             INNO_OUTPUT names it otherwise.
+#             INNO_OUTPUT names it otherwise. INNO_ESCAPE=1 adds a file that is installed
+#             outside the application folder (".." in its path).
 # msi:        fixture.msi holding Fixture.dll (the WiX .NET tool, Windows).
 # A part whose tool is missing fails the script.
 set -euo pipefail
@@ -75,7 +76,7 @@ EOF
       fi
       [ -n "$iscc" ] || { echo "ISCC (Inno Setup) was not found; set ISCC." >&2; exit 1; }
       # Keep Git Bash from rewriting the /switches as paths. ISCC prints its version first.
-      MSYS_NO_PATHCONV=1 "$iscc" "/DPayload=$(winpath "$work/payload")" "/O$(winpath "$out")" "/F${INNO_OUTPUT:-setup-inno}" "$(winpath "$here/fixture.iss")"
+      MSYS_NO_PATHCONV=1 "$iscc" "/DPayload=$(winpath "$work/payload")" "/O$(winpath "$out")" "/F${INNO_OUTPUT:-setup-inno}" ${INNO_ESCAPE:+/DEscape} "$(winpath "$here/fixture.iss")"
       ;;
     msi)
       wix build "$(winpath "$here/fixture.wxs")" -d "Payload=$(winpath "$work/payload")" -o "$(winpath "$out/fixture.msi")"

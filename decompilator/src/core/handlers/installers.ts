@@ -6,16 +6,16 @@ import { listOutput, mainFiles, removeLinks, unpackBudget, watchOutput } from '.
 
 /**
  * Installer unpackers that know their format better than 7-Zip does:
- * innoextract for Inno Setup, lessmsi for Windows Installer packages.
+ * innounp and innoextract for Inno Setup, lessmsi for Windows Installer packages.
  */
 
 abstract class InstallerHandler implements Handler {
   abstract readonly id: string;
   abstract readonly displayName: string;
   abstract readonly formats: readonly string[];
-  readonly priority = 100;
+  readonly priority: number = 100;
   abstract readonly externalTool: { id: string; name: string };
-  protected abstract readonly programId: 'innoextract' | 'lessmsi';
+  protected abstract readonly programId: 'innoextract' | 'innounp' | 'lessmsi';
   protected abstract readonly toolName: string;
 
   protected lookups(env: HandlerEnvironment): Promise<Lookup[]> {
@@ -42,6 +42,9 @@ abstract class InstallerHandler implements Handler {
     if (!program) return { ok: false, message: `${this.toolName} could not be set up.` };
     const tool = toolInfo(program, this.toolName);
     const staged = await stageInput(ctx, this.extension());
+    const refused = await this.inspect(program.path, staged, ctx);
+    if (ctx.signal.aborted) return { ok: false, message: 'Cancelled.', tool };
+    if (refused) return { ok: false, message: refused, tool };
     const budget = unpackBudget(ctx);
     const abort = new AbortController();
     const onAbort = (): void => abort.abort();
@@ -83,7 +86,23 @@ abstract class InstallerHandler implements Handler {
       const detail = lastMeaningfulLines(r.stderr || r.stdout, 4);
       warnings.push(`${this.toolName} reported problems (exit code ${r.exitCode ?? '?'}); some files may be missing.${detail ? `\n${detail}` : ''}`);
     }
-    return { ok: true, primary: undefined, warnings, tool, children: { files: mainFiles(written), scan: true } };
+    const script = this.script !== undefined && written.includes(this.script) ? this.script : undefined;
+    return {
+      ok: true,
+      primary: script,
+      language: script ? 'ini' : undefined,
+      warnings,
+      tool,
+      children: { files: mainFiles(written.filter((w) => w !== script)), scan: true },
+    };
+  }
+
+  /** A file the tool writes itself, about the installer: opened when nothing inside is better. */
+  protected readonly script: string | undefined = undefined;
+
+  /** Looks at the installer before it is unpacked. A reason not to go on, or nothing. */
+  protected inspect(_program: string, _staged: string, _ctx: HandlerContext): Promise<string | undefined> {
+    return Promise.resolve(undefined);
   }
 
   protected precheck(_ctx: HandlerContext): string | undefined {
@@ -92,6 +111,79 @@ abstract class InstallerHandler implements Handler {
 
   protected extension(): string {
     return '.exe';
+  }
+}
+
+/**
+ * True when a path inside an installer would leave the folder it is unpacked into.
+ * `{app}\..\x` stays inside, because `{app}` is a folder of its own there. A part made
+ * only of dots and spaces other than `.` and `..` is refused: Windows may shorten it.
+ */
+export function leavesFolder(name: string): boolean {
+  let depth = 0;
+  for (const part of name.split(/[\\/]+/)) {
+    const p = part.trim();
+    if (p === '' || p === '.') continue;
+    if (p !== '..' && /^[. ]+$/.test(p)) return true;
+    depth += p === '..' ? -1 : 1;
+    if (depth < 0) return true;
+  }
+  return false;
+}
+
+/**
+ * Inno Setup installers with innounp (GPL, run as its own program). Windows only. It reads
+ * every version up to 7.1.1, so it goes before innoextract. It also writes the installer's
+ * script, rebuilt, as install_script.iss.
+ */
+export class InnounpHandler extends InstallerHandler {
+  readonly id = 'innounp';
+  readonly displayName = 'innounp (Inno Setup installers)';
+  readonly formats = ['inno-installer'];
+  override readonly priority = 110;
+  readonly externalTool = { id: 'innounp', name: 'innounp' };
+  protected readonly programId = 'innounp' as const;
+  protected readonly toolName = 'innounp';
+  protected override readonly script = 'install_script.iss';
+
+  override async available(env: HandlerEnvironment): Promise<Availability> {
+    if (env.toolbox.platform !== 'win32-x64') return { available: false, reason: 'innounp runs only on Windows.' };
+    return super.available(env);
+  }
+
+  /** innounp writes to whatever path the installer names, ".." included, so the names are read first. */
+  protected override async inspect(program: string, staged: string, ctx: HandlerContext): Promise<string | undefined> {
+    let bad: string | undefined;
+    const lines = lineSplitter((line) => {
+      if (bad === undefined && leavesFolder(line)) bad = line.trim();
+    });
+    // -s list, -a duplicates too, -b never ask, -o no colours, -u UTF-8.
+    const r = await runProcess(program, {
+      args: ['-s', '-a', '-b', '-o', '-u', staged],
+      cwd: ctx.tempDir,
+      timeoutMs: ctx.env.processTimeoutMs,
+      signal: ctx.signal,
+      onStdout: lines,
+      logger: ctx.env.logger,
+    });
+    lines('\n');
+    if (bad !== undefined) return `The installer names a file outside the output folder ("${bad}"), so innounp was not allowed to unpack it.`;
+    if (!r.ok) return this.explain(r, ctx) ?? `innounp could not list the files. ${describeRunFailure(r, this.toolName, ctx.env.processTimeoutMs)}`;
+    return undefined;
+  }
+
+  protected args(staged: string, outDir: string): string[] {
+    return ['-x', '-b', '-y', '-o', '-u', `-d${outDir}`, staged];
+  }
+
+  protected explain(r: RunResult, ctx: HandlerContext): string | undefined {
+    const text = `${r.stderr}\n${r.stdout}`;
+    if (/password|encrypted/i.test(text)) return 'The installer is password-protected; innounp can unpack it only with the password (run it yourself with -p<password>).';
+    if (/incompatible version|version is not supported|not an Inno Setup/i.test(text)) {
+      const version = String(ctx.format.details['version'] ?? '');
+      return `innounp cannot read this installer${version ? ` (made with Inno Setup ${version})` : ''}. The pinned innounp 2.71.4 reads installers made with Inno Setup up to 7.1.1; set "decompilator.innounp.path" to a newer one from https://github.com/jrathlev/InnoUnpacker-Windows-GUI/releases.`;
+    }
+    return undefined;
   }
 }
 

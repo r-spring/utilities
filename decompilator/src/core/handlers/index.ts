@@ -20,7 +20,7 @@ import { Il2CppHandler } from './il2cpp.js';
 import { FlutterHandler } from './flutter.js';
 import { UnityBundleHandler } from './unityBundle.js';
 import { SevenZipHandler } from './sevenzip.js';
-import { InnoextractHandler, LessmsiHandler } from './installers.js';
+import { InnoextractHandler, InnounpHandler, LessmsiHandler } from './installers.js';
 import { UpxHandler } from './upx.js';
 import { ElectronAppHandler } from './electron.js';
 import { Py2exeHandler, PyInstallerHandler, PycHandler, PythonArchiveHandler } from './python.js';
@@ -75,6 +75,7 @@ export function createDefaultHandlers(opts: DefaultHandlerOptions = {}): Handler
     new PythonArchiveHandler(false),
     // Archives, installers and packers: external programs, pinned downloads.
     new SevenZipHandler(),
+    new InnounpHandler(),
     new InnoextractHandler(),
     new LessmsiHandler(),
     new UpxHandler(),

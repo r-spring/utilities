@@ -232,6 +232,7 @@ export async function parsePe(src: ByteSource, head: Uint8Array): Promise<PeInfo
 /** "x64", "AnyCPU", "x86" for a .NET assembly, from the CLR flags and the PE machine. */
 export function dotnetPlatform(pe: PeInfo): string {
   if (!pe.clr) return pe.machine;
+  if (pe.clr.readyToRun) return pe.machine;
   if (!pe.clr.ilOnly) return `mixed-mode, ${pe.machine}`;
   if (pe.bits === 64) return pe.machine;
   if (pe.clr.requires32Bit) return 'x86';

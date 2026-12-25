@@ -154,7 +154,7 @@ function formatWarnings(ctx: HandlerContext): string[] {
   if (ctx.format.details['readyToRun'] === true) {
     out.push('ReadyToRun assembly: the precompiled native code was ignored; the C# comes from the IL, which is complete.');
   }
-  if (ctx.format.details['ilOnly'] === false) {
+  if (ctx.format.details['ilOnly'] === false && ctx.format.details['readyToRun'] !== true) {
     out.push('Mixed-mode assembly: only the managed code is shown as C#. The native C++ part needs Ghidra ("Decompile With…").');
   }
   return out;

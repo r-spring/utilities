@@ -34,6 +34,14 @@ describe('.NET detection', () => {
     expect(plain.matches.find((x) => x.id === 'dotnet-assembly')?.details['readyToRun']).toBe(false);
   });
 
+  it('tells ReadyToRun from C++/CLI, which both clear the IL-only flag', async () => {
+    const r2r = await detectBytes(buildPe({ dll: true, clr: { flags: 0xc, runtime: 'v4.0.30319', readyToRun: true } }), 'Fast.dll');
+    expect(r2r.warnings.join(' ')).not.toMatch(/Mixed-mode/);
+    expect(r2r.matches.find((x) => x.id === 'dotnet-assembly')?.label).toBe('.NET assembly (x64, DLL, ReadyToRun)');
+    const cli = await detectBytes(buildPe({ dll: true, clr: { flags: 0x10, runtime: 'v4.0.30319' } }), 'Mixed.dll');
+    expect(cli.warnings.join(' ')).toMatch(/Mixed-mode/);
+  });
+
   it('finds a single-file bundle in an ELF and a PE host, and reads its manifest', async () => {
     const elfHost = (m: Uint8Array) => buildElf({ type: 3, sections: [{ name: '.data', data: m }] });
     const peHost = (m: Uint8Array) => buildPe({ sections: [{ name: '.text', data: 'code' }, { name: '.data', data: m }] });

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { DecompileOutcome } from '../src/core/dispatcher.js';
 import { renderIdentifyReport } from '../src/core/report.js';
 import { UserError } from '../src/core/types.js';
+import { buildPe } from './helpers/binaries.js';
 import { fakeHandler, harness } from './helpers/handlers.js';
 import { tempDir, writeFile } from './helpers/tmp.js';
 import { zipOf } from './helpers/zip.js';
@@ -146,6 +147,54 @@ describe('Dispatcher confirmation', () => {
     const r = await dispatcher.decompile(file);
     expect(r.status).toBe('cancelled');
     expect(a.runs.length + b.runs.length).toBe(0);
+  });
+});
+
+describe('Dispatcher second-best results', () => {
+  it('asks again after a no, instead of showing what came out without the tool', async () => {
+    const root = await tempDir();
+    const file = await writeFile(root, 'lib.jar', jar());
+    const a = fakeHandler('ext-a', ['java-jar'], 100, { external: true });
+    const b = fakeHandler('builtin', ['java-jar'], 10);
+    let answer = false;
+    const { dispatcher, confirms } = harness(root, [a, b], { confirm: () => answer });
+    const no = await dispatcher.decompile(file);
+    expect(no.status === 'ok' && no.entry.handlerId).toBe('builtin');
+    expect(no.status === 'ok' && no.entry.record.warnings[0]).toMatch(/^You said no to Fake ext-a, .*"Fake builtin".* asked again\.$/);
+    answer = true;
+    const yes = await dispatcher.decompile(file);
+    expect(confirms.length).toBe(2);
+    expect(yes.status === 'ok' && [yes.entry.handlerId, yes.fromCache, yes.entry.record.warnings]).toEqual(['ext-a', false, []]);
+    const saved = await dispatcher.decompile(file);
+    expect(saved.status === 'ok' && [saved.entry.handlerId, saved.fromCache]).toEqual(['ext-a', true]);
+  });
+
+  it('does the file again once a missing tool is there, and not before', async () => {
+    const root = await tempDir();
+    const file = await writeFile(root, 'lib.jar', jar());
+    let there = false;
+    const a = fakeHandler('fake-a', ['java-jar'], 100);
+    a.available = () => Promise.resolve(there ? { available: true } : { available: false, reason: 'Java was not found.' });
+    const b = fakeHandler('builtin', ['java-jar'], 10);
+    const { dispatcher } = harness(root, [a, b]);
+    await dispatcher.decompile(file);
+    await dispatcher.decompile(file);
+    expect([a.runs.length, b.runs.length]).toEqual([0, 1]);
+    there = true;
+    const r = await dispatcher.decompile(file);
+    expect(r.status === 'ok' && r.entry.handlerId).toBe('fake-a');
+  });
+
+  it('does not send an Inno Setup installer to a native-code decompiler, unless it is chosen', async () => {
+    const root = await tempDir();
+    const file = await writeFile(root, 'setup.exe', buildPe({ overlay: Buffer.from('Inno Setup Setup Data (9.0.0) (u)', 'latin1') }));
+    const inno = fakeHandler('inno', ['inno-installer'], 100, { run: () => Promise.resolve({ ok: false, message: 'too new' }) });
+    const native = Object.assign(fakeHandler('native', ['pe'], 100), { nativeCode: true });
+    const { dispatcher } = harness(root, [inno, native]);
+    const r = await dispatcher.decompile(file);
+    expect(r.status === 'failed' && r.message).toMatch(/too new[^]*"Decompile With…" and Ghidra/);
+    expect(native.runs.length).toBe(0);
+    expect((await dispatcher.decompile(file, { handlerId: 'native' })).status).toBe('ok');
   });
 });
 

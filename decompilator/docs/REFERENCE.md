@@ -69,7 +69,7 @@ Details, Add to Workspace (for Search), Decompile Again and Delete Result.
 | `decompilator.jadx.path`, `.vineflower.path`, `.cfr.path` | empty | A JAR (or JADX folder) to use instead of the download |
 | `decompilator.ilspycmd.path`, `.dotnet.path`, `.wabt.path` | empty | ilspycmd, the `dotnet` program, or WABT's folder to use instead of the download |
 | `decompilator.ghidra.path` | empty | Ghidra folder |
-| `decompilator.sevenZip.path`, `.upx.path`, `.innoextract.path`, `.lessmsi.path` | empty | 7-Zip, UPX, innoextract or lessmsi (the program or its folder) to use instead of `PATH` or the download |
+| `decompilator.sevenZip.path`, `.upx.path`, `.innounp.path`, `.innoextract.path`, `.lessmsi.path` | empty | 7-Zip, UPX, innounp, innoextract or lessmsi (the program or its folder) to use instead of `PATH` or the download |
 | `decompilator.deep.maxDepth`, `.maxFiles`, `.maxSizeMB` | `6`, `300`, `4096` | How deep **Decompile Deeply** goes, how many files it decompiles, how much it may write |
 | `decompilator.deep.maxMinutes`, `.maxMinutesPerFile` | `45`, `20` | Time limits for one layered run and for one file in it |
 | `decompilator.deep.decompileNativeCode` | `false` | Let **Decompile Deeply** send native programs found inside other files to Ghidra |

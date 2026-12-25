@@ -32,6 +32,7 @@ export function readConfig(): Config {
       sevenZipPath: str('sevenZip.path'),
       upxPath: str('upx.path'),
       innoextractPath: str('innoextract.path'),
+      innounpPath: str('innounp.path'),
       lessmsiPath: str('lessmsi.path'),
       pycdcPath: str('pycdc.path'),
     },

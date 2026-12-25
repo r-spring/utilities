@@ -7,6 +7,7 @@ import type {
   Availability,
   DetectionReport,
   ExternalTool,
+  FormatId,
   FormatMatch,
   Handler,
   HandlerEnvironment,
@@ -196,6 +197,10 @@ export class Dispatcher {
     if (!opts.ignoreCache) {
       for (const c of candidates) {
         const hit = await cache.get(sha256, c.handler.id);
+        if (hit && (await this.isSecondBest(hit, (h) => candidates.some((x) => x.handler.id === h.id), opts.session))) {
+          logger.info(`${name}: not using the saved result of ${c.handler.id}: a handler that was left out then can run now`);
+          continue;
+        }
         if (hit) {
           await cache.touch(hit);
           logger.info(`${name}: using the cached result of ${c.handler.id}`);
@@ -299,7 +304,7 @@ export class Dispatcher {
         continue;
       }
 
-      const warnings = [...this.skippedFormatWarnings(report, c.format), ...report.warnings, ...(outcome.warnings ?? [])];
+      const warnings = [...declinedWarnings(attempts, h), ...this.skippedFormatWarnings(report, c.format), ...report.warnings, ...(outcome.warnings ?? [])];
       let primary = outcome.primary?.replace(/\\/g, '/');
       if (primary && !(await fileExists(path.join(pending.outputDir, ...primary.split('/'))))) {
         warnings.push(`The handler named "${primary}" as the main file, but it was not written.`);
@@ -346,13 +351,48 @@ export class Dispatcher {
     return runLayers(this, this.deps, filePath, opts);
   }
 
-  /** Handlers for each detected format in rank order, each handler once, with the best format it takes. */
+  /**
+   * A saved result can be second best: the user said no to the right tool, or it was not
+   * there. True when such a tool can run now, so that the file is done again (and the
+   * question asked again) instead of showing the second best forever. `usable` says which
+   * handlers this run would try.
+   */
+  async isSecondBest(saved: CacheEntry, usable: (h: Handler) => boolean, session?: RunSession): Promise<boolean> {
+    for (const a of saved.record.attempts) {
+      if (a.outcome !== 'declined' && a.outcome !== 'skipped' && a.outcome !== 'unavailable') continue;
+      const h = this.deps.registry.get(a.handlerId);
+      if (!h || !usable(h)) continue;
+      // Refused earlier in this same run: the answer stands.
+      if (session?.declinedHandlers.has(h.id) || (h.externalTool && session?.declinedTools.has(h.externalTool.id))) continue;
+      if (await this.canRun(h)) return true;
+    }
+    return false;
+  }
+
+  /** Whether a handler that `usable` accepts can open this format now. */
+  async canOpen(format: FormatId, usable: (h: Handler) => boolean): Promise<boolean> {
+    for (const h of this.deps.registry.candidatesFor(format)) if (usable(h) && (await this.canRun(h))) return true;
+    return false;
+  }
+
+  private async canRun(h: Handler): Promise<boolean> {
+    return (await h.available(this.deps.env).catch(() => undefined))?.available === true;
+  }
+
+  /**
+   * Handlers for each detected format in rank order, each handler once, with the best format
+   * it takes. An Inno Setup installer is never sent to a native-code decompiler by itself:
+   * that shows Inno Setup's own code, after a large download, and nothing of the program
+   * inside. "Decompile With…" still offers it.
+   */
   candidates(report: DetectionReport): Candidate[] {
     const seen = new Set<string>();
     const out: Candidate[] = [];
+    let installer = false;
     for (const m of report.matches) {
+      if (m.id === INNO_INSTALLER) installer = true;
       for (const h of this.deps.registry.candidatesFor(m.id)) {
-        if (seen.has(h.id)) continue;
+        if (seen.has(h.id) || (installer && h.nativeCode)) continue;
         seen.add(h.id);
         out.push({ handler: h, format: m });
       }
@@ -412,6 +452,16 @@ export function forcedFormat(handler: Handler): FormatMatch {
   };
 }
 
+const INNO_INSTALLER = 'inno-installer';
+
+/** Says that a result is second best because the user said no to a tool. */
+function declinedWarnings(attempts: readonly Attempt[], used: Handler): string[] {
+  const refused = attempts.filter((a) => a.outcome === 'declined');
+  const names = (refused.length > 0 ? refused : attempts.filter((a) => a.outcome === 'skipped')).map((a) => a.handlerName);
+  if (names.length === 0) return [];
+  return [`You said no to ${names.join(' and ')}, so this is only what "${used.displayName}" can show. Decompile the file again to be asked again.`];
+}
+
 function noHandlerMessage(report: DetectionReport): string {
   if (report.matches.length === 0) {
     return report.size === 0
@@ -429,7 +479,8 @@ export function failureMessage(name: string, report: DetectionReport, attempts: 
   const head = allUnavailable
     ? `No tool that can open "${name}" (${what}) is set up.`
     : `Could not decompile "${name}" (${what}).`;
-  return [head, ...lines].join('\n');
+  const hint = report.matches.some((m) => m.id === INNO_INSTALLER) ? ['To read the code of the setup program itself, choose "Decompile With…" and Ghidra.'] : [];
+  return [head, ...lines, ...hint].join('\n');
 }
 
 /** Keep only well-formed child requests: relative paths without ".." or absolute parts. */

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { detectBytes, detectFile } from '../src/core/detect/index.js';
 import { AsarExtractHandler } from '../src/core/handlers/asar.js';
 import { ElectronAppHandler } from '../src/core/handlers/electron.js';
-import { InnoextractHandler, LessmsiHandler } from '../src/core/handlers/installers.js';
+import { InnoextractHandler, InnounpHandler, LessmsiHandler, leavesFolder } from '../src/core/handlers/installers.js';
 import { SevenZipHandler, parseListing } from '../src/core/handlers/sevenzip.js';
 import { UpxHandler } from '../src/core/handlers/upx.js';
 import { mainFiles, removeLinks } from '../src/core/handlers/unpackers.js';
@@ -125,6 +125,13 @@ describe('Electron app handler', () => {
   });
 });
 
+describe('paths an installer names', () => {
+  it('are refused when they leave the output folder, however they are written', () => {
+    for (const inside of ['  {app}\\a.txt', '{app}\\..\\shared\\a.txt', '{app}\\.\\a..b\\...c', 'C_\\abs\\a.txt', '\\a.txt', '']) expect(leavesFolder(inside), inside).toBe(false);
+    for (const outside of ['..\\a.txt', '{app}\\..\\..\\a.txt', '{app}/../../a.txt', '{app}\\.. \\..\\a.txt', '{app}\\...\\a.txt', 'a\\..\\..\\b\\c\\d']) expect(leavesFolder(outside), outside).toBe(true);
+  });
+});
+
 describe('external unpackers are honest about what they need', () => {
   it('say how to get 7-Zip, UPX and innoextract when nothing can be downloaded', async () => {
     const root = await tempDir();
@@ -137,6 +144,9 @@ describe('external unpackers are honest about what they need', () => {
     expect(upx.available).toBe(false);
     const inno = await new InnoextractHandler().available(env);
     expect(inno.available).toBe(false);
+    const innounp = await new InnounpHandler().available(env);
+    expect(innounp.available).toBe(false);
+    if (!innounp.available && !isWin) expect(innounp.reason).toMatch(/only on Windows/);
     const lessmsi = await new LessmsiHandler().available(env);
     expect(lessmsi.available).toBe(false);
     if (!lessmsi.available && !isWin) expect(lessmsi.reason).toMatch(/only on Windows/);

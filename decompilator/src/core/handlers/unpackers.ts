@@ -7,8 +7,8 @@ import type { ChildHint, HandlerContext } from '../types.js';
 import { formatBytes } from '../util/bytes.js';
 
 /**
- * Shared by the handlers that unpack with an external program (7-Zip, innoextract,
- * lessmsi, UPX): link removal, a disk watchdog, and the child files worth following.
+ * Shared by the handlers that unpack with an external program (7-Zip, innounp,
+ * innoextract, lessmsi, UPX): link removal, a disk watchdog, and the child files worth following.
  */
 
 /**

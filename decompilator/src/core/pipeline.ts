@@ -6,7 +6,7 @@ import { detectFile } from './detect/index.js';
 import type { Dispatcher, DispatcherDeps, RunSession } from './dispatcher.js';
 import { DEFAULT_LAYER_LIMITS, hasOutput, type LayerLimits, type LayerMode, type LayerNode, type LayersRecord, type SkipCount } from './layers.js';
 import { SKIP_LABELS, interestRank, judgeReport, skipByName } from './select.js';
-import type { Attempt, ChildHint, DetectionReport, ProgressReporter } from './types.js';
+import type { Attempt, ChildHint, DetectionReport, Handler, ProgressReporter } from './types.js';
 import { errorMessage, nullProgress } from './types.js';
 import { sha256File } from './util/hash.js';
 
@@ -80,7 +80,7 @@ export async function runLayers(dispatcher: Dispatcher, deps: DispatcherDeps, fi
     const saved = await cache.readLayers(root);
     if (saved && (saved.mode === 'deep' || saved.mode === opts.mode)) {
       const entries = await loadEntries(cache, saved);
-      if (entries) {
+      if (entries && !(await hasSecondBest(dispatcher, saved, entries, opts))) {
         await cache.touchAll(keysOf(saved));
         return { status: 'ok', entry: root, layers: saved, fromCache: true, attempts: first.attempts, report: first.report, open: openOf(saved, entries), entries };
       }
@@ -462,6 +462,23 @@ async function loadEntries(cache: ResultCache, record: LayersRecord): Promise<Ma
     out.set(n.id, e);
   }
   return out;
+}
+
+/**
+ * Whether a saved tree has a file that was left closed, or opened second best, because the
+ * user said no to a tool or it was missing, and that tool can run now. The tree is then
+ * built again; everything else in it still comes from the cache.
+ */
+async function hasSecondBest(dispatcher: Dispatcher, record: LayersRecord, entries: ReadonlyMap<number, CacheEntry>, opts: LayeredOptions): Promise<boolean> {
+  for (const n of record.nodes) {
+    if (n.id === 0) continue; // the first layer was checked when it came from the cache
+    const usable = (h: Handler): boolean => !h.nativeCode || opts.decompileNativeCode === true || n.main === true;
+    const entry = entries.get(n.id);
+    if (entry) {
+      if (await dispatcher.isSecondBest(entry, usable)) return true;
+    } else if ((n.status === 'declined' || n.status === 'unavailable') && n.format && (await dispatcher.canOpen(n.format.id, usable))) return true;
+  }
+  return false;
 }
 
 /** Files under the given folders of an output, without following links. Names are filtered later. */

@@ -93,6 +93,7 @@ These build the JavaScript test fixtures (`test/fixtures/js`, pinned in its own
 | WABT | 1.0.41 | Apache-2.0 | https://github.com/WebAssembly/wabt | WebAssembly (`wasm-decompile`, `wasm2wat`) |
 | 7-Zip | 26.06 | LGPL-2.1-or-later, parts BSD-3-Clause, unRAR restriction | https://github.com/ip7z/7zip (https://www.7-zip.org) | NSIS installers, MSI outside Windows, 7z, RAR, CAB, gzip, bzip2, xz, zstd, tar, ISO, deb, rpm, cpio, SquashFS. On Windows the official installer is downloaded and unpacked with 7-Zip's own `7zr.exe` (same version, LGPL-2.1-or-later) |
 | UPX | 5.3.1 | GPL-2.0-or-later with the UPX exception | https://github.com/upx/upx | unpacking programs packed with UPX (`upx -d`); Windows and Linux builds (none is published for macOS) |
+| innounp | 2.71.4 | GPL (upstream includes the text of version 2) | https://github.com/jrathlev/InnoUnpacker-Windows-GUI, from commit 5410e03e (its release files are replaced in place, so they cannot be pinned) | Inno Setup installers (up to Inno Setup 7.1.1), Windows only |
 | innoextract | 1.9 | Zlib | https://github.com/dscharrer/innoextract (https://constexpr.org/innoextract/) | Inno Setup installers (up to Inno Setup 6.1); Windows and Linux x64 builds |
 | lessmsi | 2.12.10 | MIT | https://github.com/activescott/lessmsi | MSI packages on Windows, with their real file names |
 | pycdc and pycdas (Decompyle++) | commit b4289760 | GPL-3.0-only | https://github.com/zrax/pycdc; built by this repository's CI from that commit and published, with the exact source, in the pre-release https://github.com/r-spring/decompilator/releases/tag/tools-pycdc-b4289760 | Python bytecode to source, and its disassembly |
@@ -152,6 +153,8 @@ Never shipped and never committed; each is fetched by a workflow:
   Decompilator compiles both, unchanged, from the sources inside the downloaded
   release, on the user's machine; they stay in the tool folder, run as separate
   programs started by Ghidra, and are never shipped.
+- **GPL (innounp)**: downloaded unchanged from its own repository on GitHub, which
+  also holds its source, and run as a separate program; never linked or shipped.
 - **GPL-3.0 (de4dot)**: downloaded unchanged from the fork's release on GitHub and
   run as a separate program, with `--strtyp static` so it never runs code from the
   analysed file; never linked or shipped.

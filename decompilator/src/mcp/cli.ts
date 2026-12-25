@@ -13,7 +13,7 @@ Usage: node <extension folder>/dist/mcp.js --allow <folder> [--allow <folder>...
   --toolchain <folder>    Where the downloaded tools are (default: the VS Code extension's).
   --cache <folder>        Where results are saved (default: the VS Code extension's).
   --java, --jadx, --vineflower, --cfr, --ilspycmd, --dotnet, --wabt, --ghidra,
-  --seven-zip, --upx, --innoextract, --lessmsi, --pycdc <path>
+  --seven-zip, --upx, --innounp, --innoextract, --lessmsi, --pycdc <path>
                           Use this copy of a tool (like the decompilator.*.path settings).
   --timeout-minutes <n>   Longest run of one external program (default 30).
   --cache-max-mb <n>      Size limit of saved results (default 2048).
@@ -50,6 +50,7 @@ export const TOOL_FLAGS: Record<string, keyof ToolSettings> = {
   'seven-zip': 'sevenZipPath',
   upx: 'upxPath',
   innoextract: 'innoextractPath',
+  innounp: 'innounpPath',
   lessmsi: 'lessmsiPath',
   pycdc: 'pycdcPath',
 };
