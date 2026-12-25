@@ -5,6 +5,7 @@
 dist/**
 docs/**
 media/icon.svg
+media/banner.html
 media/banner.png
 media/demo.gif
 media/preview.png
