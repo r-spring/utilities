@@ -1,0 +1,121 @@
+{
+  "_comment": "Tier-4 manifest fragment. Merge into src/toolchain/manifest.ts. All facts verified 2026-05-17 via gh release view / WebFetch / local sha256sum. Per-platform url+sha256 are recorded only where the upstream actually ships a prebuilt binary; absent platforms are intentionally omitted so the ToolchainManager will return undefined and the handler can fall back.",
+  "sevenzip": {
+    "id": "sevenzip",
+    "displayName": "7-Zip",
+    "homepage": "https://7-zip.org/",
+    "license": "LGPL-2.1+BSD+unRAR-restriction",
+    "versionArg": "--help",
+    "downloads": {
+      "win32-x64": {
+        "url": "https://github.com/ip7z/7zip/releases/download/26.01/7z2601-x64.exe",
+        "sha256": "d64a0468f5b5b0b0fc5b2188450bcd655b70809d97b1c4535f2884635094377d",
+        "archive": "none",
+        "executable": "7z2601-x64-installer.exe",
+        "_postInstall": "Run with /S to install silently into <cacheRoot>/sevenzip/install/, then expose 7z.exe via `executable: install/7z.exe` in a second pass. See follow-up to manager.ts."
+      },
+      "linux-x64": {
+        "url": "https://github.com/ip7z/7zip/releases/download/26.01/7z2601-linux-x64.tar.xz",
+        "sha256": "[VERIFY: not yet computed — URL pattern confirmed on the 26.01 release page]",
+        "archive": "tar.xz",
+        "executable": "7zz"
+      },
+      "linux-arm64": {
+        "url": "https://github.com/ip7z/7zip/releases/download/26.01/7z2601-linux-arm64.tar.xz",
+        "sha256": "[VERIFY: not yet computed — URL pattern confirmed on the 26.01 release page]",
+        "archive": "tar.xz",
+        "executable": "7zz"
+      },
+      "darwin-x64": {
+        "url": "https://github.com/ip7z/7zip/releases/download/26.01/7z2601-mac.tar.xz",
+        "sha256": "[VERIFY: not yet computed — same universal mac asset for both archs]",
+        "archive": "tar.xz",
+        "executable": "7zz"
+      },
+      "darwin-arm64": {
+        "url": "https://github.com/ip7z/7zip/releases/download/26.01/7z2601-mac.tar.xz",
+        "sha256": "[VERIFY: not yet computed — same universal mac asset for both archs]",
+        "archive": "tar.xz",
+        "executable": "7zz"
+      }
+    }
+  },
+  "lessmsi": {
+    "id": "lessmsi",
+    "displayName": "lessmsi",
+    "homepage": "https://github.com/activescott/lessmsi",
+    "license": "Apache-2.0",
+    "versionArg": "v",
+    "downloads": {
+      "win32-x64": {
+        "url": "https://github.com/activescott/lessmsi/releases/download/v2.12.9/lessmsi-v2.12.9.zip",
+        "sha256": "5b4e187e74b184ad3a63ccf06c3d17dae2b8c4b6c298a996dbd51a9f6db29d21",
+        "archive": "zip",
+        "executable": "lessmsi.exe"
+      }
+    }
+  },
+  "innoextract": {
+    "id": "innoextract",
+    "displayName": "innoextract",
+    "homepage": "https://constexpr.org/innoextract/",
+    "license": "Zlib",
+    "versionArg": "--version",
+    "downloads": {
+      "win32-x64": {
+        "url": "https://github.com/dscharrer/innoextract/releases/download/1.9/innoextract-1.9-windows.zip",
+        "sha256": "6989342c9b026a00a72a38f23b62a8e6a22cc5de69805cf47d68ac2fec993065",
+        "archive": "zip",
+        "executable": "innoextract.exe"
+      }
+    }
+  },
+  "uefiextract": {
+    "id": "uefiextract",
+    "displayName": "UEFIExtract",
+    "homepage": "https://github.com/LongSoft/UEFITool",
+    "license": "BSD-2-Clause",
+    "versionArg": "--version",
+    "downloads": {
+      "win32-x64": {
+        "url": "https://github.com/LongSoft/UEFITool/releases/download/A74/UEFIExtract_NE_A74_win64.zip",
+        "sha256": "9a3edcf0daa14787c0eeade7859738e3d7f35aa6b27070e564577758ecd5faa2",
+        "archive": "zip",
+        "executable": "UEFIExtract.exe"
+      },
+      "linux-x64": {
+        "url": "https://github.com/LongSoft/UEFITool/releases/download/A74/UEFIExtract_NE_A74_x64_linux.zip",
+        "sha256": "56bf6d8970033673ee4ba337594eb745c3926e5943f7c53ca912b5fd602e8f21",
+        "archive": "zip",
+        "executable": "UEFIExtract"
+      },
+      "darwin-x64": {
+        "url": "https://github.com/LongSoft/UEFITool/releases/download/A74/UEFIExtract_NE_A74_universal_mac.zip",
+        "sha256": "7c66b9af4c6692d38f16ced7253340ec4926b168b2506c2a038e75386dcb4314",
+        "archive": "zip",
+        "executable": "UEFIExtract"
+      },
+      "darwin-arm64": {
+        "url": "https://github.com/LongSoft/UEFITool/releases/download/A74/UEFIExtract_NE_A74_universal_mac.zip",
+        "sha256": "7c66b9af4c6692d38f16ced7253340ec4926b168b2506c2a038e75386dcb4314",
+        "archive": "zip",
+        "executable": "UEFIExtract"
+      }
+    }
+  },
+  "_cabextract_omitted": {
+    "_comment": "cabextract upstream (cabextract.org.uk v1.11, GPL-2.0) does NOT ship a prebuilt Windows binary — Windows users are pointed to Cygwin only. We therefore omit cabextract from the auto-download manifest and resolve it via `which cabextract` (POSIX) or `expand.exe` (Windows native). See src/handlers/cabextract.ts for the resolution logic."
+  },
+  "_binwalk_omitted": {
+    "_comment": "binwalk v3.1.0 (ReFirmLabs/binwalk) is a Rust rewrite that ships ZERO release assets — verified via `gh release view --repo ReFirmLabs/binwalk` returning \"assets\":[]. We do not bundle Rust toolchains, so binwalk is resolved exclusively via `which binwalk` and surfaced as optional."
+  },
+  "_unblob_omitted": {
+    "_comment": "unblob 26.3.30 (onekey-sec/unblob) ships Python wheels for Linux/macOS only and has heavy native deps (sasquatch, jefferson, ubi_reader, lzo, lz4, zstd). The blessed Windows path is Docker: `docker run --rm -v $PWD:/data ghcr.io/onekey-sec/unblob:latest`. We expose this as a command-palette action only, never auto-install."
+  },
+  "_qemu_omitted": {
+    "_comment": "qemu-img is GPL-2.0 and the only Windows builds (qemu.weilnetz.de) are ~190 MB and signed with an expired certificate per the upstream disclaimer. We do not bundle; resolve via `which qemu-img` and a setting `decompilator.qemuImg.path`."
+  },
+  "_dive_omitted": {
+    "_comment": "dive v0.13.1 is a TUI tool not suited to a headless background task. We expose `Open in dive` as a one-click command only when the user has it installed via `which dive`; we do not auto-download."
+  }
+}

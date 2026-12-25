@@ -1,0 +1,39 @@
+# dependencies
+node_modules/
+.pnp.*
+.yarn/
+
+# build output
+dist/
+out/
+*.vsix
+*.tsbuildinfo
+
+# editor / OS
+.vscode-test/
+.DS_Store
+Thumbs.db
+*.log
+.env
+.env.*
+!.env.example
+
+# tool binaries (downloaded on-demand to globalStorage, never checked in)
+toolchain-cache/
+bundled-tools/
+
+# test artifacts
+coverage/
+.nyc_output/
+# integration fixtures and the downloaded tools they use (CI builds and caches them)
+build/
+test/fixtures/dotnet/bin/
+test/fixtures/dotnet/obj/
+
+# README pictures, before they are looked at and copied to media/readme
+/preview/
+
+# scratch
+*.scratch
+*.tmp
+.tmp/

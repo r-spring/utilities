@@ -1,0 +1,130 @@
+name: Build pycdc
+
+# pycdc (Decompyle++, GPL-3.0, https://github.com/zrax/pycdc) publishes no binaries.
+# This workflow builds pycdc and pycdas from one pinned upstream commit for every
+# platform Decompilator supports, and attaches them, with the matching source and the
+# licence, to a pre-release of this repository named tools-pycdc-<short commit>.
+# src/core/toolchain/manifest.ts pins those files by URL, size and SHA-256.
+#
+# It runs when this file changes. An existing release is never changed: a new pin
+# needs a new upstream commit, which gives a new tag.
+
+on:
+  push:
+    paths:
+      - .github/workflows/tools-pycdc.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYCDC_REPO: https://github.com/zrax/pycdc
+  PYCDC_COMMIT: b4289760970dbc399684f1e155ec6d1ea1cc787e
+
+jobs:
+  build:
+    name: pycdc (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x64, os: ubuntu-22.04 }
+          - { platform: linux-arm64, os: ubuntu-22.04-arm }
+          - { platform: darwin-universal, os: macos-latest }
+          - { platform: win32-x64, os: windows-latest }
+    steps:
+      - name: Fetch the pinned source
+        shell: bash
+        run: |
+          git init -q src
+          git -C src remote add origin "$PYCDC_REPO"
+          git -C src fetch -q --depth 1 origin "$PYCDC_COMMIT"
+          git -C src checkout -q FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = "$PYCDC_COMMIT"
+
+      - name: Configure (Linux, fully static)
+        if: runner.os == 'Linux'
+        run: cmake -S src -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-Wno-error -DCMAKE_EXE_LINKER_FLAGS=-static
+
+      - name: Configure (macOS, universal arm64 + x86_64)
+        if: runner.os == 'macOS'
+        run: cmake -S src -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-Wno-error "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Configure (Windows, static C runtime)
+        if: runner.os == 'Windows'
+        run: cmake -S src -B build -A x64 -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "-DCMAKE_CXX_FLAGS=/DWIN32 /D_WINDOWS /GR /EHsc /WX-"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p pkg dist
+          exe=""
+          if [ "$RUNNER_OS" = "Windows" ]; then exe=".exe"; fi
+          for t in pycdc pycdas; do
+            f="$(find build -type f -name "$t$exe" | head -n 1)"
+            test -n "$f"
+            cp "$f" "pkg/$t$exe"
+          done
+          cp src/LICENSE pkg/LICENSE
+          printf 'pycdc and pycdas (Decompyle++), GPL-3.0.\nSource: %s at commit %s\nBuilt by https://github.com/%s/blob/%s/.github/workflows/tools-pycdc.yml\nThe source of this exact commit is attached to the same release.\n' \
+            "$PYCDC_REPO" "$PYCDC_COMMIT" "$GITHUB_REPOSITORY" "$GITHUB_SHA" > pkg/SOURCE.txt
+          short="${PYCDC_COMMIT:0:8}"
+          tar -C pkg -czf "dist/pycdc-$short-${{ matrix.platform }}.tar.gz" .
+          if [ "$RUNNER_OS" = "macOS" ]; then lipo -info pkg/pycdc; fi
+          if [ "$RUNNER_OS" = "Linux" ]; then file pkg/pycdc; fi
+          ls -l pkg dist
+
+      - name: Smoke test (help text)
+        shell: bash
+        run: |
+          exe=""
+          if [ "$RUNNER_OS" = "Windows" ]; then exe=".exe"; fi
+          ./pkg/pycdc$exe --help 2>&1 | head -n 5 || true
+          ./pkg/pycdas$exe --help 2>&1 | head -n 5 || true
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pycdc-${{ matrix.platform }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: publish the helper release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Source archive of the pinned commit
+        run: |
+          git init -q src
+          git -C src remote add origin "$PYCDC_REPO"
+          git -C src fetch -q --depth 1 origin "$PYCDC_COMMIT"
+          short="${PYCDC_COMMIT:0:8}"
+          git -C src archive --format=tar.gz --prefix="pycdc-$short/" -o "../dist/pycdc-$short-source.tar.gz" FETCH_HEAD
+          cd dist && sha256sum * | tee SHA256SUMS.txt
+
+      - name: Create the release (never replaces an existing one)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          short="${PYCDC_COMMIT:0:8}"
+          tag="tools-pycdc-$short"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Release $tag already exists; leaving it unchanged."
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY"
+            exit 0
+          fi
+          gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Helper binaries: pycdc $short" \
+            --notes "Not a release of Decompilator. pycdc and pycdas (Decompyle++, GPL-3.0) built in CI from $PYCDC_REPO at commit $PYCDC_COMMIT by .github/workflows/tools-pycdc.yml, for Decompilator to download on first use. The darwin-universal archive serves both macOS architectures. The source of this commit is attached."

@@ -1,0 +1,1 @@
+export const lazyMessage = 'Loaded on demand by the fixture';

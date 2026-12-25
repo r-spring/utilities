@@ -1,0 +1,158 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      # Plain `npm ci`: `--omit=optional` would also drop esbuild's and Rollup's
+      # platform binaries, which are optional dependencies, and break the build.
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Package
+        run: npx vsce package --no-dependencies --out decompilator.vsix
+
+      # The tests run from the repository, where every file is there anyway.
+      - name: The package holds the tools page and its pictures
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          npx vsce ls --no-dependencies > package.txt
+          for f in dist/extension.js dist/mcp.js media/icon.png media/tools.{html,css,js} media/walkthrough/{tools,open,deep,control,agents}.svg; do
+            grep -Fxq "$f" package.txt || { echo "not in the package: $f"; exit 1; }
+          done
+
+      - name: Upload the package
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@v7
+        with:
+          name: decompilator-vsix
+          path: decompilator.vsix
+          if-no-files-found: error
+
+  # Real tools on real fixtures, on every OS. The tests give the toolbox an empty
+  # environment, so the runner's own Java and .NET are never used: every tool is
+  # downloaded from its pin (and cached here between runs, keyed on the manifest).
+  integration:
+    name: integration (${{ matrix.os }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      DECOMPILATOR_IT_FIXTURES: ${{ github.workspace }}/build/fixtures
+      DECOMPILATOR_IT_TOOLCHAIN: ${{ github.workspace }}/build/toolchain
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      # Compilers for the fixtures only (javac, d8, dotnet).
+      - uses: actions/setup-java@v6
+        with:
+          # The macOS image has no Java 21, so it is downloaded there; Temurin's own site went down for hours once.
+          distribution: ${{ runner.os == 'macOS' && 'zulu' || 'temurin' }}
+          java-version: 21
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install
+        run: npm ci
+
+      - name: Build the fixtures
+        shell: bash
+        run: bash test/fixtures/build.sh build/fixtures java dotnet
+
+      - name: Cache the downloaded tools
+        uses: actions/cache@v6
+        with:
+          path: build/toolchain
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/core/toolchain/manifest.ts') }}
+
+      - name: Integration tests
+        run: npx vitest run --config vitest.integration.config.mjs test/integration/tools.itest.ts
+
+  # Ghidra and native programs: see native.yml.
+
+  # The extension itself in a real VS Code: activate, Decompile a CRX and a JAR,
+  # and read the results back through the decompilator: file system.
+  exthost:
+    name: extension host (ubuntu-latest)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      DECOMPILATOR_IT_FIXTURES: ${{ github.workspace }}/build/fixtures
+      DECOMPILATOR_IT_TOOLCHAIN: ${{ github.workspace }}/build/toolchain
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install
+        run: npm ci
+
+      - name: Build the JAR fixture
+        run: bash test/fixtures/build.sh build/fixtures java
+
+      - name: Cache the downloaded tools
+        uses: actions/cache@v6
+        with:
+          path: build/toolchain
+          key: toolchain-exthost-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/core/toolchain/manifest.ts') }}
+
+      - name: Build
+        run: npm run build
+
+      - name: Extension host tests
+        run: xvfb-run -a npm run test:exthost
