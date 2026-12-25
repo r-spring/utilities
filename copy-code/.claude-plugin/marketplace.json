@@ -1,0 +1,12 @@
+{
+  "name": "copy-code",
+  "owner": { "name": "Robert Spring" },
+  "metadata": { "description": "The Copy Code mod: copy and run buttons for the inline code in Claude's replies" },
+  "plugins": [
+    {
+      "name": "copy-code",
+      "source": "./",
+      "description": "Copy and run buttons for the inline code in Claude's replies"
+    }
+  ]
+}
