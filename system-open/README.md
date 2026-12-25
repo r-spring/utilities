@@ -38,8 +38,8 @@ To send one file out once, whatever its type, right-click it and choose **System
 You need Node.js, the `code` command on your PATH, and internet access (the install downloads the packager).
 
 ```
-git clone https://github.com/bottobot/system-open
-cd system-open
+git clone https://github.com/r-spring/utilities
+cd utilities/system-open
 node test.js
 npm run install-local
 ```
