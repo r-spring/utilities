@@ -15,7 +15,7 @@ Google, in its infinite wisdom, never thought that something like this might be 
   <img src="media/demo.gif" width="900" alt="In VS Code, a click on the cloud in the status bar opens a menu with three accounts. Picking the account called personal changes the account, the project and the list of resources.">
 </p>
 
-<p align="center"><em>One click. That's the whole show. (Every account and project in the pictures is made up.)</em></p>
+<p align="center"><em>Click, pick, done. That's the whole show. (Every account and project in the pictures is made up.)</em></p>
 
 ## What it does
 
