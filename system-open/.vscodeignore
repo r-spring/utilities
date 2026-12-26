@@ -1,5 +1,8 @@
-.gitignore
-.git/**
-test.js
-*.vsix
-.agentboard/**
+**
+!package.json
+!extension.js
+!core.js
+!README.md
+!CHANGELOG.md
+!LICENSE
+!media/icon.png

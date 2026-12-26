@@ -20,7 +20,7 @@ My small tools, all in one place. Each folder is its own project, with its own R
 | [Decompilator](decompilator) | Right-click any file to see what it is and read what is inside | [Marketplace](https://marketplace.visualstudio.com/items?itemName=r-spring.decompilator) · [Open VSX](https://open-vsx.org/extension/r-spring/decompilator) |
 | [GCP Account Switcher](gcp-account-switcher) | Switches your Google Cloud account, project and credentials from the status bar | [Marketplace](https://marketplace.visualstudio.com/items?itemName=r-spring.gcp-account-switcher) · [Open VSX](https://open-vsx.org/extension/r-spring/gcp-account-switcher) |
 | [Reload Button](reload-button) | One button in the status bar that reloads the window | [Marketplace](https://marketplace.visualstudio.com/items?itemName=r-spring.reload-button) · [Open VSX](https://open-vsx.org/extension/r-spring/reload-button) |
-| [System Open](system-open) | Opens PDFs, video, audio and Office files in their own programs | From this repository |
+| [System Open](system-open) | Opens PDFs, video, audio and Office files in their own programs | [Marketplace](https://marketplace.visualstudio.com/items?itemName=r-spring.system-open) · [Open VSX](https://open-vsx.org/extension/r-spring/system-open) |
 
 ## Connectors for AI assistants
 

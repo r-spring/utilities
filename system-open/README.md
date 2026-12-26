@@ -35,16 +35,11 @@ To send one file out once, whatever its type, right-click it and choose **System
 
 ## Install
 
-You need Node.js, the `code` command on your PATH, and internet access (the install downloads the packager).
+Search for **System Open** in the Extensions view, or get it from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=r-spring.system-open) or [Open VSX](https://open-vsx.org/extension/r-spring/system-open).
 
-```
-git clone https://github.com/r-spring/utilities
-cd utilities/system-open
-node test.js
-npm run install-local
-```
+It works in VS Code 1.95 or later and in editors built on it, such as VSCodium and Cursor. It handles files on your own computer, not files in remote windows (SSH, WSL, dev containers).
 
-Then reload VS Code.
+To install a release by hand, download the `.vsix` file from the [releases page](https://github.com/r-spring/utilities/releases?q=system-open) and run **Extensions: Install from VSIX...**.
 
 ## License
 

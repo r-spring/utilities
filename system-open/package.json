@@ -3,19 +3,35 @@
   "displayName": "System Open",
   "description": "Opens PDFs, video, audio and Office files in the operating system's default program instead of a VS Code tab, however they were opened.",
   "version": "1.0.0",
-  "publisher": "robert-local",
-  "private": true,
+  "publisher": "r-spring",
   "license": "MIT",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#1c1a17",
+    "theme": "dark"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/r-spring/utilities.git",
     "directory": "system-open"
   },
+  "bugs": {
+    "url": "https://github.com/r-spring/utilities/issues"
+  },
+  "homepage": "https://github.com/r-spring/utilities/tree/main/system-open#readme",
   "engines": {
     "vscode": "^1.95.0"
   },
   "categories": [
     "Other"
+  ],
+  "keywords": [
+    "open with",
+    "default program",
+    "external app",
+    "pdf",
+    "office",
+    "video"
   ],
   "extensionKind": [
     "ui"
@@ -85,8 +101,6 @@
     }
   },
   "scripts": {
-    "test": "node test.js",
-    "package": "npx --yes @vscode/vsce@3.2.1 package --skip-license --out system-open.vsix",
-    "install-local": "npm run package && code --install-extension system-open.vsix --force"
+    "test": "node test.js"
   }
 }

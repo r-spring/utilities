@@ -1,6 +1,6 @@
 # Publishing an extension
 
-1. Raise the version in the extension's `package.json`, add its section to `CHANGELOG.md`, and push to `main`. The extension's release workflow makes a GitHub release named `<folder>-v<version>` that holds the `.vsix` file and a `SHA256SUMS` file. System Open has no release workflow yet, so its release is made by hand.
+1. Raise the version in the extension's `package.json`, add its section to `CHANGELOG.md`, and push to `main`. The extension's release workflow makes a GitHub release named `<folder>-v<version>` that holds the `.vsix` file and a `SHA256SUMS` file.
 2. Send that release to both stores:
 
 ```
