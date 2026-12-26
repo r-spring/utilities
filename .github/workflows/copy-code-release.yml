@@ -5,8 +5,7 @@
 #
 # The mod needs no build: Claude Code installs it from this repository as it stands on main.
 #
-# The stores are published by publish.yml, which holds the only store credentials:
-#   gh workflow run publish.yml -R r-spring/utilities -f app=copy-code -f version=<version>
+# This does not publish to the stores. PUBLISHING.md says how to send a release there.
 name: 'Copy Code: Release'
 
 on:

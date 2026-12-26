@@ -4,15 +4,20 @@
 2. Send that release to both stores:
 
 ```
-gh workflow run publish.yml -R r-spring/utilities -f app=<folder> -f version=<version>
-gh run watch -R r-spring/utilities
+gh workflow run publish.yml -R r-spring/extension-publisher -f repo=utilities -f tag=<folder>-v<version>
+gh run watch -R r-spring/extension-publisher
 ```
 
 The workflow downloads the VSIX, checks it against `SHA256SUMS`, and publishes it to Open VSX and the VS Code Marketplace. A version a store already has is skipped there, so a second run is safe.
 
-## One-time setup
+## Publishing from this repository instead
 
-Done once for this repository. It covers every extension, old and new.
+This repository has its own `publish.yml`, which does the same job. It does not work until the setup below is done, once, for every extension. After that, step 2 becomes:
+
+```
+gh workflow run publish.yml -R r-spring/utilities -f app=<folder> -f version=<version>
+gh run watch -R r-spring/utilities
+```
 
 - **VS Code Marketplace:** on the [publisher page](https://marketplace.visualstudio.com/manage/publishers/r-spring), under **Trusted Publishing**, create a policy with repository owner `r-spring`, repository `utilities`, workflow `publish.yml`, and no environment. No token is stored.
 - **Open VSX:** create an access token under [Settings > Access Tokens](https://open-vsx.org/user-settings/tokens) and store it as this repository's secret: `gh secret set OVSX_PAT -R r-spring/utilities`, then paste the token. GitHub never shows a secret again.

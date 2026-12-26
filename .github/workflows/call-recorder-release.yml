@@ -3,8 +3,7 @@
 # Run it by hand (Actions > Release > Run workflow) with the tag of the version on main to build it
 # when its release was never made.
 #
-# The stores are published by publish.yml, which holds the only store credentials:
-#   gh workflow run publish.yml -R r-spring/utilities -f app=call-recorder -f version=<version>
+# This does not publish to the stores. PUBLISHING.md says how to send a release there.
 name: 'Call Recorder: Release'
 
 on:
