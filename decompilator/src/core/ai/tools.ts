@@ -206,6 +206,7 @@ function renderLayers(
   if (open) parts.push({ kind: 'file to read first', text: `result ${resultId(open.entry)}, file ${open.file}` });
   const warnings = [...new Set(layers.nodes.flatMap((n) => n.warnings))];
   if (warnings.length > 0) parts.push({ kind: 'warnings', text: warnings.map((w) => `- ${w}`).join('\n') });
+  if (r.related) parts.push({ kind: 'where the program is', text: `${r.related.reason} Path: ${r.related.path}` });
   if (layers.skipped.length > 0) {
     parts.push({
       kind: 'files not opened',

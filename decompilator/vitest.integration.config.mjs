@@ -10,7 +10,6 @@ export default defineConfig({
     hookTimeout: 10 * 60 * 1000,
     pool: 'forks',
     // One process, files one after another: downloads and big tools never run twice at once.
-    poolOptions: { forks: { singleFork: true } },
     fileParallelism: false,
     reporters: ['verbose'],
   },

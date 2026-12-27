@@ -31,7 +31,7 @@ const exe = (name: string): string => (isWin ? `${name}.exe` : name);
 const EXPECTED: Record<string, string[]> = {
   linux: ['c', 'cpp', 'cpp-stripped', 'go', 'go-stripped', 'rust'],
   darwin: ['c', 'cpp', 'go', 'rust'],
-  win32: ['msvc-pdb', 'msvc-nopdb', 'msvc-cpp-pdb', 'go', 'rust'],
+  win32: ['msvc-pdb', 'msvc-nopdb', 'msvc-cpp-pdb', 'msvc-cpp-lost-pdb', 'go', 'rust'],
 };
 const parts = EXPECTED[process.platform] ?? [];
 const has = (part: string): boolean => parts.includes(part);
@@ -102,12 +102,14 @@ describe('Ghidra on native programs', () => {
     expect(await read(entry, 'callgraph.txt')).toMatch(/ {2}-> _?compute_checksum @ /);
     expect(await read(entry, 'strings.txt')).toContain('checksum(%s) = %d');
     expect(await read(entry, 'imports.txt')).toMatch(/printf/);
+    if (has('msvc-pdb')) expect(await read(entry, 'imports.txt')).toMatch(/^KERNEL32\.DLL\t\w+$/m);
   });
 
-  it.runIf(has('msvc-nopdb'))('decompiles a program without symbols and says the names are placeholders', async () => {
+  it.runIf(has('msvc-nopdb'))('finds main in a program without symbols, and leaves placeholders elsewhere', async () => {
     const entry = ok(await dispatcher.decompile(fixture('msvc-nopdb', 'hello')));
     expect(entry.handlerId).toBe('native-ghidra');
-    expect(entry.record.primary).toMatch(/^functions\/.*\.c$/);
+    expect(entry.record.primary).toMatch(/^functions\/.*_main\.c$/);
+    expect(await read(entry, entry.record.primary ?? '')).toMatch(/printf|checksum\(%s\)/);
     const index = await read(entry, 'index.md');
     expect(index).toMatch(/FUN_[0-9a-f]+/);
     expect(await read(entry, 'strings.txt')).toContain('checksum(%s) = %d');
@@ -131,6 +133,15 @@ describe('Ghidra on native programs', () => {
     const entry = ok(await dispatcher.decompile(fixture('cpp-stripped', 'shapes')));
     const index = await read(entry, 'index.md');
     for (const name of ['Circle', 'Square']) expect(index, name).toContain(`${name}::`);
+  });
+
+  it.runIf(has('msvc-cpp-lost-pdb'))('names C++ classes when the PDB the program names is not there', async () => {
+    const entry = ok(await dispatcher.decompile(fixture('msvc-cpp-lost-pdb', 'shapes')));
+    const index = await read(entry, 'index.md');
+    for (const name of ['Circle', 'Square']) expect(index, name).toContain(`${name}::`);
+    expect(entry.record.primary, 'main').toMatch(/_main\.c$/);
+    expect(entry.record.warnings, 'a missing PDB is a note, not a warning').toEqual([]);
+    expect(index).toMatch(/shapes\.pdb", which were not found next to it/);
   });
 
   it.runIf(has('go'))('recovers Go function names, also from a stripped program', async () => {

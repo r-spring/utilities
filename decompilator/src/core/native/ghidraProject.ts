@@ -2,7 +2,7 @@ import * as fs from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { findSiblingPdb, readNativeTraits, type NativeTraits } from '../detect/native.js';
+import { PDB_NOTE_START, findSiblingPdb, readNativeTraits, type NativeTraits } from '../detect/native.js';
 import { describeRunFailure, runProcess } from '../process/run.js';
 import { withLock } from '../toolchain/lock.js';
 import { type Logger, type ProgressReporter, UserError, nullLogger } from '../types.js';
@@ -40,7 +40,7 @@ export interface ProjectState {
   /** Ghidra stopped analysing at its time limit; the project holds what it found until then. */
   analysisTimedOut: boolean;
   functionCount: number;
-  /** Problems worth a warning (a PDB that was named but not found...). */
+  /** Problems worth a warning (an analysis stopped at its time limit...). */
   warnings: string[];
   /** What the file carries and what that means for names (detection notes). */
   notes: string[];
@@ -199,8 +199,8 @@ export async function analyseIntoProject(o: AnalyseOptions): Promise<ProjectStat
   await fs.copyFile(o.inputPath, staged, fsConstants.COPYFILE_FICLONE);
   const traits = await readNativeTraits(o.inputPath).catch(() => undefined);
   const warnings: string[] = [];
+  // Nearly every released program names a PDB it does not ship with: a fact to note, not a warning.
   const pdbNote = await stagePdb(o.inputPath, staged, traits, logger);
-  if (pdbNote) warnings.push(pdbNote);
 
   const project = store.newProjectName();
   const projectDir = path.join(store.programDir(o.sha256), project);
@@ -215,16 +215,25 @@ export async function analyseIntoProject(o: AnalyseOptions): Promise<ProjectStat
   const errors: string[] = [];
   const extraNotes: string[] = [];
   let shown = 0;
-  // A C++ program without debug information: name its classes from the run-time type information.
-  const rtti = traits?.cppRtti === true && traits.debugInfo === 'none';
+  // A C++ program without debug information (or whose PDB is not here): name its classes
+  // from the run-time type information, in at most half the time left after the analysis.
+  const rtti = wantsClassRecovery(traits, pdbNote !== undefined);
+  const rttiSeconds = Math.max(30, Math.floor(o.timeoutMs / 4000));
   const onLine = lineHandler((line) => {
     const rttiFailed = /#DECOMPILATOR-RTTI-FAILED\t(.*)$/.exec(line);
     if (rttiFailed) {
       warnings.push(`Recovering C++ classes from their run-time type information failed: ${(rttiFailed[1] ?? '').slice(0, 300)}`);
       return;
     }
-    if (line.includes('#DECOMPILATOR-NOTE\tC++ classes recovered')) {
-      extraNotes.push("C++ classes, their virtual functions and vtables were named from the run-time type information (Ghidra's RecoverClassesFromRTTIScript).");
+    if (/#DECOMPILATOR-RTTI-TIMEOUT\t/.test(line)) {
+      warnings.push(`Recovering C++ classes was stopped after ${rttiSeconds} s; the classes found until then are named. A higher "decompilator.processTimeoutMinutes" and "Decompile Again" give it more time.`);
+      return;
+    }
+    const recovered = /#DECOMPILATOR-RTTI\t(\d+)/.exec(line);
+    if (recovered) {
+      if (Number(recovered[1]) > 0) {
+        extraNotes.push(`${Number(recovered[1])} functions were put in their C++ classes from the run-time type information (Ghidra's RecoverClassesFromRTTIScript).`);
+      }
       return;
     }
     // What the post-analysis script did (Go names from the pclntab, Rust names...).
@@ -261,7 +270,7 @@ export async function analyseIntoProject(o: AnalyseOptions): Promise<ProjectStat
       launch.scriptsDir,
       '-postScript',
       ANALYSED_SCRIPT,
-      ...(rtti ? ['rtti'] : []),
+      ...(rtti ? [`rtti:${rttiSeconds}`] : []),
       '-analysisTimeoutPerFile',
       String(analysisSeconds),
       '-scriptlog',
@@ -300,18 +309,24 @@ export async function analyseIntoProject(o: AnalyseOptions): Promise<ProjectStat
     analysisTimedOut: timedOut,
     functionCount,
     warnings,
-    notes: [...(traits?.notes ?? []), ...extraNotes],
+    // The missing PDB is said once, by stagePdb, with what to do about it.
+    notes: [...(pdbNote ? [pdbNote] : []), ...(traits?.notes ?? []).filter((n) => !pdbNote || !n.startsWith(PDB_NOTE_START)), ...extraNotes],
   };
   await store.save(state);
   await store.removeOldProjects(state);
   return state;
 }
 
+/** Class names come from run-time type information only when no debug information gives better ones. */
+export function wantsClassRecovery(traits: NativeTraits | undefined, pdbMissing: boolean): boolean {
+  return traits?.cppRtti === true && (traits.debugInfo === 'none' || (traits.debugInfo === 'PDB' && pdbMissing));
+}
+
 /**
  * Ghidra finds a PDB next to the program it imports. The program is staged under a
  * safe name, so the PDB it names (or `<program>.pdb`) is copied from beside the
  * original into the staging folder under the name the program records. Returns a
- * warning when a PDB is named but not found.
+ * note when a PDB is named but not found.
  */
 export async function stagePdb(original: string, staged: string, traits: NativeTraits | undefined, logger: Logger): Promise<string | undefined> {
   if (traits?.format !== 'pe') return undefined;

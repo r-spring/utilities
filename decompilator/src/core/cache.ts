@@ -2,7 +2,7 @@ import * as fs from 'node:fs/promises';
 import type { Dirent, Stats } from 'node:fs';
 import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import type { Attempt, ChildRequest, FormatMatch, Logger, ToolInfo } from './types.js';
+import type { Attempt, ChildRequest, FormatMatch, Logger, RelatedFile, ToolInfo } from './types.js';
 import type { LayersRecord } from './layers.js';
 import { nullLogger } from './types.js';
 import { sha256File } from './util/hash.js';
@@ -43,6 +43,8 @@ export interface ResultRecord {
   layer?: 'root' | 'child' | undefined;
   /** Files of the output worth decompiling in turn, as the handler named them. */
   children?: ChildRequest | undefined;
+  /** The file that holds the real program, when this one only starts it. */
+  related?: RelatedFile | undefined;
 }
 
 export interface CacheEntry {

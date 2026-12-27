@@ -23,6 +23,10 @@ export interface NativeTraits {
   debugInfo: string;
   /** The PDB the program names (CodeView record). */
   pdb?: { path: string; guid: string; age: number } | undefined;
+  /** A Windows program's import table: the DLLs it cannot start without. */
+  importedDlls?: string[] | undefined;
+  /** A DLL, not a program that starts by itself (Windows). */
+  isDll?: boolean | undefined;
   /** C++ run-time type information (class names and vtables) is present. */
   cppRtti: boolean;
   /** "go1.22.5" when the Go build information says so. */
@@ -32,6 +36,8 @@ export interface NativeTraits {
 }
 
 const SCAN_LIMIT = 32 * 1024 * 1024;
+/** How the note about a PDB named by the program starts. */
+export const PDB_NOTE_START = 'Debug information: the program names the PDB';
 
 export async function readNativeTraits(filePath: string): Promise<NativeTraits | undefined> {
   const src = await openFileSource(filePath);
@@ -108,6 +114,7 @@ async function peTraits(src: ByteSource, pe: PeInfo): Promise<NativeTraits> {
   const hdr = await src.read(pe.peOffset, 24 + 240);
   const coffSymbols = u32le(hdr, 4 + 8) !== 0 && u32le(hdr, 4 + 12) > 0;
   const pdb = await peCodeView(src, hdr, pe);
+  const importedDlls = await peImportedDlls(src, hdr, pe);
 
   const rdata = await readSections(src, pe, ['.rdata', '.data', '.text'], SCAN_LIMIT);
   const cppRtti = indexOfBytes(rdata, '.?AV') >= 0 || indexOfBytes(rdata, '.?AU') >= 0;
@@ -123,7 +130,7 @@ async function peTraits(src: ByteSource, pe: PeInfo): Promise<NativeTraits> {
   const symbols: NativeTraits['symbols'] = coffSymbols ? 'present' : pdb ? 'pdb' : 'stripped';
   if (pdb) {
     notes.push(
-      `Debug information: the program names the PDB "${pdb.path}". Ghidra uses it for names and types when that file sits next to the program.`,
+      `${PDB_NOTE_START} "${pdb.path}". Ghidra uses it for names and types when that file sits next to the program.`,
     );
   } else if (!coffSymbols && languages.length === 0) {
     notes.push(
@@ -131,7 +138,7 @@ async function peTraits(src: ByteSource, pe: PeInfo): Promise<NativeTraits> {
     );
   }
   addLanguageNotes(notes, languages, cppRtti, goVersion);
-  return { format: 'pe', languages, symbols, debugInfo: pdb ? 'PDB' : 'none', pdb, cppRtti, goVersion, notes };
+  return { format: 'pe', languages, symbols, debugInfo: pdb ? 'PDB' : 'none', pdb, importedDlls, isDll: pe.isDll, cppRtti, goVersion, notes };
 }
 
 /** The CodeView (RSDS) record of the debug directory: PDB path, GUID and age. */
@@ -164,6 +171,27 @@ async function peCodeView(src: ByteSource, hdr: Uint8Array, pe: PeInfo): Promise
     if (pdbPath) return { path: pdbPath, guid, age };
   }
   return undefined;
+}
+
+/** The names in the import directory, in its order. */
+async function peImportedDlls(src: ByteSource, hdr: Uint8Array, pe: PeInfo): Promise<string[]> {
+  const opt = 24;
+  const dirsOff = pe.bits === 64 ? opt + 112 : opt + 96;
+  if (u32le(hdr, pe.bits === 64 ? opt + 108 : opt + 92) < 2) return [];
+  const rva = u32le(hdr, dirsOff + 8);
+  const off = rva === 0 ? undefined : rvaToOffset(pe, rva);
+  if (off === undefined) return [];
+  // 20 bytes for each DLL, ended by an empty entry (the directory's size field is not reliable).
+  const table = await src.read(off, 20 * 512);
+  const names: string[] = [];
+  for (let i = 0; i + 20 <= table.length; i += 20) {
+    const nameRva = u32le(table, i + 12);
+    if (nameRva === 0) break;
+    const at = rvaToOffset(pe, nameRva);
+    const name = at === undefined ? '' : cString(await src.read(at, 260), 0, 260);
+    if (name) names.push(name);
+  }
+  return names;
 }
 
 function rvaToOffset(pe: PeInfo, rva: number): number | undefined {
@@ -354,5 +382,5 @@ function addLanguageNotes(notes: string[], languages: string[], cppRtti: boolean
   if (languages.includes('Swift')) {
     notes.push('Built with Swift: Ghidra demangles Swift names only when a Swift toolchain ("swift") is on PATH; otherwise they stay mangled.');
   }
-  if (languages.includes('C++') && cppRtti) notes.push('C++ with run-time type information: class names and virtual function tables are recovered from it.');
+  if (languages.includes('C++') && cppRtti) notes.push('C++ with run-time type information: Ghidra can recover class names and virtual function tables from it.');
 }

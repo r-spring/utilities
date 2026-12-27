@@ -1,6 +1,22 @@
 # Changelog
 
-## 0.5.1 (2026-12-24)
+## Unreleased
+
+- **A launcher sends you to the real program.** Many Windows applications are a
+  small `.exe` that only starts a large DLL next to it. Decompilator now says so
+  and offers to decompile that DLL, in a message and in the results view.
+- **Windows programs without symbols open at their own main function.** It is
+  found through Microsoft's startup code (Visual Studio 2015 and newer) and named
+  `main`, `wmain`, `WinMain` or `wWinMain`. Before, the startup code opened.
+- **C++ class names come back when the program's PDB is missing**, which is the
+  case for most released programs. They were skipped whenever a program named a
+  PDB, even one that was not there. This step now has its own time limit, so it
+  cannot cost you the finished analysis of a large program.
+- `imports.txt` names the library of an imported C++ method, not its class.
+- A missing PDB is a note, no longer a warning on every result.
+- Updated the packages used to build and test, for their security fixes.
+
+To get this for a program you opened before, use **Decompile Again**.## 0.5.1 (2026-12-24)
 
 - **Saying no to a tool is no longer remembered as the result.** Cancelling the
   question about a JAR's decompiler opened the bare archive and saved that, so

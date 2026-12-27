@@ -152,6 +152,7 @@ export function renderRunReport(record: ResultRecord): string {
     for (const w of record.warnings) out.push(`- ${w}`);
     out.push('');
   }
+  if (record.related) out.push('## Where the program is', '', `${record.related.reason} Path: \`${record.related.path}\``, '');
   out.push('## Handlers tried', '', ...renderAttempts(record.attempts), '');
   return out.join('\n');
 }

@@ -9,10 +9,13 @@
 // - Mach-O programs name the function at LC_MAIN "entry", with the program's own
 //   "_main" as a second label at the same address: the main name becomes the
 //   function's name, so the C code and the file say main.
-// - With the argument "rtti" (a C++ program without debug information), first makes
-//   functions of the code that vtables point at, then runs Ghidra's
+// - Windows programs without symbols: main (or WinMain) is the function Microsoft's C
+//   runtime startup code calls right after it fetched the command line; it gets that name.
+// - With the argument "rtti:<seconds>" (a C++ program without debug information), first
+//   makes functions of the code that vtables point at, then runs Ghidra's
 //   RecoverClassesFromRTTIScript, which names classes, their virtual functions and
-//   vtables from the run-time type information. A failure there is reported, not fatal.
+//   vtables from the run-time type information. It is stopped after that many seconds,
+//   keeping what it named until then. A failure there is reported, not fatal.
 //   Then the virtual functions it left unnamed are put in their classes by reading the
 //   vtables and typeinfo objects directly (Itanium C++ ABI: gcc and clang).
 // - Rust: a crate namespace with a hash that sits next to the same crate without one
@@ -27,8 +30,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -38,17 +44,21 @@ import ghidra.program.model.address.AddressSpace;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.FunctionIterator;
 import ghidra.program.model.listing.FunctionManager;
+import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.Listing;
 import ghidra.program.model.listing.Program;
 import ghidra.program.model.mem.Memory;
 import ghidra.program.model.mem.MemoryAccessException;
 import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.symbol.Namespace;
+import ghidra.program.model.symbol.Reference;
 import ghidra.program.model.symbol.SourceType;
 import ghidra.program.model.symbol.Symbol;
 import ghidra.program.model.symbol.SymbolIterator;
 import ghidra.program.model.symbol.SymbolTable;
 import ghidra.program.model.symbol.SymbolType;
+import ghidra.util.task.TaskMonitor;
+import ghidra.util.task.TimeoutTaskMonitor;
 
 public class DecompilatorAnalysed extends GhidraScript {
 
@@ -63,7 +73,8 @@ public class DecompilatorAnalysed extends GhidraScript {
 	@Override
 	protected void run() throws Exception {
 		Program program = currentProgram;
-		boolean rtti = Arrays.asList(getScriptArgs()).contains("rtti");
+		int rttiSeconds = rttiSeconds(getScriptArgs());
+		boolean rtti = rttiSeconds > 0;
 		int tx = program.startTransaction("Decompilator: names");
 		try {
 			if (rtti) {
@@ -88,13 +99,15 @@ public class DecompilatorAnalysed extends GhidraScript {
 				}
 			});
 			step("main names", () -> preferMainNames(program));
+			step("the main function", () -> nameMsvcMain(program));
 		}
 		finally {
 			// Always commit: an aborted nested transaction would undo the caller's work too.
 			program.endTransaction(tx, true);
 		}
 		if (rtti) {
-			recoverClasses();
+			int before = functionsInClasses(program);
+			recoverClasses(rttiSeconds);
 			int tx2 = program.startTransaction("Decompilator: vtables");
 			try {
 				step("vtable names", () -> {
@@ -107,6 +120,7 @@ public class DecompilatorAnalysed extends GhidraScript {
 			finally {
 				program.endTransaction(tx2, true);
 			}
+			emit("#DECOMPILATOR-RTTI\t" + Math.max(0, functionsInClasses(program) - before));
 		}
 		int count = 0;
 		FunctionIterator it = program.getFunctionManager().getFunctions(true);
@@ -145,15 +159,53 @@ public class DecompilatorAnalysed extends GhidraScript {
 		return s == null ? "" : s.replaceAll("\\s+", " ").trim();
 	}
 
-	private void recoverClasses() {
-		long t0 = System.currentTimeMillis();
+	/** The seconds in the argument "rtti:<seconds>"; 0 without it. (Not "=": a batch file splits arguments there.) */
+	private static int rttiSeconds(String[] args) {
+		for (String a : args) {
+			if (a.matches("rtti:[1-9][0-9]{0,5}")) {
+				return Integer.parseInt(a.substring(5));
+			}
+		}
+		return 0;
+	}
+
+	/**
+	 * Ghidra's class recovery, stopped after the given time: on a very large program it
+	 * could otherwise use up the whole run, and the finished analysis would be lost with it.
+	 * A script that is stopped keeps the changes it made.
+	 */
+	private void recoverClasses(int seconds) {
+		TaskMonitor outer = monitor;
+		TimeoutTaskMonitor limited = TimeoutTaskMonitor.timeoutIn(seconds, TimeUnit.SECONDS);
+		monitor = limited; // runScript hands this script's monitor to the script it runs
 		try {
 			runScript("RecoverClassesFromRTTIScript.java");
-			emit("#DECOMPILATOR-NOTE\tC++ classes recovered from RTTI in " + (System.currentTimeMillis() - t0) / 1000 + " s");
 		}
 		catch (Exception e) {
-			emit("#DECOMPILATOR-RTTI-FAILED\t" + oneLine(String.valueOf(e)));
+			if (limited.didTimeout()) {
+				emit("#DECOMPILATOR-RTTI-TIMEOUT\t" + seconds);
+			}
+			else {
+				emit("#DECOMPILATOR-RTTI-FAILED\t" + oneLine(String.valueOf(e)));
+			}
 		}
+		finally {
+			limited.cancel(); // stops its timer
+			monitor = outer;
+		}
+	}
+
+	/** Functions with a body that sit in a class. */
+	private static int functionsInClasses(Program program) {
+		int n = 0;
+		FunctionIterator it = program.getFunctionManager().getFunctions(true);
+		while (it.hasNext()) {
+			Function f = it.next();
+			if (!f.isExternal() && !f.isThunk() && f.getParentNamespace().getSymbol().getSymbolType() == SymbolType.CLASS) {
+				n++;
+			}
+		}
+		return n;
 	}
 
 	// ---------------------------------------------------------------------------------
@@ -183,6 +235,119 @@ public class DecompilatorAnalysed extends GhidraScript {
 				break;
 			}
 		}
+	}
+
+	/**
+	 * Without symbols, a program built with Visual Studio 2015 or newer still shows where its
+	 * main is: the C runtime's startup code fetches the command line and calls main with it.
+	 * It reads "return wWinMain(&__ImageBase, 0, _get_wide_winmain_command_line(), show)" or
+	 * "return main(*__p___argc(), *__p___argv(), _get_initial_narrow_environment())", so main
+	 * is the first call after the last of those.
+	 */
+	private void nameMsvcMain(Program program) throws Exception {
+		if (!"windows".equals(String.valueOf(program.getCompilerSpec().getCompilerSpecID()))) {
+			return;
+		}
+		FunctionIterator it = program.getFunctionManager().getFunctions(true);
+		while (it.hasNext()) {
+			Function f = it.next();
+			if (!f.isExternal() && !f.isThunk() && MAIN_NAMES.contains(f.getName())) {
+				return; // it has its name already
+			}
+		}
+		if (nameMain(program, "_get_wide_winmain_command_line", null, "wWinMain") ||
+			nameMain(program, "_get_narrow_winmain_command_line", null, "WinMain") ||
+			nameMain(program, "_get_initial_wide_environment", "__p___argc", "wmain")) {
+			return;
+		}
+		nameMain(program, "_get_initial_narrow_environment", "__p___argc", "main");
+	}
+
+	/** Names main in the function that calls "fetch" (and "also", when given). */
+	private boolean nameMain(Program program, String fetch, String also, String name) throws Exception {
+		for (Function startup : callersOf(program, fetch)) {
+			List<Function> calls = callsInOrder(program, startup);
+			int last = -1;
+			boolean hasAlso = also == null;
+			boolean initterm = false;
+			for (int i = 0; i < calls.size(); i++) {
+				String callee = calls.get(i).getName();
+				hasAlso |= callee.equals(also);
+				initterm |= callee.equals("_initterm_e");
+				if (callee.equals(fetch) || callee.startsWith("__p___") || callee.equals("__scrt_get_show_window_mode")) {
+					last = i;
+				}
+			}
+			if (!hasAlso || last < 0 || last + 1 >= calls.size()) {
+				continue;
+			}
+			Function main = calls.get(last + 1);
+			if (main.isExternal() || main.isThunk() || main.getSymbol().getSource() != SourceType.DEFAULT) {
+				continue;
+			}
+			main.setName(name, SourceType.ANALYSIS);
+			if (initterm && startup.getSymbol().getSource() == SourceType.DEFAULT) {
+				startup.setName("__scrt_common_main_seh", SourceType.ANALYSIS);
+			}
+			note("The program does not carry the name of its main function; Decompilator found it through Microsoft's startup " +
+				"code, which calls it, and named it " + name + ".");
+			return true;
+		}
+		return false;
+	}
+
+	/** The functions that call an imported or runtime function of this name, directly or through a thunk. */
+	private Set<Function> callersOf(Program program, String name) {
+		FunctionManager fm = program.getFunctionManager();
+		Set<Function> out = new LinkedHashSet<>();
+		for (Symbol s : program.getSymbolTable().getSymbols(name)) {
+			Function f = s.getSymbolType() == SymbolType.FUNCTION ? fm.getFunctionAt(s.getAddress()) : null;
+			if (f == null) {
+				continue;
+			}
+			// An imported function is called through a jump stub, which Ghidra makes a thunk.
+			List<Function> targets = new ArrayList<>();
+			targets.add(f);
+			Address[] thunks = f.getFunctionThunkAddresses(true);
+			if (thunks != null) {
+				for (Address t : thunks) {
+					Function stub = fm.getFunctionAt(t);
+					if (stub != null) {
+						targets.add(stub);
+					}
+				}
+			}
+			for (Function target : targets) {
+				for (Function g : target.getCallingFunctions(monitor)) {
+					if (!g.isThunk()) {
+						out.add(g);
+					}
+				}
+			}
+		}
+		return out;
+	}
+
+	/** What a function calls, in the order of its code; a call to a thunk counts as one to the function it jumps to. */
+	private List<Function> callsInOrder(Program program, Function f) throws Exception {
+		List<Function> out = new ArrayList<>();
+		FunctionManager fm = program.getFunctionManager();
+		for (Instruction i : program.getListing().getInstructions(f.getBody(), true)) {
+			monitor.checkCancelled();
+			if (!i.getFlowType().isCall()) {
+				continue;
+			}
+			for (Reference r : i.getReferencesFrom()) {
+				Function g = r.getReferenceType().isCall() ? fm.getFunctionAt(r.getToAddress()) : null;
+				if (g == null) {
+					continue;
+				}
+				Function target = g.isThunk() ? g.getThunkedFunction(true) : g;
+				out.add(target != null ? target : g);
+				break;
+			}
+		}
+		return out;
 	}
 
 	// ---------------------------------------------------------------------------------

@@ -4,6 +4,8 @@ import { UserError } from '../types.js';
 import type { Lookup } from '../toolchain/toolbox.js';
 import { ANALYSED_SCRIPT, BRIDGE_SCRIPT, ghidraScriptDir } from '../native/ghidraLaunch.js';
 import { GhidraProjectStore } from '../native/ghidraProject.js';
+import { findProgramBehind } from '../native/launcher.js';
+import { readNativeTraits } from '../detect/native.js';
 import { GhidraSessions } from '../native/ghidraSession.js';
 import { availabilityOf, exists, extensionForFormat, toolInfo } from './common.js';
 
@@ -90,12 +92,15 @@ export class GhidraHandler implements Handler {
         { ghidra, java },
         { fresh: ctx.fresh === true, signal: ctx.signal, progress: ctx.progress },
       );
+      const related = await readNativeTraits(ctx.input.path)
+        .then((traits) => findProgramBehind(ctx.input.path, session.info.functionCount, traits))
+        .catch(() => undefined);
       ctx.progress.report({ message: 'Ghidra: decompiling main and the named functions…' });
       const summary = await session.export(ctx.outDir, {
         aheadSeconds: AHEAD_SECONDS,
         timeoutSeconds: FUNCTION_TIMEOUT_SECONDS,
         title: ctx.input.name,
-        notes: session.info.notes,
+        notes: related ? [related.reason, ...session.info.notes] : session.info.notes,
         timeoutMs: processTimeoutMs,
         signal: ctx.signal,
         progress: ctx.progress,
@@ -111,7 +116,7 @@ export class GhidraHandler implements Handler {
       logger.info(
         `${ctx.input.name}: ${summary.total} functions, ${summary.decompiled} decompiled, ${summary.failed} failed, ${summary.pending} when opened (${session.info.analysedNow ? 'analysed now' : 'saved analysis reused'})`,
       );
-      return { ok: true, primary, language: primary.endsWith('.c') ? 'c' : 'markdown', warnings, tool };
+      return { ok: true, primary, language: primary.endsWith('.c') ? 'c' : 'markdown', warnings, tool, related };
     } catch (err) {
       if (ctx.signal.aborted) return { ok: false, message: 'Cancelled.', tool };
       if (err instanceof UserError) return { ok: false, message: err.message, tool };

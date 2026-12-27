@@ -128,6 +128,12 @@ export class ResultsTreeProvider implements vscode.TreeDataProvider<Node> {
       const children: Node[] = [
         new InfoNode(element, 'Run details', { command: 'decompilator.results.showDetails', title: 'Show Run Details', arguments: [element] }),
       ];
+      const { related } = element.entry.record;
+      if (related) {
+        children.push(
+          new InfoNode(element, `Launcher only: decompile ${related.name}`, { command: 'decompilator.decompile', title: 'Decompile', arguments: [vscode.Uri.file(related.path)] }, 'rocket', related.reason),
+        );
+      }
       const layers = await this.layersOf(element);
       if (layers) children.push(...(await this.layerChildren(element, element, layers, layers.nodes[0])), ...this.summary(element, layers));
       children.push(...(await this.files(element, element, '')));

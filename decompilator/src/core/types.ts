@@ -168,6 +168,15 @@ export interface ChildRequest {
   scan?: boolean | readonly string[] | undefined;
 }
 
+/** Another file on disk that the user probably wants next. */
+export interface RelatedFile {
+  path: string;
+  name: string;
+  size: number;
+  /** One or two sentences for the user: what this file is to the one just decompiled. */
+  reason: string;
+}
+
 export type HandlerOutcome =
   | {
       ok: true;
@@ -179,6 +188,8 @@ export type HandlerOutcome =
       tool?: ToolInfo | undefined;
       /** Output files worth decompiling in turn (layered runs). */
       children?: ChildRequest | undefined;
+      /** Where the program really is, when this file only starts it. */
+      related?: RelatedFile | undefined;
     }
   | { ok: false; message: string; tool?: ToolInfo | undefined };
 

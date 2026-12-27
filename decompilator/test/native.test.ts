@@ -7,8 +7,9 @@ import { parsePe } from '../src/core/detect/pe.js';
 import { bufferSource } from '../src/core/detect/source.js';
 import { GhidraHandler, stagePdb } from '../src/core/handlers/ghidra.js';
 import { decompilerSources, ghidraOsDir, mapLimit, nativePaths, prepareGhidra } from '../src/core/native/ghidraNatives.js';
-import { GhidraProjectStore, type ProjectState } from '../src/core/native/ghidraProject.js';
+import { GhidraProjectStore, wantsClassRecovery, type ProjectState } from '../src/core/native/ghidraProject.js';
 import { GhidraSessions, PENDING_RE } from '../src/core/native/ghidraSession.js';
+import { LAUNCHER_MAX_FUNCTIONS, findProgramBehind } from '../src/core/native/launcher.js';
 import { MARKER, ToolchainManager } from '../src/core/toolchain/manager.js';
 import { Toolbox, hasLargeDownload } from '../src/core/toolchain/toolbox.js';
 import { nullLogger } from '../src/core/types.js';
@@ -34,6 +35,22 @@ async function peWithPdb(pdbPath: string): Promise<Uint8Array> {
   const dirs = 0x80 + 24 + 112; // 64-bit optional header data directories
   pe.writeUInt32LE(rdata.virtualAddress, dirs + 6 * 8);
   pe.writeUInt32LE(28, dirs + 6 * 8 + 4);
+  return new Uint8Array(pe);
+}
+
+/** A PE whose import table names these DLLs. */
+async function peImporting(dlls: string[], dll = false): Promise<Uint8Array> {
+  const pe = Buffer.from(buildPe({ dll, sections: [{ name: '.text', data: 'code' }, { name: '.rdata', data: new Uint8Array(2000) }] }));
+  const info = await parsePe(bufferSource(pe), pe.subarray(0, 65536));
+  const rdata = info?.sections[1];
+  if (!rdata) throw new Error('no .rdata');
+  let nameAt = 20 * (dlls.length + 1);
+  dlls.forEach((name, i) => {
+    pe.writeUInt32LE(rdata.virtualAddress + nameAt, rdata.rawOffset + i * 20 + 12);
+    pe.write(`${name}\u0000`, rdata.rawOffset + nameAt, 'latin1');
+    nameAt += name.length + 1;
+  });
+  pe.writeUInt32LE(rdata.virtualAddress, 0x80 + 24 + 112 + 8);
   return new Uint8Array(pe);
 }
 
@@ -132,6 +149,48 @@ function goBuildInfo(version: string): Uint8Array {
   head[15] = 2;
   return new Uint8Array(Buffer.concat([Buffer.from('pad'), head, Buffer.from([version.length]), Buffer.from(version, 'latin1'), Buffer.from([0])]));
 }
+
+describe('launchers', () => {
+  const MB = 1024 * 1024;
+
+  it('sends the user of a small launcher to the DLL that holds the program', async () => {
+    const root = await tempDir();
+    const exe = await writeFile(root, 'app/Tool.exe', await peImporting(['small.dll', 'libTool.dll', 'KERNEL32.dll', 'MSVCP140.dll', '..\\outside.dll']));
+    const traits = await readNativeTraits(exe);
+    expect(traits?.importedDlls).toEqual(['small.dll', 'libTool.dll', 'KERNEL32.dll', 'MSVCP140.dll', '..\\outside.dll']);
+    expect(await findProgramBehind(exe, 88, traits), 'nothing beside it').toBeUndefined();
+
+    await writeFile(root, 'app/small.dll', new Uint8Array(1000));
+    await writeFile(root, 'app/MSVCP140.dll', new Uint8Array(4 * MB));
+    await writeFile(root, 'outside.dll', new Uint8Array(4 * MB));
+    expect(await findProgramBehind(exe, 88, traits), 'only a small DLL, a runtime and one outside the folder').toBeUndefined();
+
+    const real = await writeFile(root, 'app/libTool.dll', new Uint8Array(2 * MB));
+    const found = await findProgramBehind(exe, 88, traits);
+    expect(found).toMatchObject({ name: 'libTool.dll', path: real, size: 2 * MB });
+    expect(found?.reason).toMatch(/Tool\.exe is a small launcher \(88 functions.*libTool\.dll/);
+    expect(await findProgramBehind(exe, LAUNCHER_MAX_FUNCTIONS + 1, traits), 'a program with code of its own').toBeUndefined();
+  });
+
+  it('never calls a DLL a launcher, and reads no imports where there are none', async () => {
+    const root = await tempDir();
+    await writeFile(root, 'libTool.dll', new Uint8Array(2 * MB));
+    const plugin = await writeFile(root, 'plugin.dll', await peImporting(['libTool.dll'], true));
+    expect(await findProgramBehind(plugin, 88, await readNativeTraits(plugin))).toBeUndefined();
+    expect((await nativeTraits(bufferSource(buildPe())))?.importedDlls).toEqual([]);
+  });
+
+  it('recovers C++ classes when the PDB a program names is not there', async () => {
+    const traits = await nativeTraits(bufferSource(await peWithPdb('C:\\src\\Prog.pdb')));
+    if (!traits) throw new Error('no traits');
+    const cpp = { ...traits, cppRtti: true };
+    expect(wantsClassRecovery(cpp, true)).toBe(true);
+    expect(wantsClassRecovery(cpp, false), 'the PDB gives better names').toBe(false);
+    expect(wantsClassRecovery({ ...cpp, debugInfo: 'none' }, false)).toBe(true);
+    expect(wantsClassRecovery({ ...cpp, debugInfo: 'DWARF' }, false)).toBe(false);
+    expect(wantsClassRecovery(traits, true), 'no run-time type information').toBe(false);
+  });
+});
 
 describe('Ghidra from the toolchain', () => {
   it('offers the pinned Ghidra with the JDK it needs in one prompt, naming its size', async () => {

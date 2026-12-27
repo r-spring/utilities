@@ -327,6 +327,7 @@ export class Dispatcher {
         extensionVersion: this.deps.extensionVersion ?? 'dev',
         layer: opts.layer ?? 'root',
         ...(outcome.children ? { children: sanitizeChildren(outcome.children) } : {}),
+        ...(outcome.related ? { related: outcome.related } : {}),
       };
       let entry: CacheEntry;
       try {

@@ -212,6 +212,15 @@ export function activate(context: vscode.ExtensionContext): void {
     } else if (layered) {
       vscode.window.setStatusBarMessage(`Decompilator: ${name}: ${summarizeLayers(layers)}`, 10000);
     }
+    const related = fromCache ? undefined : entry.record.related;
+    if (related) {
+      // Not awaited: the command finishes while the message waits for the user.
+      const action = `Decompile ${related.name}`;
+      void vscode.window.showInformationMessage(related.reason, action).then((c) => {
+        if (c === action) return vscode.commands.executeCommand('decompilator.decompile', vscode.Uri.file(related.path));
+        return undefined;
+      });
+    }
     if (fromCache || failedInside > 0) {
       // already said
     } else if (entry.record.warnings.length > 0) {

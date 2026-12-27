@@ -67,6 +67,7 @@ import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.FunctionIterator;
 import ghidra.program.model.listing.Program;
 import ghidra.program.model.mem.MemoryBlock;
+import ghidra.program.model.symbol.ExternalLocation;
 import ghidra.program.model.symbol.Namespace;
 import ghidra.program.model.symbol.RefType;
 import ghidra.program.model.symbol.Reference;
@@ -763,9 +764,20 @@ public class DecompilatorBridge extends GhidraScript {
 			SymbolIterator symbols = program.getSymbolTable().getExternalSymbols();
 			while (symbols.hasNext()) {
 				Symbol s = symbols.next();
-				Namespace parent = s.getParentNamespace();
-				String library = parent == null || parent.isGlobal() ? "" : parent.getName();
-				w.write(tab(library) + "\t" + tab(s.getName()) + "\n");
+				// An imported C++ method sits in its class, and the class in the library:
+				// "LIBTD.DLL" and "TER_TouchExeBase::runMain", not the class as the library.
+				ExternalLocation location = program.getExternalManager().getExternalLocation(s);
+				String library = location == null ? null : location.getLibraryName();
+				StringBuilder name = new StringBuilder(s.getName());
+				Namespace ns = s.getParentNamespace();
+				while (ns != null && !ns.isGlobal() && !ns.isLibrary()) {
+					name.insert(0, ns.getName() + "::");
+					ns = ns.getParentNamespace();
+				}
+				if (library == null) {
+					library = ns == null || ns.isGlobal() ? "" : ns.getName();
+				}
+				w.write(tab(library) + "\t" + tab(name.toString()) + "\n");
 			}
 		}
 	}

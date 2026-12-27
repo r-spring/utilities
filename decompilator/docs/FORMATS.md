@@ -50,7 +50,7 @@ assemblies; Intel Macs and Linux on ARM.
 
 | Format | Tool | What you get |
 |---|---|---|
-| PE (EXE, DLL), ELF, Mach-O | Ghidra 11.x or 12.x, headless | One C file per function under `functions/`, in folders by namespace or class (`functions/Circle/…`), each headed by the functions that call it and that it calls; `index.md` and `functions.tsv` (name, address, size, decompile status), `strings.txt`, `imports.txt`, `exports.txt`, `sections.txt`, `callgraph.txt`. `main` (Go's `main.main`, `WinMain`, `DllMain`, else an entry point) opens first. |
+| PE (EXE, DLL), ELF, Mach-O | Ghidra 11.x or 12.x, headless | One C file per function under `functions/`, in folders by namespace or class (`functions/Circle/…`), each headed by the functions that call it and that it calls; `index.md` and `functions.tsv` (name, address, size, decompile status), `strings.txt`, `imports.txt`, `exports.txt`, `sections.txt`, `callgraph.txt`. `main` (Go's `main.main`, `WinMain`, `DllMain`, else an entry point) opens first; in a Windows program without symbols it is found through Microsoft's startup code. When the program is only a launcher for a large DLL next to it, the result says so and offers that DLL. |
 
 Ghidra needs a JDK (Ghidra 12.2 needs JDK 25); when none is found, Decompilator
 downloads Temurin JDK 25 with it. Ghidra's release has its decompiler program

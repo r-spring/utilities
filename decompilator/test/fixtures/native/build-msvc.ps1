@@ -7,6 +7,7 @@
 #   msvc-pdb/hello.exe + hello.pdb     C, with a PDB (/Zi /DEBUG)
 #   msvc-nopdb/hello.exe               C, no PDB and no symbols
 #   msvc-cpp-pdb/shapes.exe + .pdb     C++ classes, virtual functions, RTTI, with a PDB
+#   msvc-cpp-lost-pdb/shapes.exe       the same, naming a PDB that is not there (as most released programs do)
 # All link the C runtime dynamically (/MD) to keep the programs small.
 param([Parameter(Mandatory = $true)][string]$Out)
 $ErrorActionPreference = 'Stop'
@@ -32,3 +33,5 @@ function Build([string]$Part, [string[]]$ClArgs) {
 Build 'msvc-pdb' @('/nologo', '/MD', '/Od', '/Zi', (Join-Path $here 'hello.c'), '/Fehello.exe', '/link', '/DEBUG:FULL')
 Build 'msvc-nopdb' @('/nologo', '/MD', '/O1', (Join-Path $here 'hello.c'), '/Fehello.exe', '/link', '/DEBUG:NONE')
 Build 'msvc-cpp-pdb' @('/nologo', '/MD', '/O1', '/GR', '/EHsc', '/Zi', (Join-Path $here 'shapes.cpp'), '/Feshapes.exe', '/link', '/DEBUG:FULL')
+Build 'msvc-cpp-lost-pdb' @('/nologo', '/MD', '/O1', '/GR', '/EHsc', '/Zi', (Join-Path $here 'shapes.cpp'), '/Feshapes.exe', '/link', '/DEBUG:FULL')
+Remove-Item -Force (Join-Path $root 'msvc-cpp-lost-pdb/*.pdb')
