@@ -17,10 +17,16 @@ My small tools, all in one place. Each folder is its own project, with its own R
 | [Call Recorder](call-recorder) | Records both sides of a call on Windows and writes a transcript that says who spoke, on your own computer | [Marketplace](https://marketplace.visualstudio.com/items?itemName=r-spring.call-recorder) · [Open VSX](https://open-vsx.org/extension/r-spring/call-recorder) |
 | [Codex Chats](codex-chat-organizer) | Your OpenAI Codex conversations in a sidebar, grouped by project | [Marketplace](https://marketplace.visualstudio.com/items?itemName=r-spring.codex-chat-organizer) · [Open VSX](https://open-vsx.org/extension/r-spring/codex-chat-organizer) |
 | [Copy Code](copy-code) | Copy and run buttons for the inline code in Claude Code's replies | [Marketplace](https://marketplace.visualstudio.com/items?itemName=r-spring.copy-code-buttons) · [Open VSX](https://open-vsx.org/extension/r-spring/copy-code-buttons) |
-| [Decompilator](decompilator) | Right-click any file to see what it is and read what is inside | [Marketplace](https://marketplace.visualstudio.com/items?itemName=r-spring.decompilator) · [Open VSX](https://open-vsx.org/extension/r-spring/decompilator) |
+| [Decompilator](decompilator) *(deprecated)* | Legacy TypeScript extension — superseded by [Decompilator-RS](decompilator-rs) | [Marketplace](https://marketplace.visualstudio.com/items?itemName=r-spring.decompilator) · [Open VSX](https://open-vsx.org/extension/r-spring/decompilator) |
 | [GCP Account Switcher](gcp-account-switcher) | Switches your Google Cloud account, project and credentials from the status bar | [Marketplace](https://marketplace.visualstudio.com/items?itemName=r-spring.gcp-account-switcher) · [Open VSX](https://open-vsx.org/extension/r-spring/gcp-account-switcher) |
 | [Reload Button](reload-button) | One button in the status bar that reloads the window | [Marketplace](https://marketplace.visualstudio.com/items?itemName=r-spring.reload-button) · [Open VSX](https://open-vsx.org/extension/r-spring/reload-button) |
 | [System Open](system-open) | Opens PDFs, video, audio and Office files in their own programs | [Marketplace](https://marketplace.visualstudio.com/items?itemName=r-spring.system-open) · [Open VSX](https://open-vsx.org/extension/r-spring/system-open) |
+
+## CLI tools & AI agent skills
+
+| Tool | What it does | Get it |
+|---|---|---|
+| [Decompilator-RS](decompilator-rs) | Verified Rust static reverse-engineering CLI + zero-MCP `SKILL.md` + Protocol 2 Ghidra bridge (replaces legacy Decompilator) | [GitHub Releases](https://github.com/r-spring/utilities/releases/tag/decompilator-rs-v0.1.0) |
 
 ## Connectors for AI assistants
 

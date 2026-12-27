@@ -1,5 +1,9 @@
 # Changelog
 
+## Deprecated (2026-12-27)
+
+- **Superseded by [Decompilator-RS](../decompilator-rs/CHANGELOG.md) (`decompilator-rs-v0.1.0`).** The legacy TypeScript VS Code extension (`decompilator/`) is retired; its `Unreleased` speed and Ghidra improvements below (quick-look analysis, fast MSVC RTTI/vtable C++ class recovery with 10-minute cap and duplicate-name disambiguation, parallel decompilation with 10-minute retry pass and 60-second index checkpointing, and thin-launcher detection) have been folded into the Verified Rust rewrite.
+
 ## Unreleased
 
 - **Decompile All Functions.** A new action on a native program decompiles every
