@@ -10,5 +10,6 @@
 pub mod cache;
 pub mod ghidra;
 pub mod pipeline;
+pub mod runners;
 pub mod tools;
 pub mod unpack;

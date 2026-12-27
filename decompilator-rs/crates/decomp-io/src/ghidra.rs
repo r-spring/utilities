@@ -225,11 +225,7 @@ impl GhidraSession {
     }
 
     /// Reads raw bytes from initialized program memory starting at `addr`.
-    pub fn read_bytes(
-        &mut self,
-        addr: &str,
-        length: usize,
-    ) -> Result<serde_json::Value, String> {
+    pub fn read_bytes(&mut self, addr: &str, length: usize) -> Result<serde_json::Value, String> {
         self.send_command(
             "read_bytes",
             &[encode_base64(addr.as_bytes()), length.to_string()],
@@ -300,6 +296,26 @@ impl GhidraSession {
         self.send_command("checkpoint", &[])
     }
 
+    /// Decompiles all non-external functions in parallel into `out_dir` using `workers`
+    /// independent decompiler interfaces.
+    pub fn decompile_all(
+        &mut self,
+        out_dir: &Path,
+        workers: usize,
+        timeout_secs: u32,
+    ) -> Result<serde_json::Value, String> {
+        let clamped_workers = workers.clamp(1, 16);
+        let dir_str = out_dir.to_string_lossy();
+        self.send_command(
+            "decompile_all",
+            &[
+                encode_base64(dir_str.as_bytes()),
+                clamped_workers.to_string(),
+                timeout_secs.to_string(),
+            ],
+        )
+    }
+
     /// Cleanly terminates the persistent Ghidra bridge process.
     pub fn quit(mut self) -> Result<serde_json::Value, String> {
         let res = self.send_command("quit", &[]);
@@ -365,9 +381,11 @@ impl GhidraSession {
                     return serde_json::from_str(payload)
                         .map_err(|e| format!("invalid JSON from Ghidra bridge: {e}"));
                 }
-                let err_msg = serde_json::from_str::<String>(payload)
-                    .unwrap_or_else(|_| payload.to_string());
-                return Err(format!("Ghidra bridge command `{command}` failed: {err_msg}"));
+                let err_msg =
+                    serde_json::from_str::<String>(payload).unwrap_or_else(|_| payload.to_string());
+                return Err(format!(
+                    "Ghidra bridge command `{command}` failed: {err_msg}"
+                ));
             }
         }
     }
@@ -528,6 +546,9 @@ mod tests {
         assert_eq!(t1.len(), 64);
         assert_eq!(t2.len(), 64);
         assert_ne!(t1, t2);
-        assert!(t1.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+        assert!(
+            t1.bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        );
     }
 }

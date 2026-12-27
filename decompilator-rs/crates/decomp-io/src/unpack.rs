@@ -43,8 +43,12 @@ pub fn unpack_zip_slice(
     out_dir: &Path,
     tracker: &mut BudgetTracker,
 ) -> Result<UnpackSummary, String> {
-    fs::create_dir_all(out_dir)
-        .map_err(|e| format!("failed to create output directory {}: {e}", out_dir.display()))?;
+    fs::create_dir_all(out_dir).map_err(|e| {
+        format!(
+            "failed to create output directory {}: {e}",
+            out_dir.display()
+        )
+    })?;
 
     let mut archive = ZipArchive::new(Cursor::new(bytes))
         .map_err(|e| format!("failed to open ZIP archive: {e}"))?;
@@ -113,8 +117,8 @@ pub fn unpack_zip_slice(
                 .map_err(|e| format!("failed to create directory {}: {e}", parent.display()))?;
         }
 
-        let mut out_file = File::create(&dest)
-            .map_err(|e| format!("failed to create {}: {e}", dest.display()))?;
+        let mut out_file =
+            File::create(&dest).map_err(|e| format!("failed to create {}: {e}", dest.display()))?;
 
         let mut bounded_reader = (&mut entry).take(permit.bytes());
         let written = copy_bounded(&mut bounded_reader, &mut out_file)
@@ -168,8 +172,12 @@ pub fn unpack_asar_bytes(
     tracker: &mut BudgetTracker,
 ) -> Result<UnpackSummary, String> {
     let hdr = parse_asar_header(bytes).map_err(|e| format!("invalid ASAR header: {e:?}"))?;
-    fs::create_dir_all(out_dir)
-        .map_err(|e| format!("failed to create output directory {}: {e}", out_dir.display()))?;
+    fs::create_dir_all(out_dir).map_err(|e| {
+        format!(
+            "failed to create output directory {}: {e}",
+            out_dir.display()
+        )
+    })?;
 
     let mut summary = UnpackSummary::default();
     let mut unpacked_external_count: u64 = 0;
@@ -193,7 +201,10 @@ pub fn unpack_asar_bytes(
         let Some(raw_offset) = entry.offset else {
             summary.limitations.push(Limitation::new(
                 "asar_missing_offset",
-                format!("Skipped packed ASAR entry `{}` missing byte offset.", entry.path),
+                format!(
+                    "Skipped packed ASAR entry `{}` missing byte offset.",
+                    entry.path
+                ),
             ));
             continue;
         };
@@ -203,7 +214,10 @@ pub fn unpack_asar_bytes(
             Err(_) => {
                 summary.limitations.push(Limitation::new(
                     "asar_offset_overflow",
-                    format!("Skipped ASAR entry `{}` with out-of-range offset.", entry.path),
+                    format!(
+                        "Skipped ASAR entry `{}` with out-of-range offset.",
+                        entry.path
+                    ),
                 ));
                 continue;
             }
@@ -213,7 +227,10 @@ pub fn unpack_asar_bytes(
             Err(_) => {
                 summary.limitations.push(Limitation::new(
                     "asar_size_overflow",
-                    format!("Skipped ASAR entry `{}` with out-of-range size.", entry.path),
+                    format!(
+                        "Skipped ASAR entry `{}` with out-of-range size.",
+                        entry.path
+                    ),
                 ));
                 continue;
             }
@@ -224,7 +241,10 @@ pub fn unpack_asar_bytes(
             None => {
                 summary.limitations.push(Limitation::new(
                     "asar_offset_overflow",
-                    format!("Skipped ASAR entry `{}` due to offset overflow.", entry.path),
+                    format!(
+                        "Skipped ASAR entry `{}` due to offset overflow.",
+                        entry.path
+                    ),
                 ));
                 continue;
             }
@@ -260,7 +280,9 @@ pub fn unpack_asar_bytes(
             }
         };
 
-        let write_len = usize::try_from(permit.bytes()).unwrap_or(entry_len).min(entry_len);
+        let write_len = usize::try_from(permit.bytes())
+            .unwrap_or(entry_len)
+            .min(entry_len);
         let dest = resolve_safe_output_path(out_dir, &safe_rel);
         write_slice_to_file(&dest, &bytes[start..start + write_len])?;
 
@@ -290,8 +312,12 @@ pub fn unpack_godot_pck_bytes(
     tracker: &mut BudgetTracker,
 ) -> Result<UnpackSummary, String> {
     let hdr = parse_godot_pck(bytes).map_err(|e| format!("invalid Godot PCK header: {e:?}"))?;
-    fs::create_dir_all(out_dir)
-        .map_err(|e| format!("failed to create output directory {}: {e}", out_dir.display()))?;
+    fs::create_dir_all(out_dir).map_err(|e| {
+        format!(
+            "failed to create output directory {}: {e}",
+            out_dir.display()
+        )
+    })?;
 
     let mut summary = UnpackSummary::default();
 
@@ -316,7 +342,10 @@ pub fn unpack_godot_pck_bytes(
             Err(_) => {
                 summary.limitations.push(Limitation::new(
                     "pck_offset_overflow",
-                    format!("Skipped PCK entry `{}` with out-of-range offset.", entry.path),
+                    format!(
+                        "Skipped PCK entry `{}` with out-of-range offset.",
+                        entry.path
+                    ),
                 ));
                 continue;
             }
@@ -362,7 +391,9 @@ pub fn unpack_godot_pck_bytes(
             }
         };
 
-        let write_len = usize::try_from(permit.bytes()).unwrap_or(entry_len).min(entry_len);
+        let write_len = usize::try_from(permit.bytes())
+            .unwrap_or(entry_len)
+            .min(entry_len);
         let dest = resolve_safe_output_path(out_dir, &safe_rel);
         write_slice_to_file(&dest, &bytes[start..start + write_len])?;
 
@@ -455,10 +486,8 @@ mod tests {
             ("src/hello.txt", b"safe-content"),
             ("dir/CON.txt", b"dos-device"),
         ])?;
-        let out_dir = std::env::temp_dir().join(format!(
-            "decomp-io-unpack-test-{}",
-            std::process::id()
-        ));
+        let out_dir =
+            std::env::temp_dir().join(format!("decomp-io-unpack-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&out_dir);
 
         let mut tracker = BudgetTracker::new(ExtractionLimits::default());

@@ -256,7 +256,11 @@ pub fn detect_bytes(name: &str, head: &[u8], tail: &[u8], total_size: u64) -> De
         }
     }
 
-    matches.sort_by(|a, b| b.confidence.cmp(&a.confidence).then_with(|| a.id.cmp(&b.id)));
+    matches.sort_by(|a, b| {
+        b.confidence
+            .cmp(&a.confidence)
+            .then_with(|| a.id.cmp(&b.id))
+    });
 
     DetectionReport {
         schema_version: REPORT_SCHEMA_VERSION,
@@ -304,7 +308,11 @@ fn detect_native_and_java(
 
     if let Some(meta) = inspect_native_bytes(head) {
         let (id, label, magic_ev) = match meta.kind {
-            NativeKind::Pe => (FormatId::Pe, "Windows PE Executable", "MZ + PE\\0\\0 header"),
+            NativeKind::Pe => (
+                FormatId::Pe,
+                "Windows PE Executable",
+                "MZ + PE\\0\\0 header",
+            ),
             NativeKind::Elf => (FormatId::Elf, "ELF Executable", "0x7F ELF header"),
             NativeKind::MachO => (FormatId::MachO, "Mach-O Executable", "Mach-O binary header"),
             NativeKind::MachOUniversal => (
@@ -392,7 +400,9 @@ fn detect_native_and_java(
                     id: FormatId::DotNet,
                     label: ".NET CLR Assembly".to_string(),
                     confidence: ConfidenceBps::CERTAIN,
-                    evidence: vec!["PE CLR runtime header (DataDirectory[14]) non-empty".to_string()],
+                    evidence: vec![
+                        "PE CLR runtime header (DataDirectory[14]) non-empty".to_string(),
+                    ],
                     details: clr_details,
                 },
             );
@@ -410,7 +420,9 @@ fn detect_native_and_java(
                 id: FormatId::Pe,
                 label: "DOS / PE Executable".to_string(),
                 confidence: ConfidenceBps::LOW,
-                evidence: vec!["DOS MZ signature (valid PE header not found in head slice)".to_string()],
+                evidence: vec![
+                    "DOS MZ signature (valid PE header not found in head slice)".to_string(),
+                ],
                 details: BTreeMap::new(),
             },
         );
@@ -433,7 +445,10 @@ fn detect_containers_and_archives(
                 details.insert("zip_offset".to_string(), hdr.zip_offset.to_string());
                 (
                     ConfidenceBps::CERTAIN,
-                    vec![format!("CRX{} container header (zip_offset={})", hdr.version, hdr.zip_offset)],
+                    vec![format!(
+                        "CRX{} container header (zip_offset={})",
+                        hdr.version, hdr.zip_offset
+                    )],
                 )
             }
             Err(err) => {
@@ -536,7 +551,8 @@ fn detect_containers_and_archives(
             }
         }
 
-        if find_subslice(head, b"data.pkl").is_some() || find_subslice(tail, b"data.pkl").is_some() {
+        if find_subslice(head, b"data.pkl").is_some() || find_subslice(tail, b"data.pkl").is_some()
+        {
             findings.push(Finding::new(
                 FindingSeverity::Info,
                 "zip_embedded_pickle",
@@ -1017,7 +1033,10 @@ fn detect_text_formats(head: &[u8], full_file: bool, matches: &mut Vec<FormatMat
             if valid_len == 0 || valid_len.saturating_add(4) < head.len() {
                 return;
             }
-            match head.get(..valid_len).and_then(|s| std::str::from_utf8(s).ok()) {
+            match head
+                .get(..valid_len)
+                .and_then(|s| std::str::from_utf8(s).ok())
+            {
                 Some(s) => s,
                 None => return,
             }
@@ -1047,7 +1066,9 @@ fn detect_text_formats(head: &[u8], full_file: bool, matches: &mut Vec<FormatMat
                     id: FormatId::SourceMap,
                     label: "JavaScript Source Map (v3)".to_string(),
                     confidence: ConfidenceBps::CERTAIN,
-                    evidence: vec!["Valid JSON object with version=3 and mappings/sections".to_string()],
+                    evidence: vec![
+                        "Valid JSON object with version=3 and mappings/sections".to_string(),
+                    ],
                     details,
                 },
             );
@@ -1063,7 +1084,10 @@ fn detect_text_formats(head: &[u8], full_file: bool, matches: &mut Vec<FormatMat
                     id: FormatId::SourceMap,
                     label: "JavaScript Source Map (v3)".to_string(),
                     confidence: ConfidenceBps::STRONG,
-                    evidence: vec!["JSON prefix contains Source Map keys (version/sources/mappings)".to_string()],
+                    evidence: vec![
+                        "JSON prefix contains Source Map keys (version/sources/mappings)"
+                            .to_string(),
+                    ],
                     details: BTreeMap::new(),
                 },
             );
@@ -1131,7 +1155,10 @@ mod tests {
         // Java classfile: CAFEBABE + minor 0 + major 65 (Java 21)
         let java_bytes = [0xCA, 0xFE, 0xBA, 0xBE, 0x00, 0x00, 0x00, 0x41];
         let java_rep = detect_bytes("Main.bin", &java_bytes, &[], 8);
-        assert_eq!(java_rep.matches.first().map(|m| m.id), Some(FormatId::JavaClass));
+        assert_eq!(
+            java_rep.matches.first().map(|m| m.id),
+            Some(FormatId::JavaClass)
+        );
 
         // Mach-O Universal: CAFEBABE + nfat_arch = 2 + two fat_arch entries
         let mut fat = Vec::new();
@@ -1155,50 +1182,74 @@ mod tests {
     fn detects_wasm_hermes_unity_qt_swf_lua_and_archives() {
         let wasm = b"\x00asm\x01\x00\x00\x00";
         assert_eq!(
-            detect_bytes("mod", wasm, &[], 8).matches.first().map(|m| m.id),
+            detect_bytes("mod", wasm, &[], 8)
+                .matches
+                .first()
+                .map(|m| m.id),
             Some(FormatId::Wasm)
         );
 
         let mut hermes = HERMES_MAGIC.to_vec();
         hermes.extend_from_slice(&96u32.to_le_bytes());
         assert_eq!(
-            detect_bytes("bundle", &hermes, &[], 12).matches.first().map(|m| m.id),
+            detect_bytes("bundle", &hermes, &[], 12)
+                .matches
+                .first()
+                .map(|m| m.id),
             Some(FormatId::Hermes)
         );
 
         let unity = b"UnityFS\x00\x00\x00\x00\x07";
         assert_eq!(
-            detect_bytes("asset", unity, &[], 12).matches.first().map(|m| m.id),
+            detect_bytes("asset", unity, &[], 12)
+                .matches
+                .first()
+                .map(|m| m.id),
             Some(FormatId::UnityFs)
         );
 
         let qtrcc = b"qres\x00\x00\x00\x03";
         assert_eq!(
-            detect_bytes("res", qtrcc, &[], 8).matches.first().map(|m| m.id),
+            detect_bytes("res", qtrcc, &[], 8)
+                .matches
+                .first()
+                .map(|m| m.id),
             Some(FormatId::QtRcc)
         );
 
         let swf = b"CWS\x0a\x20\x00\x00\x00";
         assert_eq!(
-            detect_bytes("anim", swf, &[], 8).matches.first().map(|m| m.id),
+            detect_bytes("anim", swf, &[], 8)
+                .matches
+                .first()
+                .map(|m| m.id),
             Some(FormatId::Swf)
         );
 
         let lua = b"\x1bLua\x54\x00";
         assert_eq!(
-            detect_bytes("chunk", lua, &[], 6).matches.first().map(|m| m.id),
+            detect_bytes("chunk", lua, &[], 6)
+                .matches
+                .first()
+                .map(|m| m.id),
             Some(FormatId::Lua)
         );
 
         let luajit = b"\x1bLJ\x02\x00";
         assert_eq!(
-            detect_bytes("lj", luajit, &[], 5).matches.first().map(|m| m.id),
+            detect_bytes("lj", luajit, &[], 5)
+                .matches
+                .first()
+                .map(|m| m.id),
             Some(FormatId::LuaJit)
         );
 
         let zstd = [0x28, 0xB5, 0x2F, 0xFD, 0x00];
         assert_eq!(
-            detect_bytes("blob", &zstd, &[], 5).matches.first().map(|m| m.id),
+            detect_bytes("blob", &zstd, &[], 5)
+                .matches
+                .first()
+                .map(|m| m.id),
             Some(FormatId::Zstd)
         );
     }
@@ -1218,11 +1269,19 @@ mod tests {
 
         let pyi_tail = b"payloadMEI\x0c\x0b\x0a\x0b\x0e\x00\x00";
         let pyi_rep = detect_bytes("app", b"MZ\x00\x00", pyi_tail, 1024);
-        assert!(pyi_rep.matches.iter().any(|m| m.id == FormatId::PyInstaller));
+        assert!(
+            pyi_rep
+                .matches
+                .iter()
+                .any(|m| m.id == FormatId::PyInstaller)
+        );
 
         let sm = br#"{"version":3,"sources":["app.ts"],"mappings":"AAAA"}"#;
         let sm_rep = detect_bytes("bundle", sm, &[], u64::try_from(sm.len()).unwrap_or(0));
-        assert_eq!(sm_rep.matches.first().map(|m| m.id), Some(FormatId::SourceMap));
+        assert_eq!(
+            sm_rep.matches.first().map(|m| m.id),
+            Some(FormatId::SourceMap)
+        );
     }
 
     #[test]

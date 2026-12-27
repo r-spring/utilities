@@ -13,9 +13,10 @@ Unpack and inspect unknown or compiled artifacts strictly statically. Read extra
    ```bash
    decompilator identify <path> --json
    ```
-2. **Unpack into the SHA-256 cache** (use `--deep` for recursive nested layers):
+2. **Unpack into the SHA-256 cache** (use `--deep` for recursive nested layers; add `--external` / `--deobf` to also run installed external decompilers like JADX, ILSpy, WABT, pycdc, 7-Zip, UPX):
    ```bash
    decompilator open <path> --deep --json
+   decompilator open <path> --deep --external --json
    ```
    Returns `{ sha256, cache_dir, index_md, architecture_md, files_extracted, bytes_extracted, layers_opened, coverage, limitations }`.
 3. **Explore directly on disk**:
@@ -63,7 +64,7 @@ Query a binary through the persistent headless Ghidra bridge (pass `--program <p
   decompilator native --program <bin> annotate <target> --signature "<sig>" --comment "<text>" --json
   decompilator native --program <bin> rename <target> <new_name> --json
   ```
-- Other subcommands: `info`, `functions`, `decompile <target>`, `xrefs <target>`, `strings [--filter] [--offset] [--limit]`, `read-bytes <addr> <len>`, `search-bytes <hex> [--limit]`, `segments`.
+- Other subcommands: `info`, `functions`, `decompile <target>`, `decompile-all <out_dir> [--workers 4]`, `xrefs <target>`, `strings [--filter] [--offset] [--limit]`, `read-bytes <addr> <len>`, `search-bytes <hex> [--limit]`, `segments`.
 - Check external tool availability: `decompilator doctor --json`.
 
 ## Mandatory Safety & Epistemic Rules

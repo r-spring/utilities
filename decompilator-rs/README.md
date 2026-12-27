@@ -13,7 +13,9 @@ Decompilator-RS splits its codebase into a formally verified pure core and a thi
 | Crate | Role | Verification |
 | --- | --- | --- |
 | `crates/decomp-core` | Pure, zero-I/O parsers, hostile-path sanitizer (`SafeRelPath`), zip-bomb/depth/byte `BudgetTracker`, honest `Coverage` & `Limitation` reporting, native hardening/Go BuildInfo, safe AI model/pickle scanner, container parsers (ASAR, CRX, SQLite, Godot PCK, Electron fuses, standalone JS), JS/Electron semantic graph, and tree/symbol diffing. | Kani bounded proofs (`cargo kani`), Verus unbounded SMT invariants (`verus`), anti-cheat proof gate, `cargo-mutants`, `cargo-llvm-cov`. |
-| `crates/decomp-io` | Thin imperative shell: SHA-256 cache management, streaming bomb-safe extraction, recursive layer pipeline, `INDEX.md` / `ARCHITECTURE.md` generation, external tool discovery (`doctor`), and persistent headless Ghidra bridge client. | Cross-platform integration tests (`cargo-nextest`). |
+| `crates/decomp-io` | Thin imperative shell: SHA-256 cache management, streaming bomb-safe extraction, recursive layer pipeline, `INDEX.md` / `ARCHITECTURE.md` generation, external tool discovery (`doctor`), safe no-shell external runners (`runners.rs`: JADX/Vineflower/CFR/ILSpy/WABT/pycdc/7-Zip/innounp/innoextract/lessmsi/UPX), Windows thin-launcher detection, and persistent headless Ghidra bridge client (`decompile_all`, dossier, types, annotations). | Cross-platform unit + synthetic real-fixture integration tests (`cargo-nextest`). |
+| `ghidra/` | Headless Ghidra Protocol 2 bridge (`DecompilatorBridge.java`), quick-look + live progress (`DecompilatorBefore.java`), fast MSVC RTTI/vtable C++ class & Go/Rust/MSVC-main recovery (`DecompilatorAnalysed.java`), `.NET NativeAOT` recovery (`NativeAotRecover.java`), `ApplySeeds.java`, `NoReturnFix.java`. | Ghidra 11.x/12.x pure-Java scripts. |
+| `vscode-client/` | Optional zero-dependency TypeScript adapter (`decompilatorClient.ts`) + [`docs/VSCODE_INTEGRATION.md`](docs/VSCODE_INTEGRATION.md) for `r-spring.decompilator`. | Strict TS JSON parity with `decomp-cli`. |
 | `crates/decomp-cli` | Thin `decompilator` binary (`ExitCode`, locked `std::io::Write`, zero-PII panic hook, 32 KiB default agent output budget). | Workspace lints (`clippy -D warnings`), 3-OS release builds. |
 
 ## CLI Commands
@@ -22,8 +24,8 @@ Decompilator-RS splits its codebase into a formally verified pure core and a thi
 # 1. Identify format, magic, and detection coverage
 decompilator identify <path> [--max-bytes 32768] [--json]
 
-# 2. Unpack safely into a SHA-256 cache directory (with optional recursive layers)
-decompilator open <path> [--deep] [--cache-dir <dir>] [--max-depth 8] [--json]
+# 2. Unpack safely into a SHA-256 cache directory (with optional recursive layers & external runners)
+decompilator open <path> [--deep] [--external] [--deobf] [--cache-dir <dir>] [--max-depth 8] [--json]
 
 # 3. Run pure static inspectors (bounded 64 MiB read)
 decompilator inspect <native|model|fuses|standalone|sqlite|crx|asar|pck|js-graph> <path> [--json]
@@ -34,7 +36,7 @@ decompilator diff <left> <right> [--symbols] [--json]
 # 5. Query the persistent headless Ghidra bridge
 decompilator native --program <path> [--ghidra-home <dir>] [--java <bin>] \
   [--scripts-dir <dir>] [--project-dir <dir>] [--json] \
-  <info|functions|dossier|decompile|xrefs|strings|read-bytes|search-bytes|segments|rename|define-types|annotate>
+  <info|functions|dossier|decompile|decompile-all|xrefs|strings|read-bytes|search-bytes|segments|rename|define-types|annotate>
 
 # 6. Check external tool availability (Ghidra, Java, etc.)
 decompilator doctor [--json]

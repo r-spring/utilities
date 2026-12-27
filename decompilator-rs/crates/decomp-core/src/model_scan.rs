@@ -427,7 +427,9 @@ pub fn scan_pickle_opcodes(bytes: &[u8], max_ops: usize) -> ModelReport {
                     mark_truncated(&mut coverage, &mut limitations, op_offset);
                     break;
                 };
-                let Some(end) = cursor.checked_add(1).and_then(|s| s.checked_add(usize::from(len_b)))
+                let Some(end) = cursor
+                    .checked_add(1)
+                    .and_then(|s| s.checked_add(usize::from(len_b)))
                 else {
                     mark_truncated(&mut coverage, &mut limitations, op_offset);
                     break;
@@ -875,11 +877,9 @@ mod tests {
             assert_eq!(r.version, Some(4));
             assert_eq!(r.coverage, Coverage::Complete);
             assert_eq!(r.pickle_globals, vec!["os.system".to_string()]);
-            assert!(
-                r.findings
-                    .iter()
-                    .any(|f| f.severity == FindingSeverity::High && f.code == "pickle_dangerous_global")
-            );
+            assert!(r.findings.iter().any(
+                |f| f.severity == FindingSeverity::High && f.code == "pickle_dangerous_global"
+            ));
         }
 
         // Protocol 0 GLOBAL 'c' + builtins.eval

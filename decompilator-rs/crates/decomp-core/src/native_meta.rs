@@ -345,7 +345,8 @@ fn inspect_pe(bytes: &[u8]) -> Option<NativeMetadata> {
                     if dir_idx >= num_rva {
                         return Some(false);
                     }
-                    let rel_end = data_dir_rel.checked_add(dir_idx.checked_add(1)?.checked_mul(8)?)?;
+                    let rel_end =
+                        data_dir_rel.checked_add(dir_idx.checked_add(1)?.checked_mul(8)?)?;
                     if rel_end > opt_size_usize {
                         return None;
                     }
@@ -701,7 +702,10 @@ fn check_elf_dynamic_bind_now(bytes: &[u8], phdr_off: usize, bits: u8, little: b
 
     let max_entries = (size / entry_size).min(512);
     for idx in 0..max_entries {
-        let Some(pos) = idx.checked_mul(entry_size).and_then(|d| start.checked_add(d)) else {
+        let Some(pos) = idx
+            .checked_mul(entry_size)
+            .and_then(|d| start.checked_add(d))
+        else {
             break;
         };
         let (tag, val) = if bits == 32 {
@@ -722,9 +726,9 @@ fn check_elf_dynamic_bind_now(bytes: &[u8], phdr_off: usize, bits: u8, little: b
             (t, v)
         };
         match tag {
-            0 => break,                        // DT_NULL
-            24 => return true,                 // DT_BIND_NOW
-            30 if (val & 0x08) != 0 => return true, // DT_FLAGS: DF_BIND_NOW
+            0 => break,                                      // DT_NULL
+            24 => return true,                               // DT_BIND_NOW
+            30 if (val & 0x08) != 0 => return true,          // DT_FLAGS: DF_BIND_NOW
             0x6FFF_FFFB if (val & 0x01) != 0 => return true, // DT_FLAGS_1: DF_1_NOW
             _ => {}
         }
@@ -913,7 +917,9 @@ fn inspect_macho_single(bytes: &[u8], magic_be: u32) -> Option<NativeMetadata> {
         coverage = Coverage::Partial;
         limitations.push(Limitation::new(
             "macho_cmd_cap",
-            format!("Mach-O declares {ncmds} load commands; capped inspection at {MAX_MACHO_CMDS}."),
+            format!(
+                "Mach-O declares {ncmds} load commands; capped inspection at {MAX_MACHO_CMDS}."
+            ),
         ));
     }
 
@@ -1055,7 +1061,9 @@ fn inspect_macho_universal(bytes: &[u8], is_fat64: bool, nfat_arch: u32) -> Opti
     let mut first_slice_meta: Option<NativeMetadata> = None;
 
     for idx in 0..count {
-        let Some(entry_off) = idx.checked_mul(entry_size).and_then(|d| 8usize.checked_add(d))
+        let Some(entry_off) = idx
+            .checked_mul(entry_size)
+            .and_then(|d| 8usize.checked_add(d))
         else {
             coverage = Coverage::Partial;
             break;

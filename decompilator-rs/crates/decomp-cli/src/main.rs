@@ -32,6 +32,7 @@ use decomp_io::ghidra::{GhidraConfig, GhidraSession};
 use decomp_io::pipeline::{
     OpenOptions, OpenOutcome, collect_tree_digests, identify_path, open_path,
 };
+use decomp_io::runners::{RunnerOptions, RunnerOutcome, run_with_fallback};
 use decomp_io::tools::run_doctor;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -136,6 +137,12 @@ struct OpenArgs {
     /// Maximum recursive layer depth (defaults to `ExtractionLimits::default().max_depth`).
     #[arg(long)]
     max_depth: Option<u8>,
+    /// Also invoke installed external decompilers/unpackers (JADX, ILSpy, WABT, pycdc, 7-Zip, UPX, etc.) with automatic fallback.
+    #[arg(long)]
+    external: bool,
+    /// Request deobfuscation/renaming where supported by external tools (e.g. JADX `--deobf`).
+    #[arg(long)]
+    deobf: bool,
 }
 
 /// Supported pure static inspectors for `decompilator inspect`.
@@ -287,6 +294,15 @@ enum NativeAction {
         #[arg(long)]
         comment: Option<String>,
     },
+    /// Decompile all non-external functions in parallel to C files inside `out_dir`.
+    #[command(name = "decompile-all")]
+    DecompileAll {
+        /// Output directory where `.c` files and `functions.tsv` will be written.
+        out_dir: PathBuf,
+        /// Number of parallel decompiler workers (clamped to `1..=16`).
+        #[arg(long, default_value_t = 4)]
+        workers: usize,
+    },
 }
 
 /// Bounded read result capturing whether the source file exceeded `MAX_INSPECT_BYTES`.
@@ -430,6 +446,30 @@ fn cmd_open(args: OpenArgs, as_json: bool) -> Result<String, CliError> {
 
     let outcome: OpenOutcome =
         open_path(&args.path, &options).map_err(|e| CliError::new(e.to_string()))?;
+
+    if args.external {
+        let format = outcome
+            .detection
+            .matches
+            .first()
+            .map(|m| m.id)
+            .unwrap_or(FormatId::Unknown);
+        let doctor = run_doctor();
+        let runner_opts = RunnerOptions {
+            deobfuscate: args.deobf,
+            ..RunnerOptions::default()
+        };
+        let ext_dir = outcome.cache_dir.join("external");
+        let external: RunnerOutcome =
+            run_with_fallback(format, &args.path, &ext_dir, &doctor, &runner_opts)
+                .map_err(CliError::new)?;
+        let combined = json!({
+            "open": outcome,
+            "external": external,
+        });
+        return render_serializable("open (with external runner)", &combined, as_json);
+    }
+
     render_serializable("open", &outcome, as_json)
 }
 
@@ -644,10 +684,9 @@ fn cmd_native(args: NativeArgs, as_json: bool) -> Result<String, CliError> {
             ("native search-bytes", session.search_bytes(&cleaned, limit))
         }
         NativeAction::Segments => ("native segments", session.list_segments()),
-        NativeAction::Rename { target, new_name } => (
-            "native rename",
-            session.rename_function(&target, &new_name),
-        ),
+        NativeAction::Rename { target, new_name } => {
+            ("native rename", session.rename_function(&target, &new_name))
+        }
         NativeAction::DefineTypes { c_file } => {
             let read = read_bounded(&c_file, MAX_INSPECT_BYTES)?;
             if read.truncated {
@@ -686,6 +725,10 @@ fn cmd_native(args: NativeArgs, as_json: bool) -> Result<String, CliError> {
                 ),
             )
         }
+        NativeAction::DecompileAll { out_dir, workers } => (
+            "native decompile-all",
+            session.decompile_all(&out_dir, workers, args.timeout_secs),
+        ),
     };
 
     let _ = session.quit();

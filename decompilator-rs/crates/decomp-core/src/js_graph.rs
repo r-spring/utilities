@@ -110,14 +110,7 @@ impl GraphBuilder {
         }
     }
 
-    fn add_edge(
-        &mut self,
-        from: &str,
-        to: &str,
-        relation: &str,
-        source_file: &str,
-        line: usize,
-    ) {
+    fn add_edge(&mut self, from: &str, to: &str, relation: &str, source_file: &str, line: usize) {
         if from.is_empty() || to.is_empty() || relation.is_empty() {
             return;
         }
@@ -327,19 +320,19 @@ pub fn render_architecture_markdown(graph: &JsApplicationGraph) -> String {
         &[JsNodeKind::ContextBridgeApi],
     );
     write_section(&mut out, "IPC Channels", graph, &[JsNodeKind::IpcChannel]);
-    write_section(&mut out, "Network Endpoints", graph, &[JsNodeKind::Endpoint]);
+    write_section(
+        &mut out,
+        "Network Endpoints",
+        graph,
+        &[JsNodeKind::Endpoint],
+    );
     write_section(
         &mut out,
         "Child Processes",
         graph,
         &[JsNodeKind::ChildProcess],
     );
-    write_section(
-        &mut out,
-        "Native Addons",
-        graph,
-        &[JsNodeKind::NativeAddon],
-    );
+    write_section(&mut out, "Native Addons", graph, &[JsNodeKind::NativeAddon]);
 
     let _ = writeln!(out);
     let _ = writeln!(out, "## Coverage & Limitations");
@@ -356,12 +349,7 @@ pub fn render_architecture_markdown(graph: &JsApplicationGraph) -> String {
     out
 }
 
-fn write_section(
-    out: &mut String,
-    title: &str,
-    graph: &JsApplicationGraph,
-    kinds: &[JsNodeKind],
-) {
+fn write_section(out: &mut String, title: &str, graph: &JsApplicationGraph, kinds: &[JsNodeKind]) {
     let _ = writeln!(out);
     let _ = writeln!(out, "## {title}");
     let _ = writeln!(out);
@@ -441,11 +429,7 @@ fn extract_assigned_ident(prefix: &str) -> Option<String> {
         .chars()
         .rev()
         .collect();
-    if ident.is_empty() {
-        None
-    } else {
-        Some(ident)
-    }
+    if ident.is_empty() { None } else { Some(ident) }
 }
 
 fn extract_preload_value(line: &str) -> Option<String> {
@@ -521,11 +505,7 @@ fn extract_all_quoted(s: &str) -> Vec<String> {
 
 fn extract_quoted_from(s: &str) -> Option<String> {
     let (val, _) = parse_quoted_slice(s, 0)?;
-    if val.is_empty() {
-        None
-    } else {
-        Some(val)
-    }
+    if val.is_empty() { None } else { Some(val) }
 }
 
 fn parse_quoted_slice(s: &str, start: usize) -> Option<(String, usize)> {
@@ -792,28 +772,23 @@ contextBridge.exposeInMainWorld('vaultApi', {
         }));
 
         assert!(
-            graph
-                .edges
-                .iter()
-                .any(|e| e.from == "mainWin" && e.to == "preload.js" && e.relation == "loads_preload")
+            graph.edges.iter().any(|e| e.from == "mainWin"
+                && e.to == "preload.js"
+                && e.relation == "loads_preload")
         );
         assert!(
-            graph
-                .edges
-                .iter()
-                .any(|e| e.from == "preload.js" && e.to == "vaultApi" && e.relation == "exposes_api")
+            graph.edges.iter().any(|e| e.from == "preload.js"
+                && e.to == "vaultApi"
+                && e.relation == "exposes_api")
         );
         assert!(
-            graph
-                .edges
-                .iter()
-                .any(|e| e.from == "main.js" && e.to == "vault:unlock" && e.relation == "handles_ipc")
+            graph.edges.iter().any(|e| e.from == "main.js"
+                && e.to == "vault:unlock"
+                && e.relation == "handles_ipc")
         );
-        assert!(
-            graph.edges.iter().any(|e| {
-                e.from == "preload.js" && e.to == "vault:unlock" && e.relation == "invokes_ipc"
-            })
-        );
+        assert!(graph.edges.iter().any(|e| {
+            e.from == "preload.js" && e.to == "vault:unlock" && e.relation == "invokes_ipc"
+        }));
 
         let md = render_architecture_markdown(&graph);
         assert!(md.contains("# JavaScript / Electron Architecture"));
@@ -863,7 +838,9 @@ const ws2 = new WebSocket('wss://stream.example.org/live');
         let ws_count = graph
             .nodes
             .iter()
-            .filter(|n| n.kind == JsNodeKind::Endpoint && n.label == "wss://stream.example.org/live")
+            .filter(|n| {
+                n.kind == JsNodeKind::Endpoint && n.label == "wss://stream.example.org/live"
+            })
             .count();
         assert_eq!(ipc_count, 1);
         assert_eq!(ws_count, 1);

@@ -44,6 +44,8 @@ pub fn run_doctor() -> DoctorReport {
         check_java(),
         check_ghidra(),
         check_jadx(),
+        check_simple_tool("vineflower", "Vineflower", &["vineflower"]),
+        check_simple_tool("cfr", "CFR Java Decompiler", &["cfr"]),
         check_ilspycmd(),
         check_7z(),
         check_simple_tool("innounp", "Inno Setup Unpacker (innounp)", &["innounp"]),
@@ -51,7 +53,9 @@ pub fn run_doctor() -> DoctorReport {
         check_simple_tool("lessmsi", "lessmsi", &["lessmsi"]),
         check_simple_tool("upx", "UPX", &["upx"]),
         check_simple_tool("pycdc", "Decompyle++ (pycdc)", &["pycdc"]),
+        check_simple_tool("pycdas", "Decompyle++ Disassembler (pycdas)", &["pycdas"]),
         check_simple_tool("wasm-decompile", "WABT wasm-decompile", &["wasm-decompile"]),
+        check_simple_tool("wasm2wat", "WABT wasm2wat", &["wasm2wat"]),
         check_rizin(),
     ];
 
@@ -235,12 +239,7 @@ fn check_ilspycmd() -> ToolCheck {
 
 fn check_7z() -> ToolCheck {
     if let Some(found) = find_on_path(&["7z", "7zz", "7za"]) {
-        return found_tool(
-            "7z",
-            "7-Zip",
-            &found,
-            Some("Found on PATH".to_string()),
-        );
+        return found_tool("7z", "7-Zip", &found, Some("Found on PATH".to_string()));
     }
     if cfg!(windows) {
         let candidates = [
@@ -356,11 +355,7 @@ fn find_bin_in_subdirs(root: &Path, exe_name: &str) -> Option<PathBuf> {
         if cand.is_file() {
             return Some(cand);
         }
-        let mac_cand = p
-            .join("Contents")
-            .join("Home")
-            .join("bin")
-            .join(exe_name);
+        let mac_cand = p.join("Contents").join("Home").join("bin").join(exe_name);
         if mac_cand.is_file() {
             return Some(mac_cand);
         }
@@ -402,11 +397,13 @@ mod tests {
         let report = run_doctor();
         assert_eq!(report.os, env::consts::OS);
         assert_eq!(report.arch, env::consts::ARCH);
-        assert_eq!(report.tools.len(), 12);
+        assert_eq!(report.tools.len(), 16);
         let ids: Vec<&str> = report.tools.iter().map(|t| t.id.as_str()).collect();
         assert!(ids.contains(&"java"));
         assert!(ids.contains(&"ghidra"));
         assert!(ids.contains(&"jadx"));
+        assert!(ids.contains(&"vineflower"));
+        assert!(ids.contains(&"cfr"));
         assert!(ids.contains(&"ilspycmd"));
         assert!(ids.contains(&"7z"));
         assert!(ids.contains(&"innounp"));
@@ -414,7 +411,9 @@ mod tests {
         assert!(ids.contains(&"lessmsi"));
         assert!(ids.contains(&"upx"));
         assert!(ids.contains(&"pycdc"));
+        assert!(ids.contains(&"pycdas"));
         assert!(ids.contains(&"wasm-decompile"));
+        assert!(ids.contains(&"wasm2wat"));
         assert!(ids.contains(&"rizin"));
     }
 }

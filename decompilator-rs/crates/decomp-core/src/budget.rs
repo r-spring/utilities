@@ -121,7 +121,9 @@ impl BudgetTracker {
     /// Returns remaining byte allowance (`limits.max_total_bytes - bytes_written`).
     #[must_use]
     pub const fn remaining_bytes(&self) -> u64 {
-        self.limits.max_total_bytes.saturating_sub(self.bytes_written)
+        self.limits
+            .max_total_bytes
+            .saturating_sub(self.bytes_written)
     }
 
     /// Checks whether entering `depth` is permitted by `limits.max_depth`.
@@ -222,12 +224,18 @@ mod tests {
         };
         let mut tracker = BudgetTracker::new(limits);
 
-        assert_eq!(tracker.try_admit_file(500, None).map(WritePermit::bytes), Ok(500));
+        assert_eq!(
+            tracker.try_admit_file(500, None).map(WritePermit::bytes),
+            Ok(500)
+        );
         assert_eq!(tracker.bytes_written(), 500);
         assert_eq!(tracker.files_written(), 1);
 
         // Single-file cap rejects without mutating counters.
-        assert_eq!(tracker.try_admit_file(601, None), Err(BudgetViolation::FileTooLarge));
+        assert_eq!(
+            tracker.try_admit_file(601, None),
+            Err(BudgetViolation::FileTooLarge)
+        );
         assert_eq!(tracker.bytes_written(), 500);
         assert_eq!(tracker.files_written(), 1);
 
@@ -239,8 +247,14 @@ mod tests {
         assert_eq!(tracker.bytes_written(), 500);
 
         // Second valid file succeeds; third hits max_files.
-        assert_eq!(tracker.try_admit_file(500, None).map(WritePermit::bytes), Ok(500));
-        assert_eq!(tracker.try_admit_file(0, None), Err(BudgetViolation::MaxFilesExceeded));
+        assert_eq!(
+            tracker.try_admit_file(500, None).map(WritePermit::bytes),
+            Ok(500)
+        );
+        assert_eq!(
+            tracker.try_admit_file(0, None),
+            Err(BudgetViolation::MaxFilesExceeded)
+        );
         assert_eq!(tracker.remaining_bytes(), 0);
     }
 

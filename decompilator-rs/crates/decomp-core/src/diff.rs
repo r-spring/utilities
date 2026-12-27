@@ -233,15 +233,12 @@ pub fn match_symbols(left: &[SymbolEntry], right: &[SymbolEntry]) -> DiffReport 
         ));
     }
 
-    let coverage = if !left.is_empty()
-        && !right.is_empty()
-        && unresolved.is_empty()
-        && missing_hashes == 0
-    {
-        Coverage::Complete
-    } else {
-        Coverage::Partial
-    };
+    let coverage =
+        if !left.is_empty() && !right.is_empty() && unresolved.is_empty() && missing_hashes == 0 {
+            Coverage::Complete
+        } else {
+            Coverage::Partial
+        };
 
     DiffReport {
         matched,

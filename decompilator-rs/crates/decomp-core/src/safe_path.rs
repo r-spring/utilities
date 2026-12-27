@@ -159,17 +159,50 @@ mod tests {
 
     #[test]
     fn rejects_traversal_drives_and_windows_devices() {
-        assert_eq!(SafeRelPath::parse("../evil.txt"), Err(PathError::TraversalSegment));
-        assert_eq!(SafeRelPath::parse("a/../../b"), Err(PathError::TraversalSegment));
-        assert_eq!(SafeRelPath::parse("/etc/passwd"), Err(PathError::AbsoluteOrDrive));
-        assert_eq!(SafeRelPath::parse(r"\\server\share\a"), Err(PathError::AbsoluteOrDrive));
-        assert_eq!(SafeRelPath::parse(r"C:\Windows\win.ini"), Err(PathError::AbsoluteOrDrive));
-        assert_eq!(SafeRelPath::parse("dir/con.txt"), Err(PathError::ReservedDeviceName));
-        assert_eq!(SafeRelPath::parse("COM1"), Err(PathError::ReservedDeviceName));
-        assert_eq!(SafeRelPath::parse("lpt9.bin"), Err(PathError::ReservedDeviceName));
+        assert_eq!(
+            SafeRelPath::parse("../evil.txt"),
+            Err(PathError::TraversalSegment)
+        );
+        assert_eq!(
+            SafeRelPath::parse("a/../../b"),
+            Err(PathError::TraversalSegment)
+        );
+        assert_eq!(
+            SafeRelPath::parse("/etc/passwd"),
+            Err(PathError::AbsoluteOrDrive)
+        );
+        assert_eq!(
+            SafeRelPath::parse(r"\\server\share\a"),
+            Err(PathError::AbsoluteOrDrive)
+        );
+        assert_eq!(
+            SafeRelPath::parse(r"C:\Windows\win.ini"),
+            Err(PathError::AbsoluteOrDrive)
+        );
+        assert_eq!(
+            SafeRelPath::parse("dir/con.txt"),
+            Err(PathError::ReservedDeviceName)
+        );
+        assert_eq!(
+            SafeRelPath::parse("COM1"),
+            Err(PathError::ReservedDeviceName)
+        );
+        assert_eq!(
+            SafeRelPath::parse("lpt9.bin"),
+            Err(PathError::ReservedDeviceName)
+        );
         assert_eq!(SafeRelPath::parse("a\0b"), Err(PathError::ControlCharacter));
-        assert_eq!(SafeRelPath::parse("dir/file. "), Err(PathError::IllegalSegment));
-        assert_eq!(SafeRelPath::parse("dir/file."), Err(PathError::IllegalSegment));
-        assert_eq!(SafeRelPath::parse("dir/ads:stream"), Err(PathError::IllegalSegment));
+        assert_eq!(
+            SafeRelPath::parse("dir/file. "),
+            Err(PathError::IllegalSegment)
+        );
+        assert_eq!(
+            SafeRelPath::parse("dir/file."),
+            Err(PathError::IllegalSegment)
+        );
+        assert_eq!(
+            SafeRelPath::parse("dir/ads:stream"),
+            Err(PathError::IllegalSegment)
+        );
     }
 }

@@ -7,8 +7,8 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use decomp_core::budget::{BudgetTracker, BudgetViolation, ExtractionLimits};
-use decomp_core::coverage::{Coverage, Limitation};
-use decomp_core::detect::{DetectionReport, detect_bytes};
+use decomp_core::coverage::{Coverage, Finding, FindingSeverity, Limitation};
+use decomp_core::detect::{DetectionReport, FormatId, detect_bytes};
 use decomp_core::diff::FileDigest;
 use decomp_core::js_graph::{analyze_js_sources, render_architecture_markdown};
 use serde::{Deserialize, Serialize};
@@ -81,16 +81,14 @@ pub fn read_head_tail(
     head_cap: usize,
     tail_cap: usize,
 ) -> Result<(Vec<u8>, Vec<u8>, u64), String> {
-    let mut file = File::open(path)
-        .map_err(|e| format!("failed to open {}: {e}", path.display()))?;
+    let mut file =
+        File::open(path).map_err(|e| format!("failed to open {}: {e}", path.display()))?;
     let meta = file
         .metadata()
         .map_err(|e| format!("failed to stat {}: {e}", path.display()))?;
     let total_len = meta.len();
 
-    let head_to_read = usize::try_from(total_len)
-        .unwrap_or(head_cap)
-        .min(head_cap);
+    let head_to_read = usize::try_from(total_len).unwrap_or(head_cap).min(head_cap);
     let mut head = vec![0_u8; head_to_read];
     if head_to_read > 0 {
         let actual = read_exact_or_eof(&mut file, &mut head)
@@ -121,12 +119,87 @@ pub fn read_head_tail(
 
 /// Identifies a file's format using bounded head/tail sampling and pure `decomp_core::detect_bytes`.
 pub fn identify_path(path: &Path) -> Result<DetectionReport, String> {
-    let (head, tail, total_len) = read_head_tail(path, IDENTIFY_SAMPLE_BYTES, IDENTIFY_SAMPLE_BYTES)?;
+    let (head, tail, total_len) =
+        read_head_tail(path, IDENTIFY_SAMPLE_BYTES, IDENTIFY_SAMPLE_BYTES)?;
     let file_name = path
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("target");
-    Ok(detect_bytes(file_name, &head, &tail, total_len))
+    let mut report = detect_bytes(file_name, &head, &tail, total_len);
+    detect_thin_pe_launcher(path, total_len, &mut report);
+    Ok(report)
+}
+
+/// Detects Windows thin `.exe` launchers that simply load a large companion `.dll` beside them.
+fn detect_thin_pe_launcher(path: &Path, total_len: u64, report: &mut DetectionReport) {
+    const MAX_LAUNCHER_BYTES: u64 = 512 * 1024;
+    if total_len == 0 || total_len > MAX_LAUNCHER_BYTES {
+        return;
+    }
+    let is_plain_pe = report.matches.first().map(|m| m.id) == Some(FormatId::Pe);
+    if !is_plain_pe {
+        return;
+    }
+    let Some(parent) = path.parent() else {
+        return;
+    };
+    let stem_lower = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    let Ok(entries) = fs::read_dir(parent) else {
+        return;
+    };
+    let mut best_dll: Option<(String, u64)> = None;
+    let min_dll_size = total_len.saturating_mul(4).max(MAX_LAUNCHER_BYTES);
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if !p.is_file() {
+            continue;
+        }
+        let is_dll = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("dll"));
+        if !is_dll {
+            continue;
+        }
+        let Ok(meta) = fs::metadata(&p) else {
+            continue;
+        };
+        let dll_len = meta.len();
+        let dll_stem = p
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        let same_stem = !stem_lower.is_empty() && dll_stem == stem_lower;
+        if same_stem || dll_len >= min_dll_size {
+            let name = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("companion.dll")
+                .to_string();
+            let replace = match &best_dll {
+                None => true,
+                Some((_, best_len)) => same_stem || dll_len > *best_len,
+            };
+            if replace {
+                best_dll = Some((name, dll_len));
+            }
+        }
+    }
+    if let Some((dll_name, dll_len)) = best_dll {
+        report.findings.push(Finding::new(
+            FindingSeverity::Info,
+            "thin_pe_launcher",
+            format!(
+                "Small PE executable ({total_len} bytes) sits next to large companion DLL `{dll_name}` ({dll_len} bytes); decompile `{dll_name}` for the real application logic."
+            ),
+            Some(dll_name),
+        ));
+    }
 }
 
 /// Hashes, identifies, safely unpacks, and indexes `path` into the configured SHA-256 cache.
@@ -187,7 +260,10 @@ pub fn open_path(path: &Path, opts: &OpenOptions) -> Result<OpenOutcome, String>
                     Err(e) => {
                         limitations.push(Limitation::new(
                             "child_hash_failed",
-                            format!("Could not hash nested candidate {}: {e}", child_path.display()),
+                            format!(
+                                "Could not hash nested candidate {}: {e}",
+                                child_path.display()
+                            ),
                         ));
                         continue;
                     }
@@ -289,11 +365,18 @@ fn collect_tree_digests_inner(
         .map_err(|e| format!("failed to read directory {}: {e}", current.display()))?;
     let mut paths: Vec<PathBuf> = Vec::new();
     for entry_res in entries {
-        let entry = entry_res
-            .map_err(|e| format!("failed to read directory entry in {}: {e}", current.display()))?;
-        let file_type = entry
-            .file_type()
-            .map_err(|e| format!("failed to inspect file type of {}: {e}", entry.path().display()))?;
+        let entry = entry_res.map_err(|e| {
+            format!(
+                "failed to read directory entry in {}: {e}",
+                current.display()
+            )
+        })?;
+        let file_type = entry.file_type().map_err(|e| {
+            format!(
+                "failed to inspect file type of {}: {e}",
+                entry.path().display()
+            )
+        })?;
         if file_type.is_symlink() {
             continue;
         }
@@ -350,9 +433,7 @@ fn classify_container_magic(head: &[u8], path: &Path) -> Option<BuiltinContainer
             .extension()
             .and_then(|e| e.to_str())
             .is_some_and(|e| e.eq_ignore_ascii_case("asar"));
-        let has_files_key = head[16..]
-            .windows(8)
-            .any(|w| w == b"\"files\":");
+        let has_files_key = head[16..].windows(8).any(|w| w == b"\"files\":");
         if ext_is_asar || has_files_key {
             return Some(BuiltinContainer::Asar);
         }
@@ -440,9 +521,7 @@ fn maybe_generate_js_architecture(
     if capped {
         limitations.push(Limitation::new(
             "js_scan_file_cap_reached",
-            format!(
-                "Capped static JS/TS architecture scan at {MAX_JS_SCAN_FILES} files."
-            ),
+            format!("Capped static JS/TS architecture scan at {MAX_JS_SCAN_FILES} files."),
         ));
     }
     if js_sources.is_empty() {
@@ -480,9 +559,12 @@ fn collect_js_sources(
     for entry_res in entries {
         let entry = entry_res
             .map_err(|e| format!("failed to read directory entry in {}: {e}", dir.display()))?;
-        let ft = entry
-            .file_type()
-            .map_err(|e| format!("failed to inspect file type of {}: {e}", entry.path().display()))?;
+        let ft = entry.file_type().map_err(|e| {
+            format!(
+                "failed to inspect file type of {}: {e}",
+                entry.path().display()
+            )
+        })?;
         if ft.is_symlink() {
             continue;
         }
@@ -504,8 +586,8 @@ fn collect_js_sources(
                 *skipped_oversize = skipped_oversize.saturating_add(1);
                 continue;
             }
-            let bytes = fs::read(&path)
-                .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+            let bytes =
+                fs::read(&path).map_err(|e| format!("failed to read {}: {e}", path.display()))?;
             let rel = path
                 .strip_prefix(root)
                 .unwrap_or(&path)
@@ -546,10 +628,8 @@ mod tests {
 
     #[test]
     fn read_head_tail_reads_small_and_large_files() -> Result<(), String> {
-        let tmp_dir = std::env::temp_dir().join(format!(
-            "decomp-io-pipeline-test-{}",
-            std::process::id()
-        ));
+        let tmp_dir =
+            std::env::temp_dir().join(format!("decomp-io-pipeline-test-{}", std::process::id()));
         fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
         let file_path = tmp_dir.join("sample.bin");
         fs::write(&file_path, b"0123456789abcdef").map_err(|e| e.to_string())?;
@@ -570,10 +650,8 @@ mod tests {
 
     #[test]
     fn collect_tree_digests_returns_sorted_normalized_entries() -> Result<(), String> {
-        let tmp_dir = std::env::temp_dir().join(format!(
-            "decomp-io-tree-test-{}",
-            std::process::id()
-        ));
+        let tmp_dir =
+            std::env::temp_dir().join(format!("decomp-io-tree-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp_dir);
         fs::create_dir_all(tmp_dir.join("sub")).map_err(|e| e.to_string())?;
         fs::write(tmp_dir.join("z.txt"), b"zeta").map_err(|e| e.to_string())?;

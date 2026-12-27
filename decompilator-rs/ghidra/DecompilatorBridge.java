@@ -57,6 +57,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import ghidra.app.cmd.function.ApplyFunctionSignatureCmd;
 import ghidra.app.decompiler.DecompInterface;
@@ -206,6 +211,8 @@ public class DecompilatorBridge extends GhidraScript {
 				return annotateFunction(function(text(a, 0)), text(a, 1), text(a, 2));
 			case "checkpoint":
 				return checkpoint();
+			case "decompile_all":
+				return decompileAll(id, Paths.get(text(a, 0)), number(a, 1, 4, 1, 16), number(a, 2, 60, 1, 3600));
 			case "export":
 				return export(id, Paths.get(text(a, 0)), number(a, 1, 30, 0, 86_400), number(a, 2, 60, 1, 3600),
 					text(a, 3), text(a, 4));
@@ -1554,6 +1561,87 @@ public class DecompilatorBridge extends GhidraScript {
 			}
 		}
 		return b.append('"').toString();
+	}
+
+	private String decompileAll(String id, Path outDir, int workerCount, int timeoutSeconds) throws Exception {
+		Files.createDirectories(outDir);
+		int total = functions.size();
+		int threads = Math.max(1, Math.min(workerCount, Math.max(1, total)));
+		ConcurrentLinkedQueue<Function> queue = new ConcurrentLinkedQueue<>(functions);
+		AtomicInteger done = new AtomicInteger(0);
+		AtomicInteger succeeded = new AtomicInteger(0);
+		AtomicInteger failed = new AtomicInteger(0);
+		AtomicInteger timedOut = new AtomicInteger(0);
+		ExecutorService pool = Executors.newFixedThreadPool(threads);
+		List<Future<?>> futures = new ArrayList<>();
+		try {
+			for (int w = 0; w < threads; w++) {
+				futures.add(pool.submit(() -> {
+					DecompInterface local = new DecompInterface();
+					DecompileOptions opts = new DecompileOptions();
+					opts.grabFromProgram(program);
+					local.setOptions(opts);
+					local.toggleCCode(true);
+					local.toggleSyntaxTree(false);
+					local.setSimplificationStyle("decompile");
+					if (!local.openProgram(program)) {
+						return;
+					}
+					try {
+						Function f;
+						while ((f = queue.poll()) != null) {
+							try {
+								DecompileResults res = local.decompileFunction(f, timeoutSeconds, monitor);
+								if (res != null && res.decompileCompleted()) {
+									DecompiledFunction df = res.getDecompiledFunction();
+									String code = df == null ? "" : df.getC();
+									String rel = files.get(f.getEntryPoint());
+									if (rel != null && !rel.isEmpty()) {
+										Path dest = outDir.resolve(rel);
+										if (dest.getParent() != null) {
+											Files.createDirectories(dest.getParent());
+										}
+										Files.writeString(dest, code, StandardCharsets.UTF_8);
+									}
+									succeeded.incrementAndGet();
+								}
+								else if (res != null && res.isTimedOut()) {
+									timedOut.incrementAndGet();
+								}
+								else {
+									failed.incrementAndGet();
+								}
+							}
+							catch (Exception e) {
+								failed.incrementAndGet();
+							}
+							int d = done.incrementAndGet();
+							if (d == total || d % 25 == 0) {
+								synchronized (DecompilatorBridge.class) {
+									emit("#DCB-PROGRESS\t" + id + "\t" + d + "\t" + total);
+								}
+							}
+						}
+					}
+					finally {
+						local.dispose();
+					}
+				}));
+			}
+			for (Future<?> fut : futures) {
+				fut.get();
+			}
+		}
+		finally {
+			pool.shutdownNow();
+		}
+		return obj(
+			"outDir", q(outDir.toAbsolutePath().toString()),
+			"workers", Integer.toString(threads),
+			"total", Integer.toString(total),
+			"succeeded", Integer.toString(succeeded.get()),
+			"failed", Integer.toString(failed.get()),
+			"timedOut", Integer.toString(timedOut.get()));
 	}
 
 	private static String obj(String... kv) {

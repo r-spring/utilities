@@ -398,8 +398,8 @@ pub fn parse_asar_header(bytes: &[u8]) -> Result<AsarHeader, String> {
 
     let header_pickle_size =
         read_u32_le(bytes, 4).ok_or_else(|| "ASAR truncated at header pickle size".to_string())?;
-    let header_payload_size = read_u32_le(bytes, 8)
-        .ok_or_else(|| "ASAR truncated at header payload size".to_string())?;
+    let header_payload_size =
+        read_u32_le(bytes, 8).ok_or_else(|| "ASAR truncated at header payload size".to_string())?;
     let json_len_u32 =
         read_u32_le(bytes, 12).ok_or_else(|| "ASAR truncated at JSON string length".to_string())?;
 
@@ -524,7 +524,9 @@ pub fn parse_godot_pck(bytes: &[u8]) -> Result<GodotPckHeader, String> {
     let format_version = read_u32_le(bytes, 4)
         .ok_or_else(|| "Godot PCK header truncated at format version".to_string())?;
     if !(1..=4).contains(&format_version) {
-        return Err(format!("unsupported Godot PCK format version: {format_version}"));
+        return Err(format!(
+            "unsupported Godot PCK format version: {format_version}"
+        ));
     }
 
     let ver_major = read_u32_le(bytes, 8)
@@ -662,8 +664,8 @@ pub fn parse_sqlite_header(bytes: &[u8]) -> Result<SqliteHeaderInfo, String> {
         return Err("invalid SQLite 3 magic string".to_string());
     }
 
-    let raw_page_size = read_u16_be(bytes, 16)
-        .ok_or_else(|| "SQLite header truncated at page size".to_string())?;
+    let raw_page_size =
+        read_u16_be(bytes, 16).ok_or_else(|| "SQLite header truncated at page size".to_string())?;
     let page_size = if raw_page_size == 1 {
         65_536u32
     } else if raw_page_size >= 512 && raw_page_size.is_power_of_two() {
@@ -714,7 +716,8 @@ pub fn detect_standalone_js(bytes: &[u8]) -> Option<StandaloneJsInfo> {
     }
 
     if let Some(offset) = find_subslice(bytes, b"NODE_SEA_BLOB") {
-        let mut notes = vec!["Node.js Single Executable Application resource ('NODE_SEA_BLOB')".to_string()];
+        let mut notes =
+            vec!["Node.js Single Executable Application resource ('NODE_SEA_BLOB')".to_string()];
         if find_subslice(bytes, b"NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2").is_some() {
             notes.push("Node.js SEA sentinel fuse present".to_string());
         }
@@ -814,7 +817,9 @@ mod tests {
         let json_bytes = json.as_bytes();
         let json_len = u32::try_from(json_bytes.len()).unwrap_or(0);
         let pad = (4 - (json_bytes.len() % 4)) % 4;
-        let payload_size = json_len.saturating_add(4).saturating_add(u32::try_from(pad).unwrap_or(0));
+        let payload_size = json_len
+            .saturating_add(4)
+            .saturating_add(u32::try_from(pad).unwrap_or(0));
         let header_pickle_size = payload_size.saturating_add(4);
 
         let mut out = Vec::new();

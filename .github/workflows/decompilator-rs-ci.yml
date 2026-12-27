@@ -161,6 +161,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          REQ_TC="$("$VERUS_BIN" --version 2>&1 | sed -n 's/.*rustup install \([^[:space:]]*\).*/\1/p' | head -n 1 || true)"
+          if [ -n "$REQ_TC" ]; then
+            echo "Installing Verus required toolchain: $REQ_TC"
+            rustup toolchain install "$REQ_TC" --profile minimal
+          fi
           "$VERUS_BIN" --crate-type=lib crates/decomp-core/src/proofs.rs
 
   supply-chain:

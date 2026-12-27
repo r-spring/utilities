@@ -42,9 +42,12 @@ pub fn sha256_file(path: &Path) -> Result<String, String> {
     let mut hasher = Sha256::new();
     let mut buf = vec![0_u8; HASH_BUFFER_BYTES];
     loop {
-        let n = file
-            .read(&mut buf)
-            .map_err(|e| format!("failed reading {} during SHA-256 hashing: {e}", path.display()))?;
+        let n = file.read(&mut buf).map_err(|e| {
+            format!(
+                "failed reading {} during SHA-256 hashing: {e}",
+                path.display()
+            )
+        })?;
         if n == 0 {
             break;
         }
@@ -130,7 +133,10 @@ pub fn write_index_markdown(
     let _ = writeln!(md);
     let _ = writeln!(md, "## Entry Points");
     let _ = writeln!(md);
-    let _ = writeln!(md, "- [report.json](report.json) — full structured detection report");
+    let _ = writeln!(
+        md,
+        "- [report.json](report.json) — full structured detection report"
+    );
     if files_extracted > 0 {
         let _ = writeln!(md, "- `unpacked/` — safely extracted artifact tree");
     }
@@ -236,10 +242,8 @@ mod tests {
 
     #[test]
     fn sha256_file_matches_in_memory_digest() -> Result<(), String> {
-        let tmp_dir = std::env::temp_dir().join(format!(
-            "decomp-io-cache-test-{}",
-            std::process::id()
-        ));
+        let tmp_dir =
+            std::env::temp_dir().join(format!("decomp-io-cache-test-{}", std::process::id()));
         fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
         let sample = tmp_dir.join("sample.bin");
         fs::write(&sample, b"hello decompilator-rs").map_err(|e| e.to_string())?;
