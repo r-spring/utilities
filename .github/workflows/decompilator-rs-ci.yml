@@ -1,0 +1,283 @@
+name: 'Decompilator-RS: Verified Rust CI'
+
+on:
+  push:
+    paths:
+      - 'decompilator-rs/**'
+      - '.github/workflows/decompilator-rs-ci.yml'
+  pull_request:
+    paths:
+      - 'decompilator-rs/**'
+      - '.github/workflows/decompilator-rs-ci.yml'
+  workflow_dispatch:
+  schedule:
+    # Weekly Sunday 06:00 UTC mutation testing and branch coverage run.
+    - cron: '0 6 * * 0'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: decompilator-rs-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+defaults:
+  run:
+    working-directory: decompilator-rs
+
+jobs:
+  lint-and-anticheat:
+    name: lint & anti-cheat gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.89.0
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: decompilator-rs -> target
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (workspace, all targets, deny warnings)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Anti-Cheat Proof Gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          PATTERN='admit\(|assume\(false|kani::assume\(false|#\[verifier::external_body\]|#\[kani::should_panic\]'
+          if grep -rnE --include='*.rs' "$PATTERN" crates/; then
+            echo "::error::Anti-Cheat Proof Gate failed: forbidden proof bypass token found under crates/."
+            exit 1
+          fi
+          echo "Anti-Cheat Proof Gate passed: zero forbidden proof bypass tokens found."
+
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.89.0
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: decompilator-rs -> target
+
+      - uses: taiki-e/install-action@cargo-nextest
+
+      # Note: omit --locked until Cargo.lock is generated and committed.
+      - name: Run workspace tests (nextest)
+        run: cargo nextest run --workspace
+
+  kani:
+    name: kani bounded proofs (decomp-core)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.89.0
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: decompilator-rs -> target
+
+      - name: Cache Kani toolchain
+        uses: actions/cache@v6
+        with:
+          path: ~/.kani
+          key: kani-${{ runner.os }}-${{ runner.arch }}-v1
+
+      - name: Install and set up Kani verifier
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo install --locked kani-verifier
+          cargo kani setup
+
+      - name: Run Kani proofs on decomp-core
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo kani -p decomp-core
+
+  verus:
+    name: verus unbounded proofs (decomp-core)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.89.0
+
+      - name: Install latest Verus release binary
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ASSET_URL="$(curl -fsSL \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            https://api.github.com/repos/verus-lang/verus/releases/latest \
+            | jq -r '.assets[] | select(.name | test("x86-linux\\.zip$")) | .browser_download_url' \
+            | head -n 1)"
+          if [ -z "$ASSET_URL" ] || [ "$ASSET_URL" = "null" ]; then
+            echo "::error::Failed to resolve Verus x86-linux release asset URL."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/verus"
+          curl -fsSL "$ASSET_URL" -o "$RUNNER_TEMP/verus.zip"
+          unzip -q "$RUNNER_TEMP/verus.zip" -d "$RUNNER_TEMP/verus"
+          VERUS_BIN="$(find "$RUNNER_TEMP/verus" -type f -name 'verus' -perm -u+x | head -n 1)"
+          if [ -z "$VERUS_BIN" ] || [ ! -x "$VERUS_BIN" ]; then
+            echo "::error::Verus binary not found after extraction."
+            exit 1
+          fi
+          echo "VERUS_BIN=$VERUS_BIN" >> "$GITHUB_ENV"
+
+      - name: Verify Verus proofs in decomp-core
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$VERUS_BIN" --crate-type=lib crates/decomp-core/src/proofs.rs
+
+  supply-chain:
+    name: supply-chain (deny, audit, sbom)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.89.0
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: decompilator-rs -> target
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-audit,cargo-cyclonedx
+
+      - name: Ensure Cargo.lock exists for audit and SBOM
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f Cargo.lock ]; then
+            cargo generate-lockfile
+          fi
+
+      - name: cargo-deny check
+        run: cargo deny check bans advisories licenses sources
+
+      - name: cargo-audit
+        run: cargo audit
+
+      - name: Generate CycloneDX SBOM
+        run: cargo cyclonedx --format json --override-filename sbom
+
+      - name: Upload CycloneDX SBOM
+        uses: actions/upload-artifact@v7
+        with:
+          name: decompilator-rs-sbom
+          path: decompilator-rs/**/sbom.cdx.json
+          if-no-files-found: error
+
+  release-binaries:
+    name: release binary (${{ matrix.os }})
+    needs: [lint-and-anticheat, test]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: decompilator-linux-x86_64
+            bin_path: decompilator-rs/target/release/decompilator
+          - os: windows-latest
+            artifact: decompilator-windows-x86_64
+            bin_path: decompilator-rs/target/release/decompilator.exe
+          - os: macos-latest
+            artifact: decompilator-macos-arm64
+            bin_path: decompilator-rs/target/release/decompilator
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.89.0
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: decompilator-rs -> target
+
+      - name: Build release binary
+        run: cargo build --release -p decomp-cli
+
+      - name: Upload release binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.bin_path }}
+          if-no-files-found: error
+
+  mutants-and-cov:
+    name: mutation testing & branch coverage
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.89.0
+          components: llvm-tools-preview
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: decompilator-rs -> target
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants,cargo-llvm-cov,cargo-nextest
+
+      - name: Workspace coverage (cargo-llvm-cov)
+        run: |
+          cargo llvm-cov nextest --workspace --lcov --output-path lcov.info
+          cargo llvm-cov report --workspace --summary-only
+
+      - name: Pure-core mutation testing (cargo-mutants)
+        run: cargo mutants -p decomp-core --no-shuffle --timeout 120
+
+      - name: Upload coverage & mutants reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: decompilator-rs-mutants-cov
+          path: |
+            decompilator-rs/lcov.info
+            decompilator-rs/mutants.out
+          if-no-files-found: warn

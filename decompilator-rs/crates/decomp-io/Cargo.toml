@@ -1,0 +1,18 @@
+[package]
+name = "decomp-io"
+description = "Imperative I/O shell for Decompilator-RS: streaming SHA-256 cache, budget-enforced unpackers, recursive inspection pipeline, tool discovery, and persistent Ghidra bridge."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+decomp-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+zip.workspace = true
+
+[lints]
+workspace = true
