@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-27)
 
 - **A launcher sends you to the real program.** Many Windows applications are a
   small `.exe` that only starts a large DLL next to it. Decompilator now says so
