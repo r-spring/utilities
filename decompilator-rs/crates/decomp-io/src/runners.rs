@@ -668,7 +668,7 @@ pub fn run_with_fallback(
         match run_external_handler(*spec, &executable, input_file, &handler_out_dir, opts) {
             Ok(mut outcome) => {
                 last_exit_code = outcome.exit_code;
-                attempts.extend(outcome.attempts.drain(..));
+                attempts.append(&mut outcome.attempts);
 
                 let clean_success = outcome.coverage == Coverage::Complete
                     || (outcome.exit_code == Some(0) && outcome.files_written > 0);

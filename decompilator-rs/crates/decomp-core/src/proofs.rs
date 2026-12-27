@@ -168,7 +168,7 @@ pub mod kani_proofs {
     /// Proves `truncate_utf8_budget` never exceeds `max_bytes`, always stops on a
     /// valid UTF-8 char boundary, and returns the exact input when not truncated.
     #[kani::proof]
-    #[kani::unwind(8)]
+    #[kani::unwind(16)]
     pub fn prove_utf8_truncation_bounds() {
         let samples: [&str; 6] = ["", "ascii", "éé", "€€", "abc🦀def", "aé€🦀z"];
         let idx: usize = kani::any();
@@ -338,35 +338,39 @@ pub mod verus_proofs {
         ///
         /// Inductively preserves `written <= max_total && files <= max_files`
         /// and `remaining == max_total - written` for all `u64` values; on
-        /// rejection the state is unchanged.
-        pub fn admit_step(&mut self, file_bytes: u64) -> (admitted: bool)
+        /// rejection the returned state is identical to `self`.
+        pub fn admit_step(self, file_bytes: u64) -> (out: (Self, bool))
             requires
-                old(self).well_formed(),
-            ensures
                 self.well_formed(),
-                self.max_total == old(self).max_total,
-                self.max_files == old(self).max_files,
-                self.spec_remaining() == self.max_total - self.written,
-                admitted ==> (
-                    self.written == old(self).written + file_bytes
-                    && self.files == old(self).files + 1
-                    && self.spec_remaining() == old(self).spec_remaining() - file_bytes
+            ensures
+                out.0.well_formed(),
+                out.0.max_total == self.max_total,
+                out.0.max_files == self.max_files,
+                out.0.spec_remaining() == out.0.max_total - out.0.written,
+                out.1 ==> (
+                    out.0.written == self.written + file_bytes
+                    && out.0.files == self.files + 1
+                    && out.0.spec_remaining() == self.spec_remaining() - file_bytes
                 ),
-                !admitted ==> (
-                    self.written == old(self).written
-                    && self.files == old(self).files
-                    && self.spec_remaining() == old(self).spec_remaining()
+                !out.1 ==> (
+                    out.0.written == self.written
+                    && out.0.files == self.files
+                    && out.0.spec_remaining() == self.spec_remaining()
                 ),
         {
             if self.files >= self.max_files {
-                return false;
+                return (self, false);
             }
             if file_bytes > self.max_total - self.written {
-                return false;
+                return (self, false);
             }
-            self.files = self.files + 1;
-            self.written = self.written + file_bytes;
-            true
+            let next = BudgetState {
+                max_total: self.max_total,
+                max_files: self.max_files,
+                written: self.written + file_bytes,
+                files: self.files + 1,
+            };
+            (next, true)
         }
     }
 
