@@ -18,7 +18,7 @@ const MIN_DLL_BYTES = 1024 * 1024;
 /** Runtimes that ship beside a program and are never the program itself. */
 const RUNTIME_DLL = /^(api-ms-|ext-ms-|vcruntime|msvc[pr]|ucrtbase|concrt|vcomp|vccorlib|mfc\d|qt\d|libstdc|libgcc|libwinpthread)/i;
 /** A plain file name: an import never leads out of the program's folder. */
-const DLL_NAME = /^[^\\/:*?"<>|\u0000-\u001f]{1,200}\.dll$/i;
+const DLL_NAME = /^[^\\/:*?"<>|]{1,200}\.dll$/i;
 
 export async function findProgramBehind(
   programPath: string,
