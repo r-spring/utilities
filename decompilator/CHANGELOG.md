@@ -14,9 +14,16 @@
   cannot cost you the finished analysis of a large program.
 - `imports.txt` names the library of an imported C++ method, not its class.
 - A missing PDB is a note, no longer a warning on every result.
-- Updated the packages used to build and test, for their security fixes.
 
 To get this for a program you opened before, use **Decompile Again**.## 0.5.1 (2026-12-24)
+
+## 0.5.2 (2026-12-26)
+
+- Security updates. The server for AI agents ships a newer `fast-uri`, which fixes
+  known flaws in how it reads web addresses, and the JavaScript worker ships newer
+  Babel packages. The tools used to build and test Decompilator are updated too.
+
+## 0.5.1 (2026-12-24)
 
 - **Saying no to a tool is no longer remembered as the result.** Cancelling the
   question about a JAR's decompiler opened the bare archive and saved that, so

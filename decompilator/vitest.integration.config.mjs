@@ -9,7 +9,7 @@ export default defineConfig({
     testTimeout: 30 * 60 * 1000,
     hookTimeout: 10 * 60 * 1000,
     pool: 'forks',
-    // One process, files one after another: downloads and big tools never run twice at once.
+    // One worker, files one after another: downloads and big tools never run twice at once.
     fileParallelism: false,
     reporters: ['verbose'],
   },
