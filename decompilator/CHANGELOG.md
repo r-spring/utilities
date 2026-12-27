@@ -15,7 +15,7 @@
 - `imports.txt` names the library of an imported C++ method, not its class.
 - A missing PDB is a note, no longer a warning on every result.
 
-To get this for a program you opened before, use **Decompile Again**.## 0.5.1 (2026-12-24)
+To get this for a program you opened before, use **Decompile Again**.
 
 ## 0.5.2 (2026-12-26)
 
