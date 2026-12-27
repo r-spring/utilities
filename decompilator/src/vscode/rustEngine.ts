@@ -11,19 +11,19 @@ import type { ReportProvider } from './reports.js';
 export type RustInspectKind = 'native' | 'model' | 'fuses' | 'standalone' | 'js-graph' | 'sqlite' | 'crx' | 'asar' | 'pck';
 
 interface InspectOption extends vscode.QuickPickItem {
-  kind: RustInspectKind;
+  inspectKind: RustInspectKind;
 }
 
 const INSPECT_OPTIONS: readonly InspectOption[] = [
-  { kind: 'native', label: 'Native binary hardening & metadata', description: 'PE / ELF / Mach-O ASLR, DEP, CFG, RELRO, Go BuildInfo, FairPlay' },
-  { kind: 'model', label: 'AI model safety scan', description: 'GGUF, safetensors, safe static Python pickle opcode check' },
-  { kind: 'fuses', label: 'Electron fuses', description: 'Read Electron fuse bits (RunAsNode, AsarIntegrity, NodeCliInspect…)' },
-  { kind: 'standalone', label: 'Standalone JS runtime', description: 'Detect Bun --compile, Deno compile, or Node SEA markers' },
-  { kind: 'js-graph', label: 'JavaScript / Electron architecture graph', description: 'Extract BrowserWindow, preload, contextBridge, IPC, endpoints, child_process' },
-  { kind: 'sqlite', label: 'SQLite database header', description: 'Page size, encoding, schema format and page count' },
-  { kind: 'crx', label: 'Chrome extension header (.crx)', description: 'CRX2 / CRX3 header and ZIP offset' },
-  { kind: 'asar', label: 'Electron ASAR header (.asar)', description: 'Entry inventory, sizes and unpacked companions' },
-  { kind: 'pck', label: 'Godot resource pack (.pck)', description: 'PCK format v1–4, engine version and entries' },
+  { inspectKind: 'native', label: 'Native binary hardening & metadata', description: 'PE / ELF / Mach-O ASLR, DEP, CFG, RELRO, Go BuildInfo, FairPlay' },
+  { inspectKind: 'model', label: 'AI model safety scan', description: 'GGUF, safetensors, safe static Python pickle opcode check' },
+  { inspectKind: 'fuses', label: 'Electron fuses', description: 'Read Electron fuse bits (RunAsNode, AsarIntegrity, NodeCliInspect…)' },
+  { inspectKind: 'standalone', label: 'Standalone JS runtime', description: 'Detect Bun --compile, Deno compile, or Node SEA markers' },
+  { inspectKind: 'js-graph', label: 'JavaScript / Electron architecture graph', description: 'Extract BrowserWindow, preload, contextBridge, IPC, endpoints, child_process' },
+  { inspectKind: 'sqlite', label: 'SQLite database header', description: 'Page size, encoding, schema format and page count' },
+  { inspectKind: 'crx', label: 'Chrome extension header (.crx)', description: 'CRX2 / CRX3 header and ZIP offset' },
+  { inspectKind: 'asar', label: 'Electron ASAR header (.asar)', description: 'Entry inventory, sizes and unpacked companions' },
+  { inspectKind: 'pck', label: 'Godot resource pack (.pck)', description: 'PCK format v1–4, engine version and entries' },
 ];
 
 export interface RustEngineDeps {
@@ -75,8 +75,9 @@ export function registerRustEngine(context: vscode.ExtensionContext, deps: RustE
   const ensureBinary = async (purpose: string, token: vscode.CancellationToken): Promise<string | undefined> => {
     const ac = cancelToAbort(token);
     try {
-      const tool = await deps.toolbox.ensureProgram('decompilator-rs', { purpose, signal: ac.signal });
-      return tool.path;
+      const lookup = await deps.toolbox.lookupProgram('decompilator-rs');
+      const [tool] = await deps.toolbox.ensure([lookup], { purpose, signal: ac.signal });
+      return tool?.path;
     } catch (err) {
       if (err instanceof DownloadDeclinedError) {
         void vscode.window.showInformationMessage(err.message);
@@ -139,17 +140,17 @@ export function registerRustEngine(context: vscode.ExtensionContext, deps: RustE
     });
     if (!picked) return;
     await vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Notification, title: `Decompilator-RS: inspecting ${path.basename(target.fsPath)} (${picked.kind})`, cancellable: true },
+      { location: vscode.ProgressLocation.Notification, title: `Decompilator-RS: inspecting ${path.basename(target.fsPath)} (${picked.inspectKind})`, cancellable: true },
       async (_progress, token) => {
         const bin = await ensureBinary(`inspect "${path.basename(target.fsPath)}" with Decompilator-RS`, token);
         if (!bin) return;
         const ac = cancelToAbort(token);
         try {
-          const args = picked.kind === 'js-graph'
+          const args = picked.inspectKind === 'js-graph'
             ? ['--max-bytes', '262144', 'inspect', 'js-graph', '--', target.fsPath]
-            : ['--json', '--max-bytes', '262144', 'inspect', picked.kind, '--', target.fsPath];
+            : ['--json', '--max-bytes', '262144', 'inspect', picked.inspectKind, '--', target.fsPath];
           const { stdout } = await runRustCli(bin, args, ac.signal);
-          await deps.reports.show(`${path.basename(target.fsPath)} (${picked.kind})`, stdout);
+          await deps.reports.show(`${path.basename(target.fsPath)} (${picked.inspectKind})`, stdout);
         } catch (err) {
           deps.logger.error(`Decompilator-RS inspect failed: ${errorMessage(err)}`);
           void vscode.window.showErrorMessage(errorMessage(err));
