@@ -1,7 +1,7 @@
-// Fixture for the native tests: two functions with a lambda each. With /Zc:lambda (part of
-// C++20) both lambdas are called <lambda_1>, and so are the std::function templates made with
-// them: classes that share one name, on which Ghidra's class recovery stops ("More than one
-// Base Class Array").
+// Fixture for the native tests, with twins_other.cpp: a lambda outside any function in each of
+// two files. With /Zc:lambda (part of C++20) both are called <lambda_1> and nothing more, and so
+// are the std::function templates made with them: different classes with one name, on which
+// Ghidra's class recovery stops ("More than one Base Class Array").
 #include <cstdio>
 #include <functional>
 
@@ -16,22 +16,17 @@ public:
     void report(int value) override { std::printf("VALUE %d!\n", value); }
 };
 
-__declspec(noinline) std::function<void(int)> times_two(Reporter *r)
-{
-    return [r](int v) { r->report(v * 2); };
-}
+static std::function<void(int)> hook = [](int v) { std::printf("twice %d\n", v * 2); };
 
-__declspec(noinline) std::function<void(int)> plus_offset(Reporter *r, int offset)
-{
-    return [r, offset](int v) { r->report(v + offset); std::puts("offset"); };
-}
+void other_hook(int value);
 
 int main(int argc, char **argv)
 {
     (void)argv;
     Reporter *r = argc > 1 ? new LoudReporter() : new Reporter();
-    times_two(r)(argc);
-    plus_offset(r, 7)(argc);
+    r->report(argc);
+    hook(argc);
+    other_hook(argc);
     delete r;
     return 0;
 }

@@ -36,4 +36,4 @@ Build 'msvc-nopdb' @('/nologo', '/MD', '/O1', (Join-Path $here 'hello.c'), '/Feh
 Build 'msvc-cpp-pdb' @('/nologo', '/MD', '/O1', '/GR', '/EHsc', '/Zi', (Join-Path $here 'shapes.cpp'), '/Feshapes.exe', '/link', '/DEBUG:FULL')
 Build 'msvc-cpp-lost-pdb' @('/nologo', '/MD', '/O1', '/GR', '/EHsc', '/Zi', (Join-Path $here 'shapes.cpp'), '/Feshapes.exe', '/link', '/DEBUG:FULL')
 Remove-Item -Force (Join-Path $root 'msvc-cpp-lost-pdb/*.pdb')
-Build 'msvc-cpp-twins' @('/nologo', '/MD', '/O1', '/GR', '/EHsc', '/std:c++20', '/Zc:lambda', (Join-Path $here 'twins.cpp'), '/Fetwins.exe', '/link', '/DEBUG:NONE')
+Build 'msvc-cpp-twins' @('/nologo', '/MD', '/O1', '/GR', '/EHsc', '/std:c++20', '/Zc:lambda', (Join-Path $here 'twins.cpp'), (Join-Path $here 'twins_other.cpp'), '/Fetwins.exe', '/link', '/DEBUG:NONE')
