@@ -434,6 +434,18 @@ describe('decompiling all functions of a saved result', () => {
     await expect(decompileAllFunctions(failing, b.cache, b.entry, { workers: 1 })).rejects.toThrow('Ghidra ended');
     expect((await b.cache.get(SHA, 'native-ghidra'))?.record.native?.pending).toBe(5);
   });
+
+  it('has saved the counts when Ghidra is killed on the way', async () => {
+    const { cache, entry, session } = await setup();
+    let n = 0;
+    const killed: Fillable = {
+      ...session,
+      fill: (dir, o) => (++n === 2 ? Promise.reject(new Error('Ghidra ended')) : session.fill(dir, o)),
+      fillSave: () => Promise.reject(new Error('Ghidra ended')),
+    };
+    await expect(decompileAllFunctions(killed, cache, entry, { workers: 1, saveMs: 0 })).rejects.toThrow('Ghidra ended');
+    expect((await cache.get(SHA, 'native-ghidra'))?.record.native?.pending).toBe(5);
+  });
 });
 
 describe('Ghidra projects and sessions', () => {

@@ -113,6 +113,9 @@ public class DecompilatorBridge extends GhidraScript {
 	/** Functions listed in index.md; functions.tsv always has them all. */
 	private static final int MAX_INDEX_ROWS = 5000;
 	private static final int MAX_WORKERS = 64;
+	private static final String TIMED_OUT = "timed out after ";
+	/** How often a long fill writes the index: what is done must show even if it never gets to its end. */
+	private static final long SAVE_EVERY_MS = 60_000;
 	/** For a function that timed out, once the others are done: some of 20 KB and more need minutes. */
 	private static final int LONG_TIMEOUT = 600;
 	private static final String PENDING = "/* decompilator:pending ";
@@ -169,6 +172,8 @@ public class DecompilatorBridge extends GhidraScript {
 		final Queue<Row> again = new ConcurrentLinkedQueue<>();
 		final Set<TaskMonitor> longOnes = ConcurrentHashMap.newKeySet();
 		volatile boolean stop;
+		/** When the folder's index was last written. */
+		long saved = System.currentTimeMillis();
 		/** The workers stop at this time unless another call comes. */
 		volatile long until;
 
@@ -714,7 +719,7 @@ public class DecompilatorBridge extends GhidraScript {
 			}
 			if (res != null && res.isTimedOut()) {
 				r.status = "timeout";
-				r.error = "timed out after " + timeout + " s";
+				r.error = TIMED_OUT + timeout + " s";
 			}
 			else {
 				r.status = "failed";
@@ -1045,6 +1050,9 @@ public class DecompilatorBridge extends GhidraScript {
 				break; // the workers go on until the next call
 			}
 		}
+		if (System.currentTimeMillis() - work.saved > SAVE_EVERY_MS) {
+			saveIndex(work);
+		}
 		return summary(work.rows, null);
 	}
 
@@ -1083,7 +1091,17 @@ public class DecompilatorBridge extends GhidraScript {
 		if (file.startsWith(out) && Files.isRegularFile(file)) {
 			String text = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
 			if (!text.contains(PENDING)) {
-				row.status = text.contains(FAILED) ? "failed" : "ok";
+				if (!text.contains(FAILED)) {
+					row.status = "ok";
+				}
+				else if (text.contains(TIMED_OUT)) {
+					row.slow = true;
+					row.status = "timeout";
+					work.again.add(row);
+				}
+				else {
+					row.status = "failed";
+				}
 				return;
 			}
 		}
@@ -1166,6 +1184,12 @@ public class DecompilatorBridge extends GhidraScript {
 		stopFilling(false);
 		fill = null;
 		stopWorkers();
+		saveIndex(work);
+		return summary(work.rows, null);
+	}
+
+	private void saveIndex(Fill work) throws IOException {
+		Path out = work.out;
 		// Keep the top of index.md (title, notes); its counts and its table are new.
 		String index = new String(Files.readAllBytes(out.resolve("index.md")), StandardCharsets.UTF_8);
 		int table = index.indexOf(TABLE_HEAD);
@@ -1175,8 +1199,9 @@ public class DecompilatorBridge extends GhidraScript {
 			String head = index.substring(0, counts + 1) + countsLine(work.rows) + index.substring(end, table);
 			writeTables(out, work.rows, head);
 		}
-		return summary(work.rows, null);
+		work.saved = System.currentTimeMillis();
 	}
+
 	private static boolean named(Function f) {
 		Symbol s = f.getSymbol();
 		return !f.isThunk() && s != null && s.getSource() != SourceType.DEFAULT;

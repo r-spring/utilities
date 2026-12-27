@@ -5,8 +5,9 @@
 - **Decompile All Functions.** A new action on a native program decompiles every
   function, so that you can search all of it. It runs many decompilers side by
   side; you can keep reading, cancel it, and go on later. Functions that need
-  more than a minute are tried again at the end, with up to ten minutes each. AI
-  agents get it as `decompile_all_functions`.
+  more than a minute are tried again at the end, with up to ten minutes each.
+  Progress is saved every minute, so an interrupted run loses nothing. AI agents
+  get it as `decompile_all_functions`.
 - **A quick look at large programs.** A program of 20 MB or more opens after a
   lighter analysis, while the full one runs in the background and then replaces
   the result. Names you gave to functions are kept. The setting

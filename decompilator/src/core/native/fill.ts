@@ -25,6 +25,8 @@ export interface FillAllOptions {
   signal?: AbortSignal | undefined;
   progress?: ProgressReporter | undefined;
   workers?: number | undefined;
+  /** How often to save the counts while it runs (default: every minute). */
+  saveMs?: number | undefined;
 }
 
 const STEP_SECONDS = 5;
@@ -34,6 +36,7 @@ const FUNCTION_TIMEOUT_SECONDS = 60;
 export async function decompileAllFunctions(session: Fillable, cache: ResultCache, entry: CacheEntry, o: FillAllOptions = {}): Promise<CacheEntry> {
   const workers = o.workers ?? decompileWorkers();
   const startedAt = Date.now();
+  let savedAt = startedAt;
   return session.keep(async () => {
     let first: number | undefined;
     try {
@@ -46,6 +49,10 @@ export async function decompileAllFunctions(session: Fillable, cache: ResultCach
         const retrying = s.pending === 0 && s.retrying ? `, trying ${s.retrying} large one${s.retrying === 1 ? '' : 's'} again` : '';
         o.progress?.report({ message: `${done.toLocaleString('en-US')} of ${s.total.toLocaleString('en-US')} functions decompiled${timeLeft(done - first, s.pending, Date.now() - startedAt)}${retrying}` });
         if (s.pending === 0 && !s.retrying) break;
+        if (Date.now() - savedAt >= (o.saveMs ?? 60_000)) {
+          savedAt = Date.now();
+          await cache.update(entry, { native: counts(entry, s), stats: entry.record.stats });
+        }
       }
     } finally {
       // Also after a failure: what was decompiled until then is in the folder.
@@ -67,7 +74,10 @@ export function timeLeft(done: number, pending: number, elapsedMs: number): stri
   return `, about ${(minutes / 60).toFixed(1)} hours left`;
 }
 
+function counts(entry: CacheEntry, s: ExportSummary): NativeCounts {
+  return { total: s.total, decompiled: s.decompiled, failed: s.failed, pending: s.pending, quick: entry.record.native?.quick === true };
+}
+
 async function update(cache: ResultCache, entry: CacheEntry, s: ExportSummary): Promise<void> {
-  const native: NativeCounts = { total: s.total, decompiled: s.decompiled, failed: s.failed, pending: s.pending, quick: entry.record.native?.quick === true };
-  await cache.update(entry, { native, stats: await folderStats(entry.outputDir) });
+  await cache.update(entry, { native: counts(entry, s), stats: await folderStats(entry.outputDir) });
 }
