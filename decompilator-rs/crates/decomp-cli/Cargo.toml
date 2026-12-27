@@ -1,0 +1,23 @@
+[package]
+name = "decomp-cli"
+description = "Thin native CLI for Decompilator-RS: static format detection, safe recursive unpacking, binary/model/container inspection, diffing, and Ghidra bridge control."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "decompilator"
+path = "src/main.rs"
+
+[dependencies]
+decomp-core.workspace = true
+decomp-io.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true
