@@ -1,0 +1,218 @@
+# Releases Decompilator-RS whenever main gets a new version in decompilator-rs/Cargo.toml
+# (or on manual workflow_dispatch): builds release binaries for Windows x64, Linux x64,
+# and macOS arm64, packages each archive with SKILL.md, README.md, and ghidra/*.java,
+# generates SHA256SUMS, and creates GitHub release `decompilator-rs-v<version>`.
+name: 'Decompilator-RS: Release'
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'decompilator-rs/Cargo.toml'
+      - '.github/workflows/decompilator-rs-release.yml'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Optional tag to verify against main (e.g. decompilator-rs-v0.1.0)
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: decompilator-rs-release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check-version:
+    name: check version
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      exists: ${{ steps.version.outputs.exists }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Read version and check existing release
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANTED: ${{ inputs.tag }}
+        working-directory: decompilator-rs
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)"/\1/p' Cargo.toml | head -n 1)"
+          if [[ -z "$version" ]]; then
+            echo "::error::Could not parse workspace version from decompilator-rs/Cargo.toml."
+            exit 1
+          fi
+          tag="decompilator-rs-v$version"
+          if [[ -n "$WANTED" && "$WANTED" != "$tag" ]]; then
+            echo "::error::$WANTED does not match Cargo.toml version on main ($tag)."
+            exit 1
+          fi
+          exists="false"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            exists="true"
+            echo "Release $tag already exists."
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "exists=$exists" >> "$GITHUB_OUTPUT"
+
+  package:
+    name: package (${{ matrix.target }})
+    needs: check-version
+    if: needs.check-version.outputs.exists != 'true'
+    permissions:
+      contents: read
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows-x86_64
+            bin_name: decompilator.exe
+            archive_ext: zip
+          - os: ubuntu-latest
+            target: linux-x86_64
+            bin_name: decompilator
+            archive_ext: tar.gz
+          - os: macos-latest
+            target: macos-arm64
+            bin_name: decompilator
+            archive_ext: tar.gz
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.89.0
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: decompilator-rs -> target
+
+      - name: Build release binary
+        working-directory: decompilator-rs
+        run: cargo build --release -p decomp-cli
+
+      - name: Smoke test built binary
+        working-directory: decompilator-rs
+        shell: bash
+        run: |
+          set -euo pipefail
+          "./target/release/${{ matrix.bin_name }}" --version
+          "./target/release/${{ matrix.bin_name }}" doctor --json > /dev/null
+
+      - name: Package release archive
+        env:
+          VERSION: ${{ needs.check-version.outputs.version }}
+          TARGET: ${{ matrix.target }}
+          BIN_NAME: ${{ matrix.bin_name }}
+          ARCHIVE_EXT: ${{ matrix.archive_ext }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          pkg_name="decompilator-rs-${VERSION}-${TARGET}"
+          stage="$RUNNER_TEMP/stage/$pkg_name"
+          out="$RUNNER_TEMP/packages"
+          mkdir -p "$stage/ghidra" "$out"
+
+          cp "decompilator-rs/target/release/$BIN_NAME" "$stage/$BIN_NAME"
+          cp decompilator-rs/README.md "$stage/README.md"
+          cp decompilator-rs/SKILL.md "$stage/SKILL.md"
+          cp decompilator-rs/CHANGELOG.md "$stage/CHANGELOG.md"
+          cp decompilator-rs/ghidra/*.java "$stage/ghidra/"
+
+          if [[ "$ARCHIVE_EXT" == "zip" ]]; then
+            python3 -c '
+import os, sys, zipfile
+src, dst = sys.argv[1], sys.argv[2]
+base = os.path.dirname(src)
+with zipfile.ZipFile(dst, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+    for root, _, files in os.walk(src):
+        for f in sorted(files):
+            full = os.path.join(root, f)
+            zf.write(full, os.path.relpath(full, base))
+' "$stage" "$out/$pkg_name.zip"
+          else
+            tar -C "$RUNNER_TEMP/stage" -czf "$out/$pkg_name.tar.gz" "$pkg_name"
+          fi
+          ls -lh "$out"
+
+      - name: Upload packaged archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-pkg-${{ matrix.target }}
+          path: ${{ runner.temp }}/packages/*
+          if-no-files-found: error
+
+  publish-release:
+    name: publish GitHub release
+    needs: [check-version, package]
+    if: needs.check-version.outputs.exists != 'true'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download all packaged archives
+        uses: actions/download-artifact@v7
+        with:
+          pattern: release-pkg-*
+          path: ${{ runner.temp }}/release
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS and release notes
+        env:
+          VERSION: ${{ needs.check-version.outputs.version }}
+          TAG: ${{ needs.check-version.outputs.tag }}
+        working-directory: decompilator-rs
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/release"
+          (cd "$out" && sha256sum decompilator-rs-* > SHA256SUMS)
+          cat "$out/SHA256SUMS"
+
+          awk -v head="## $VERSION" '($0 == head || index($0, head " ") == 1) {on = 1; next} on && /^## / {exit} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if [[ ! -s "$RUNNER_TEMP/notes.md" ]]; then
+            echo "::error::decompilator-rs/CHANGELOG.md has no section for $VERSION."
+            exit 1
+          fi
+          {
+            printf '\n### Install\n\n'
+            printf '1. Download the archive for your OS below and verify its hash against `SHA256SUMS`.\n'
+            printf '2. Put `decompilator` (or `decompilator.exe`) on your `PATH`.\n'
+            printf '3. Optional for coding agents: copy `SKILL.md` into your agent skills folder (`~/.agents/skills/decompilator/SKILL.md`).\n'
+          } >> "$RUNNER_TEMP/notes.md"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+          TAG: ${{ needs.check-version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; leaving it as it is."
+            exit 0
+          fi
+          out="$RUNNER_TEMP/release"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Decompilator-RS $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --latest \
+            "$out"/decompilator-rs-* "$out/SHA256SUMS"
