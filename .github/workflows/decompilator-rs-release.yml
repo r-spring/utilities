@@ -137,16 +137,7 @@ jobs:
           cp decompilator-rs/ghidra/*.java "$stage/ghidra/"
 
           if [[ "$ARCHIVE_EXT" == "zip" ]]; then
-            python3 -c '
-import os, sys, zipfile
-src, dst = sys.argv[1], sys.argv[2]
-base = os.path.dirname(src)
-with zipfile.ZipFile(dst, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-    for root, _, files in os.walk(src):
-        for f in sorted(files):
-            full = os.path.join(root, f)
-            zf.write(full, os.path.relpath(full, base))
-' "$stage" "$out/$pkg_name.zip"
+            python3 -c "import os, sys, zipfile; src, dst = sys.argv[1], sys.argv[2]; base = os.path.dirname(src); zf = zipfile.ZipFile(dst, 'w', compression=zipfile.ZIP_DEFLATED); [zf.write(os.path.join(r, f), os.path.relpath(os.path.join(r, f), base)) for r, _, fs in os.walk(src) for f in sorted(fs)]; zf.close()" "$stage" "$out/$pkg_name.zip"
           else
             tar -C "$RUNNER_TEMP/stage" -czf "$out/$pkg_name.tar.gz" "$pkg_name"
           fi
