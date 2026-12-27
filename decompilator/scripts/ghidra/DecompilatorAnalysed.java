@@ -16,7 +16,7 @@
 //   name apart, then runs Ghidra's
 //   RecoverClassesFromRTTIScript, which names classes, their virtual functions and
 //   vtables from the run-time type information. It is stopped after that many seconds, or
-//   after as long as the analysis took. A failure there is reported, not fatal.
+//   after as long as the analysis took (ten minutes at most). A failure there is reported, not fatal.
 //   Then the virtual functions it left unnamed are put in their classes by reading the
 //   vtables and type information directly, which takes seconds.
 // - Rust: a crate namespace with a hash that sits next to the same crate without one
@@ -218,11 +218,12 @@ public class DecompilatorAnalysed extends GhidraScript {
 
 	/**
 	 * How long the import and the analysis took (this process does nothing else), at least a
-	 * minute. Class recovery gets no more than that: it names nothing before its very end, and
-	 * on a program with many classes it would otherwise use its whole limit for nothing.
+	 * minute and at most ten. Class recovery gets no more than that: it names nothing before its
+	 * very end, and on a program with many classes it would use hours, or its whole limit, for
+	 * nothing. The vtables are read directly afterwards in any case.
 	 */
 	private static int secondsSoFar() {
-		return (int) Math.max(60, ManagementFactory.getRuntimeMXBean().getUptime() / 1000);
+		return (int) Math.min(600, Math.max(60, ManagementFactory.getRuntimeMXBean().getUptime() / 1000));
 	}
 
 	/** Functions with a body that sit in a class. */

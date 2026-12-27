@@ -27,6 +27,8 @@
 //              Decompile functions an export left pending, and answer after that many seconds.
 //              The workers go on in between, so call it again until "pending" is 0 (they stop by
 //              themselves when no call comes); other requests are answered between two calls.
+//              Functions that timed out are tried again at the end, with ten minutes each:
+//              "retrying" says how many are left of those.
 //   fillsave   T:folder
 //              Bring the folder's index up to date with what fill did, and stop its workers.
 //   quit
@@ -111,6 +113,8 @@ public class DecompilatorBridge extends GhidraScript {
 	/** Functions listed in index.md; functions.tsv always has them all. */
 	private static final int MAX_INDEX_ROWS = 5000;
 	private static final int MAX_WORKERS = 64;
+	/** For a function that timed out, once the others are done: some of 20 KB and more need minutes. */
+	private static final int LONG_TIMEOUT = 600;
 	private static final String PENDING = "/* decompilator:pending ";
 	private static final String FAILED = "/* Decompiling failed: ";
 
@@ -144,6 +148,8 @@ public class DecompilatorBridge extends GhidraScript {
 		volatile String status;
 		String reason;
 		String file;
+		/** It timed out, and gets one more try with LONG_TIMEOUT. */
+		volatile boolean slow;
 	}
 
 	/** What is left to decompile in an output folder. */
@@ -159,6 +165,9 @@ public class DecompilatorBridge extends GhidraScript {
 		/** The workers' jobs, and what interrupts each of them. */
 		List<Future<?>> running = new ArrayList<>();
 		final Queue<TaskMonitor> monitors = new ConcurrentLinkedQueue<>();
+		/** Rows to try again, and what interrupts those tries: nobody waits ten minutes for one. */
+		final Queue<Row> again = new ConcurrentLinkedQueue<>();
+		final Set<TaskMonitor> longOnes = ConcurrentHashMap.newKeySet();
 		volatile boolean stop;
 		/** The workers stop at this time unless another call comes. */
 		volatile long until;
@@ -172,7 +181,7 @@ public class DecompilatorBridge extends GhidraScript {
 				return row;
 			}
 			int i = next.getAndIncrement();
-			return i < todo.size() ? todo.get(i) : null;
+			return i < todo.size() ? todo.get(i) : again.poll();
 		}
 	}
 
@@ -995,6 +1004,7 @@ public class DecompilatorBridge extends GhidraScript {
 			"decompiled", Integer.toString(ok),
 			"failed", Integer.toString(rows.size() - ok - pending),
 			"pending", Integer.toString(pending),
+			"retrying", Long.toString(rows.stream().filter(r -> r.slow).count()),
 			"primary", primaryFile == null ? "null" : q(primaryFile));
 	}
 
@@ -1022,6 +1032,7 @@ public class DecompilatorBridge extends GhidraScript {
 					catch (Throwable e) {
 						row.reason = oneLine(String.valueOf(e));
 						row.status = "failed";
+						row.slow = false;
 					}
 				}
 			});
@@ -1037,7 +1048,7 @@ public class DecompilatorBridge extends GhidraScript {
 		return summary(work.rows, null);
 	}
 
-	/** Stop the workers of a fill: at once, or when each has finished its function. */
+	/** Stop the workers of a fill: at once, or when each has finished its function (but not a long second try). */
 	private void stopFilling(boolean atOnce) {
 		Fill work = fill;
 		if (work == null) {
@@ -1047,6 +1058,7 @@ public class DecompilatorBridge extends GhidraScript {
 		if (atOnce) {
 			work.monitors.forEach(TaskMonitor::cancel);
 		}
+		work.longOnes.forEach(TaskMonitor::cancel);
 		for (Future<?> f : work.running) {
 			try {
 				f.get();
@@ -1062,6 +1074,10 @@ public class DecompilatorBridge extends GhidraScript {
 
 	private void fillOne(DecompInterface d, Fill work, Row row, int timeout, TaskMonitor stopper) throws IOException {
 		Path out = work.out;
+		if (row.slow) {
+			tryAgain(d, work, row, stopper);
+			return;
+		}
 		// A function opened in the editor meanwhile (or before a crash) has its code already.
 		Path file = out.resolve(row.file).normalize();
 		if (file.startsWith(out) && Files.isRegularFile(file)) {
@@ -1079,7 +1095,34 @@ public class DecompilatorBridge extends GhidraScript {
 		}
 		write(out, row.file, fileText(f, r));
 		row.reason = r.error;
+		row.slow = "timeout".equals(r.status);
 		row.status = r.status;
+		if (row.slow) {
+			work.again.add(row);
+		}
+	}
+
+	private void tryAgain(DecompInterface d, Fill work, Row row, TaskMonitor stopper) throws IOException {
+		work.longOnes.add(stopper);
+		try {
+			if (work.stop) {
+				work.again.add(row);
+				return;
+			}
+			Function f = in(d, row.function);
+			Result r = decompileOne(d, f, LONG_TIMEOUT, stopper);
+			if (stopper.isCancelled() && !"ok".equals(r.status)) {
+				work.again.add(row);
+				return;
+			}
+			write(work.out, row.file, fileText(f, r));
+			row.reason = r.error;
+			row.status = r.status;
+			row.slow = false;
+		}
+		finally {
+			work.longOnes.remove(stopper);
+		}
 	}
 
 	/** Read an output folder's functions.tsv: the files keep their names even if a function was renamed since. */
@@ -1108,6 +1151,10 @@ public class DecompilatorBridge extends GhidraScript {
 			f.rows.add(row);
 			if ("pending".equals(row.status)) {
 				f.todo.add(row);
+			}
+			else if ("timeout".equals(row.status)) {
+				row.slow = true;
+				f.again.add(row);
 			}
 		}
 		return f;

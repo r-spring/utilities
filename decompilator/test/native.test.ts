@@ -410,6 +410,17 @@ describe('decompiling all functions of a saved result', () => {
     expect((await cache.get(SHA, 'native-ghidra'))?.record.native?.pending).toBe(0);
   });
 
+  it('goes on while functions that timed out are tried again', async () => {
+    const { cache, entry, session } = await setup();
+    const left = [2, 1, 0];
+    const said: string[] = [];
+    const slow: Fillable = { ...session, fill: () => Promise.resolve({ total: 10, decompiled: 10 - (left[0] ?? 0), failed: left[0] ?? 0, pending: 0, retrying: left.shift() ?? 0, primary: null }) };
+    await decompileAllFunctions(slow, cache, entry, { workers: 1, progress: { report: (u) => said.push(u.message ?? '') } });
+    expect(left).toEqual([]);
+    expect(said[0]).toBe('10 of 10 functions decompiled, trying 2 large ones again');
+    expect(said.at(-1)).toBe('10 of 10 functions decompiled');
+  });
+
   it('keeps what is done when it is stopped or fails', async () => {
     const a = await setup();
     const stop = new AbortController();

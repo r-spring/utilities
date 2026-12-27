@@ -406,6 +406,8 @@ export interface ExportSummary {
   decompiled: number;
   failed: number;
   pending: number;
+  /** Functions that timed out and are being tried once more with a longer limit (`fill` only). */
+  retrying?: number | undefined;
   /** The file to open first, relative to the output folder. */
   primary: string | null;
 }

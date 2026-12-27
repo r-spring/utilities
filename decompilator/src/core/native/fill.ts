@@ -43,8 +43,9 @@ export async function decompileAllFunctions(session: Fillable, cache: ResultCach
         const s = await session.fill(entry.outputDir, { seconds: Math.max(1, Math.min(STEP_SECONDS, Math.round(left))), timeoutSeconds: FUNCTION_TIMEOUT_SECONDS, workers });
         const done = s.total - s.pending;
         first ??= done;
-        o.progress?.report({ message: `${done.toLocaleString('en-US')} of ${s.total.toLocaleString('en-US')} functions decompiled${timeLeft(done - first, s.pending, Date.now() - startedAt)}` });
-        if (s.pending === 0) break;
+        const retrying = s.pending === 0 && s.retrying ? `, trying ${s.retrying} large one${s.retrying === 1 ? '' : 's'} again` : '';
+        o.progress?.report({ message: `${done.toLocaleString('en-US')} of ${s.total.toLocaleString('en-US')} functions decompiled${timeLeft(done - first, s.pending, Date.now() - startedAt)}${retrying}` });
+        if (s.pending === 0 && !s.retrying) break;
       }
     } finally {
       // Also after a failure: what was decompiled until then is in the folder.
