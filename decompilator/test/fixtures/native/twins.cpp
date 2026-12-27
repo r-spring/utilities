@@ -1,4 +1,5 @@
-// Fixture for the native tests: two functions with a lambda each. Both lambdas are called
+// Fixture for the native tests: two inline functions with a lambda each (elsewhere the
+// compiler puts a hash in a lambda's name). Both lambdas are called
 // <lambda_1>, and so are the std::function templates made with them: classes that share one
 // name, on which Ghidra's class recovery stops ("More than one Base Class Array").
 #include <cstdio>
@@ -15,12 +16,12 @@ public:
     void report(int value) override { std::printf("VALUE %d!\n", value); }
 };
 
-__declspec(noinline) std::function<void(int)> times_two(Reporter *r)
+inline __declspec(noinline) std::function<void(int)> times_two(Reporter *r)
 {
     return [r](int v) { r->report(v * 2); };
 }
 
-__declspec(noinline) std::function<void(int)> plus_offset(Reporter *r, int offset)
+inline __declspec(noinline) std::function<void(int)> plus_offset(Reporter *r, int offset)
 {
     return [r, offset](int v) { r->report(v + offset); std::puts("offset"); };
 }
