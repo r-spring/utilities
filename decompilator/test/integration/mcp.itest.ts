@@ -121,6 +121,7 @@ describe('MCP server over stdio (packaged dist/mcp.js)', () => {
       'tool_status',
       'list_functions',
       'decompile_function',
+      'decompile_all_functions',
       'function_xrefs',
       'list_strings',
       'rename_function',
