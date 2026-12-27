@@ -42,6 +42,7 @@ export function readConfig(): Config {
       innounpPath: str('innounp.path'),
       lessmsiPath: str('lessmsi.path'),
       pycdcPath: str('pycdc.path'),
+      rustEnginePath: str('rustEngine.path'),
     },
     confirmExternalProcess: c.get<boolean>('security.confirmExternalProcess', true),
     autoDownload: c.get<boolean>('toolchain.autoDownload', false),

@@ -1,8 +1,8 @@
 {
   "name": "decompilator",
   "displayName": "Decompilator",
-  "description": "Open the unopenable. Right-click any file to see what it is, then decompile or unpack it: Android and Java, .NET, native programs with Ghidra, Python, JavaScript bundles, WebAssembly, Unity, Flutter and React Native apps, installers and archives.",
-  "version": "0.6.0",
+  "description": "Open the unopenable. Right-click any file to inspect, unpack or decompile it with our Verified Rust engine and Ghidra, JADX, ILSpy, WABT and more: Android, Java, .NET, native binaries, AI models, Python, JS bundles, Electron, installers and archives.",
+  "version": "0.7.0",
   "publisher": "r-spring",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -182,6 +182,26 @@
         "command": "decompilator.copyMcpCommand",
         "title": "Copy MCP Server Setup (Claude Code, Codex…)",
         "category": "Decompilator"
+      },
+      {
+        "command": "decompilator.rust.open",
+        "title": "Open with Verified Rust Engine (Deep)",
+        "category": "Decompilator"
+      },
+      {
+        "command": "decompilator.rust.inspect",
+        "title": "Inspect Static Security & Format (Verified Rust)",
+        "category": "Decompilator"
+      },
+      {
+        "command": "decompilator.rust.diff",
+        "title": "Compare Two Files or Folders (Verified Rust Diff)",
+        "category": "Decompilator"
+      },
+      {
+        "command": "decompilator.rust.doctor",
+        "title": "Check Verified Rust Engine & Tools (Doctor)",
+        "category": "Decompilator"
       }
     ],
     "menus": {
@@ -210,6 +230,21 @@
           "command": "decompilator.detectFormat",
           "group": "z_decompilator@5",
           "when": "resourceScheme == file && !explorerResourceIsFolder && !listMultiSelection"
+        },
+        {
+          "command": "decompilator.rust.inspect",
+          "group": "z_decompilator@6",
+          "when": "resourceScheme == file && !explorerResourceIsFolder && !listMultiSelection"
+        },
+        {
+          "command": "decompilator.rust.open",
+          "group": "z_decompilator@7",
+          "when": "resourceScheme == file && !explorerResourceIsFolder && !listMultiSelection"
+        },
+        {
+          "command": "decompilator.rust.diff",
+          "group": "z_decompilator@8",
+          "when": "resourceScheme == file && listMultiSelection"
         }
       ],
       "editor/title/context": [
@@ -1096,6 +1131,12 @@
           "default": "",
           "scope": "machine",
           "markdownDescription": "pycdc (Decompyle++) to use instead of the pinned build: `pycdc` or the folder holding `pycdc` and `pycdas`."
+        },
+        "decompilator.rustEngine.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Path to the Verified Rust `decompilator` binary (`decompilator-rs`) to use instead of `PATH` or the SHA-256-pinned download from GitHub Releases."
         },
         "decompilator.security.confirmExternalProcess": {
           "type": "boolean",

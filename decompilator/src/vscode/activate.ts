@@ -18,6 +18,7 @@ import { allowTools, createConfirm, createDownloadConfirm, forgetAllowedTools } 
 import { clearTools } from './tools.js';
 import { ToolsPage } from './toolsPage.js';
 import { registerAi } from './ai.js';
+import { registerRustEngine } from './rustEngine.js';
 import { GhidraProjectStore } from '../core/native/ghidraProject.js';
 import { GhidraSessions } from '../core/native/ghidraSession.js';
 import { nativePendingResolver } from './nativeFiles.js';
@@ -482,6 +483,8 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Tools for AI agents: language model tools, the MCP server offered to VS Code, its setup command.
   registerAi(context, { dispatcher, registry, cache, toolbox, logger, toolchainDir, version, nativeSessions });
+  // Thin wrapper delegating static inspection, deep open, diffing and doctor to Verified Rust Decompilator-RS.
+  registerRustEngine(context, { toolbox, cache, reports, logger, requireTrust, resolveTargets });
 
   // ----- housekeeping ----------------------------------------------------------
 

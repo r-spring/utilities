@@ -38,6 +38,13 @@ export async function toolRows(toolbox: Toolbox): Promise<ToolRow[]> {
     specs.push({ key: 'dotnet', label: `.NET ${ILSPY_DOTNET_MIN} runtime`, usedFor: 'ilspycmd on this platform', managedId: 'dotnet-runtime', lookup: () => toolbox.lookupDotnet(ILSPY_DOTNET_MIN) });
   }
   specs.push(
+    {
+      key: 'decompilator-rs',
+      label: 'Decompilator-RS (Verified Rust engine)',
+      usedFor: 'Verified Rust static analysis, AI model scanning, Electron fuses, Godot PCK, SQLite, JS graphs and diffing',
+      managedId: 'decompilator-rs',
+      lookup: () => toolbox.lookupProgram('decompilator-rs'),
+    },
     { key: 'wabt', label: 'WABT', usedFor: 'WebAssembly', managedId: 'wabt', lookup: () => toolbox.lookupWabt() },
     { key: '7zip', label: '7-Zip', usedFor: 'installers (NSIS, MSI), disk images, RAR, 7z, CAB and compressed files', managedId: '7zip', lookup: () => toolbox.lookupProgram('7zip') },
     { key: 'upx', label: 'UPX', usedFor: 'programs packed with UPX', managedId: 'upx', lookup: () => toolbox.lookupProgram('upx') },

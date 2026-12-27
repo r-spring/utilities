@@ -45,6 +45,7 @@ export interface ToolSettings {
   innounpPath?: string | undefined;
   lessmsiPath?: string | undefined;
   pycdcPath?: string | undefined;
+  rustEnginePath?: string | undefined;
 }
 
 /** A command-line program found by setting, PATH, a usual install folder, or a download. */
@@ -63,7 +64,7 @@ export interface ProgramSpec {
   install: string;
 }
 
-export type ProgramId = '7zip' | 'upx' | 'innoextract' | 'innounp' | 'lessmsi' | 'pycdc';
+export type ProgramId = '7zip' | 'upx' | 'innoextract' | 'innounp' | 'lessmsi' | 'pycdc' | 'decompilator-rs';
 
 export const PROGRAMS: Readonly<Record<ProgramId, ProgramSpec>> = {
   '7zip': {
@@ -118,6 +119,20 @@ export const PROGRAMS: Readonly<Record<ProgramId, ProgramSpec>> = {
     settingName: 'decompilator.pycdc.path',
     names: ['pycdc'],
     install: 'Build pycdc from https://github.com/zrax/pycdc and set "decompilator.pycdc.path" to its folder.',
+  },
+  'decompilator-rs': {
+    id: 'decompilator-rs',
+    name: 'Decompilator-RS (Verified Rust engine)',
+    settingKey: 'rustEnginePath',
+    settingName: 'decompilator.rustEngine.path',
+    names: ['decompilator'],
+    usual: (env, os) =>
+      os === 'win32'
+        ? [env['USERPROFILE']].filter((d): d is string => !!d).map((d) => path.join(d, 'bin', 'decompilator.exe'))
+        : [env['HOME']]
+            .filter((d): d is string => !!d)
+            .flatMap((d) => [path.join(d, '.local', 'bin', 'decompilator'), path.join(d, 'bin', 'decompilator')]),
+    install: 'Download decompilator-rs from https://github.com/r-spring/utilities/releases/tag/decompilator-rs-v0.1.0 or set "decompilator.rustEngine.path".',
   },
 };
 

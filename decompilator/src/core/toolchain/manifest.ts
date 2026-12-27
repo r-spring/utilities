@@ -33,6 +33,7 @@ const UPX = `${GH}/upx/upx/releases/download/v5.3.1`;
 const PYCDC = `${GH}/r-spring/decompilator/releases/download/tools-pycdc-b4289760`;
 const CPP2IL = `${GH}/SamboyCoding/Cpp2IL/releases/download/2022.1.0-pre-release.21`;
 const HEIMDALL = `${GH}/Jon-Becker/heimdall-rs/releases/download/0.9.3`;
+const DECOMPILATOR_RS = `${GH}/r-spring/utilities/releases/download/decompilator-rs-v0.1.0`;
 
 export const MANIFEST: ToolManifest = {
   // ───────────────────────────── Java runtimes ─────────────────────────────
@@ -764,6 +765,43 @@ export const MANIFEST: ToolManifest = {
         size: 11_773_328,
         archive: 'none',
         entry: 'heimdall',
+      },
+    },
+  },
+
+  // Verified Rust static reverse-engineering engine (Decompilator-RS).
+  // Hashes: SHA256SUMS from r-spring/utilities release decompilator-rs-v0.1.0.
+  'decompilator-rs': {
+    id: 'decompilator-rs',
+    name: 'Decompilator-RS (Verified Rust engine)',
+    version: '0.1.0',
+    purpose: 'Verified Rust static analyzers (AI models, binary hardening, Electron fuses, Godot PCK, SQLite, JS graphs, diffing)',
+    homepage: 'https://github.com/r-spring/utilities/tree/main/decompilator-rs',
+    license: 'MIT',
+    downloads: {
+      'win32-x64': {
+        url: `${DECOMPILATOR_RS}/decompilator-rs-0.1.0-windows-x86_64.zip`,
+        sha256: 'a6e7f6119d30be220212fd2afe286d526efe7316177a1b9e99103e4d9cd398fe',
+        size: 956_021,
+        archive: 'zip',
+        strip: 1,
+        entry: 'decompilator.exe',
+      },
+      'linux-x64': {
+        url: `${DECOMPILATOR_RS}/decompilator-rs-0.1.0-linux-x86_64.tar.gz`,
+        sha256: '2ebef1669722e023330cdb084bd3b205559ba1d0810bcc2330481cade189877d',
+        size: 1_003_551,
+        archive: 'tar.gz',
+        strip: 1,
+        entry: 'decompilator',
+      },
+      'darwin-arm64': {
+        url: `${DECOMPILATOR_RS}/decompilator-rs-0.1.0-macos-arm64.tar.gz`,
+        sha256: '8eb84e3708c37cfce47ee6b95d7c4f0016b761066d146abb15fdd28c14a5ce6b',
+        size: 917_373,
+        archive: 'tar.gz',
+        strip: 1,
+        entry: 'decompilator',
       },
     },
   },

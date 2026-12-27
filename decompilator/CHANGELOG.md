@@ -1,11 +1,23 @@
 # Changelog
 
-## Deprecated (2026-12-27)
+## 0.7.0 (2026-12-27)
 
-- **Superseded by [Decompilator-RS](../decompilator-rs/CHANGELOG.md) (`decompilator-rs-v0.1.0`).** The legacy TypeScript VS Code extension (`decompilator/`) is retired; its `Unreleased` speed and Ghidra improvements below (quick-look analysis, fast MSVC RTTI/vtable C++ class recovery with 10-minute cap and duplicate-name disambiguation, parallel decompilation with 10-minute retry pass and 60-second index checkpointing, and thin-launcher detection) have been folded into the Verified Rust rewrite.
-
-## Unreleased
-
+- **Verified Rust engine (`Decompilator-RS` 0.1.0) thin wrapper.** Right-click any
+  file or use the Command Palette to run formally verified (Kani + Verus) Rust
+  static analysis via pinned, SHA-256-verified `decompilator-rs` downloads (or
+  a local binary on `PATH` / `decompilator.rustEngine.path`):
+  - **Decompilator: Open Deeply (Verified Rust Engine)** (`decompilator.rust.open`)
+    — deep recursive unpacking, Electron/JS architecture map (`ARCHITECTURE.md`),
+    and safe path/budget enforcement.
+  - **Decompilator: Inspect with Verified Rust Engine…** (`decompilator.rust.inspect`)
+    — PE/ELF/Mach-O hardening & metadata (ASLR, DEP, CFG, RELRO, Go BuildInfo,
+    FairPlay), safe AI model scanning (GGUF, safetensors, static Python pickle
+    opcode safety), Electron fuses, Bun/Deno/Node SEA detection, JS/Electron
+    architecture graphs, SQLite, CRX, ASAR, and Godot PCK headers.
+  - **Decompilator: Compare Two Targets (Verified Rust Engine)** (`decompilator.rust.diff`)
+    — structural binary and archive diffing.
+  - **Decompilator: Verified Rust Engine Doctor** (`decompilator.rust.doctor`)
+    — inspect engine version and detected reverse-engineering tools.
 - **Decompile All Functions.** A new action on a native program decompiles every
   function, so that you can search all of it. It runs many decompilers side by
   side; you can keep reading, cancel it, and go on later. Functions that need

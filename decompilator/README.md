@@ -1,4 +1,4 @@
-> **Deprecated (2026-12-27):** This legacy TypeScript VS Code extension (`decompilator/`, v0.6.x) is deprecated and superseded by [**Decompilator-RS (`../decompilator-rs`)**](../decompilator-rs/README.md) — a formally verified Rust 2024 rewrite (Kani + Verus proofs, zero-MCP CLI + `SKILL.md`, REA static analyzers, upgraded Protocol 2 Ghidra bridge with speed/RTTI recovery, and an optional thin VS Code adapter in `../decompilator-rs/vscode-client/`). This folder is kept as legacy reference only.
+> **New in 0.7.0:** Now powered by our formally verified Rust engine ([**Decompilator-RS**](../decompilator-rs/README.md), Kani + Verus verified core) — adding safe static AI model scanning (GGUF/safetensors/pickle), PE/ELF/Mach-O hardening, Electron fuses, Bun/Deno/Node-SEA detection, JS/Electron IPC architecture graphs, Godot `.pck`, SQLite, and two-file diffing straight from VS Code, alongside fast parallel Ghidra decompilation and quick-look native analysis.
 
 <p align="center">
 <a href="https://robertspring.ca"><img src="https://img.shields.io/badge/robertspring.ca-5B5BD6?style=for-the-badge&logo=firefoxbrowser&logoColor=white" alt="My website: robertspring.ca"></a>

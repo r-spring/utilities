@@ -24,6 +24,12 @@ export interface ToolFacts {
 
 /** By row key (status.ts). */
 export const FACTS: Readonly<Record<string, ToolFacts>> = {
+  'decompilator-rs': {
+    name: 'Decompilator-RS (Verified Rust engine)',
+    does: 'Formally verified Rust static analyzer for binary hardening, safe AI model scanning, Electron fuses, Godot PCK, SQLite, JS/Electron graphs and binary diffing.',
+    madeBy: 'Robert Spring (r-spring/utilities)',
+    setting: 'decompilator.rustEngine.path',
+  },
   jadx: {
     name: 'JADX',
     does: 'Turns Android apps back into Java source, with their resources and manifest.',
@@ -179,6 +185,15 @@ export const PACKS: readonly Pack[] = [
     gives: 'Java source, the app’s resources and a readable manifest.',
     without: 'the archive is unpacked and an Android manifest is readable, but the code stays compiled.',
     tools: ['jadx', 'vineflower', 'cfr'],
+    recommended: true,
+  },
+  {
+    id: 'rust-engine',
+    title: 'Verified Rust engine (Decompilator-RS)',
+    files: 'PE/ELF/Mach-O, GGUF/safetensors/pickle, Electron fuses, Bun/Deno/Node SEA, Godot .pck, SQLite, JS graphs',
+    gives: 'Formally verified static inspection, safe AI model scanning, Electron/JS architecture maps, deep unpacking and two-file diffing.',
+    without: 'standard built-in and external handlers still work; Rust inspect, deep open and diff commands ask to download it.',
+    tools: ['decompilator-rs'],
     recommended: true,
   },
   {
