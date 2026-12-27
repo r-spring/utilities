@@ -118,7 +118,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo kani -p decomp-core
+          cargo kani -p decomp-core --solver cadical
 
   verus:
     name: verus unbounded proofs (decomp-core)

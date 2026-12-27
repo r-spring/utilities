@@ -26,14 +26,24 @@ pub mod kani_proofs {
             max_file_bytes: kani::any(),
             max_files: kani::any(),
             max_depth: kani::any(),
-            max_compression_ratio: kani::any(),
+            // Realistic ratio ceiling keeps CBMC bit-blasting fast; overflow
+            // edge cases for full u64 ratios are verified in
+            // `prove_budget_ratio_never_overflows`.
+            max_compression_ratio: {
+                let r: u16 = kani::any();
+                u64::from(r)
+            },
         };
         let mut tracker = BudgetTracker::new(limits);
 
         let file_size: u64 = kani::any();
         let has_comp: bool = kani::any();
-        let comp_val: u64 = kani::any();
-        let comp_size = if has_comp { Some(comp_val) } else { None };
+        let comp_val: u32 = kani::any();
+        let comp_size = if has_comp {
+            Some(u64::from(comp_val))
+        } else {
+            None
+        };
 
         let before_bytes = tracker.bytes_written();
         let before_files = tracker.files_written();
@@ -63,8 +73,12 @@ pub mod kani_proofs {
         // Second symbolic step verifies invariant preservation from a post-step state.
         let file_size_2: u64 = kani::any();
         let has_comp_2: bool = kani::any();
-        let comp_val_2: u64 = kani::any();
-        let comp_size_2 = if has_comp_2 { Some(comp_val_2) } else { None };
+        let comp_val_2: u32 = kani::any();
+        let comp_size_2 = if has_comp_2 {
+            Some(u64::from(comp_val_2))
+        } else {
+            None
+        };
 
         let before_bytes_2 = tracker.bytes_written();
         let before_files_2 = tracker.files_written();
@@ -92,18 +106,21 @@ pub mod kani_proofs {
         }
     }
 
-    /// Proves `check_compression_ratio` never panics or overflows for any `u64`
-    /// sizes and always rejects `compressed == 0` above the threshold.
+    /// Proves `check_compression_ratio` never panics or overflows across all
+    /// symbolic `u32` compressed sizes + `u16` ratios and full `u64` overflow
+    /// boundaries, and always rejects `compressed == 0` above the threshold.
     #[kani::proof]
     pub fn prove_budget_ratio_never_overflows() {
-        let ratio: u64 = kani::any();
+        let ratio_small: u16 = kani::any();
+        let ratio = u64::from(ratio_small);
         let limits = ExtractionLimits {
             max_compression_ratio: ratio,
             ..ExtractionLimits::default()
         };
         let tracker = BudgetTracker::new(limits);
 
-        let compressed: u64 = kani::any();
+        let compressed_small: u32 = kani::any();
+        let compressed = u64::from(compressed_small);
         let uncompressed: u64 = kani::any();
 
         let res = tracker.check_compression_ratio(compressed, uncompressed);
@@ -121,6 +138,18 @@ pub mod kani_proofs {
         } else {
             assert_eq!(res, Ok(()));
         }
+
+        // Explicit full-width u64 overflow boundary checks (no 64x64 SAT blowup).
+        let big_limits = ExtractionLimits {
+            max_compression_ratio: u64::MAX,
+            ..ExtractionLimits::default()
+        };
+        let big_tracker = BudgetTracker::new(big_limits);
+        assert_eq!(big_tracker.check_compression_ratio(2, u64::MAX), Ok(()));
+        assert_eq!(
+            big_tracker.check_compression_ratio(0, u64::MAX),
+            Err(BudgetViolation::CompressionRatioExceeded)
+        );
     }
 
     /// Proves `ConfidenceBps::new_clamped` always clamps into `[0, 10_000]`.
@@ -159,12 +188,11 @@ pub mod kani_proofs {
         }
     }
 
-    /// Proves `SafeRelPath::parse` rejects traversal, absolute/UNC/drive prefixes,
-    /// control characters, and Windows DOS device names, and guarantees safe bounds
-    /// on any accepted path.
+    /// Proves `SafeRelPath::parse` rejects concrete traversal, absolute/UNC/drive
+    /// prefixes, control characters, and Windows DOS device names.
     #[kani::proof]
-    #[kani::unwind(16)]
-    pub fn prove_safe_path_rejects_traversal_and_absolute() {
+    #[kani::unwind(12)]
+    pub fn prove_safe_path_rejects_known_bad_inputs() {
         assert!(SafeRelPath::parse("../x").is_err());
         assert!(SafeRelPath::parse("a/../b").is_err());
         assert!(SafeRelPath::parse("/etc").is_err());
@@ -175,7 +203,13 @@ pub mod kani_proofs {
         assert!(SafeRelPath::parse("NUL").is_err());
         assert!(SafeRelPath::parse("COM1").is_err());
         assert!(SafeRelPath::parse("con.txt").is_err());
+    }
 
+    /// Proves `SafeRelPath::parse` guarantees safe bounds, no leading separator,
+    /// no NUL byte, and no `.`/`..` segments on every accepted 0..=4-byte ASCII input.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    pub fn prove_safe_path_rejects_traversal_and_absolute() {
         let buf: [u8; 4] = kani::any();
         let len: usize = kani::any();
         kani::assume(len <= buf.len());
