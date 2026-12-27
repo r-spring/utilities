@@ -1,3 +1,4 @@
+import type { CacheEntry, ResultCache } from '../cache.js';
 import type { Logger, ProgressReporter } from '../types.js';
 import { nullLogger } from '../types.js';
 
@@ -61,6 +62,8 @@ export interface NativeSession {
   strings(q: PageQuery): Promise<Page<NativeString>>;
   /** Present only when the session can rename (in its own project, never the file on disk). */
   rename?: ((ref: string, newName: string) => Promise<NativeFunction>) | undefined;
+  /** Decompile the functions a saved result left pending, for at most `maxMs`. Returns the updated result. */
+  decompileAll?: ((entry: CacheEntry, cache: ResultCache, o: { maxMs: number; signal?: AbortSignal | undefined; progress?: ProgressReporter | undefined }) => Promise<CacheEntry>) | undefined;
   close(): Promise<void>;
 }
 

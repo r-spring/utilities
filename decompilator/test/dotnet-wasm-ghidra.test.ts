@@ -149,7 +149,7 @@ describe('Ghidra handler', () => {
     const root = await tempDir();
     const ghidra = new GhidraHandler();
     const resources = path.join(root, 'ext');
-    for (const s of ['DecompilatorAnalysed.java', 'DecompilatorBridge.java']) await writeFile(resources, `scripts/ghidra/${s}`, '// script');
+    for (const s of ['DecompilatorBefore.java', 'DecompilatorAnalysed.java', 'DecompilatorBridge.java']) await writeFile(resources, `scripts/ghidra/${s}`, '// script');
 
     const missing = await ghidra.available(harness(root, [], { settings: { ghidraPath: path.join(root, 'no-ghidra') }, resourcesDir: resources }).env);
     expect(!missing.available && missing.reason).toMatch(/decompilator\.ghidra\.path/);
@@ -177,7 +177,12 @@ describe('Ghidra handler', () => {
   it('sizes the heap from the environment or the machine', () => {
     expect(ghidraMaxMemory({ GHIDRA_HEADLESS_MAXMEM: '6G' })).toBe('6G');
     expect(ghidraMaxMemory({ GHIDRA_MAXMEM: '3000M' })).toBe('3000M');
-    expect(ghidraMaxMemory({ GHIDRA_MAXMEM: '-XX:evil' }, 4 * 2 ** 30)).toBe('2G');
-    expect(ghidraMaxMemory({}, 32 * 2 ** 30)).toBe('4G');
+    const gb = 2 ** 30;
+    const heap = (total: number, free: number): string => ghidraMaxMemory({ GHIDRA_MAXMEM: '-XX:evil' }, { totalMem: total * gb, freeMem: free * gb });
+    expect(heap(4, 3)).toBe('2G');
+    expect(heap(15.8, 10), 'a 16 GB machine reports a little less').toBe('4G');
+    expect(heap(32, 24)).toBe('8G');
+    expect(heap(32, 6), 'other programs use most of it').toBe('4G');
+    expect(heap(128, 100)).toBe('16G');
   });
 });

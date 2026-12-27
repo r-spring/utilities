@@ -149,6 +149,24 @@
         "icon": "$(debug-restart)"
       },
       {
+        "command": "decompilator.results.decompileAll",
+        "title": "Decompile All Functions",
+        "category": "Decompilator",
+        "icon": "$(run-all)"
+      },
+      {
+        "command": "decompilator.results.finishAnalysis",
+        "title": "Run the Full Analysis",
+        "category": "Decompilator",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "decompilator.results.stopAnalysis",
+        "title": "Stop the Full Analysis",
+        "category": "Decompilator",
+        "icon": "$(debug-stop)"
+      },
+      {
         "command": "decompilator.results.addToWorkspace",
         "title": "Add to Workspace (for Search)",
         "category": "Decompilator",
@@ -242,7 +260,7 @@
         {
           "command": "decompilator.results.openPrimary",
           "group": "inline@1",
-          "when": "view == decompilator.results && viewItem == decompilatorResult.withPrimary"
+          "when": "view == decompilator.results && viewItem =~ /^decompilatorResult\\.withPrimary/"
         },
         {
           "command": "decompilator.results.showDetails",
@@ -252,7 +270,7 @@
         {
           "command": "decompilator.results.openPrimary",
           "group": "1_open@1",
-          "when": "view == decompilator.results && viewItem == decompilatorResult.withPrimary"
+          "when": "view == decompilator.results && viewItem =~ /^decompilatorResult\\.withPrimary/"
         },
         {
           "command": "decompilator.results.showDetails",
@@ -268,6 +286,11 @@
           "command": "decompilator.results.decompileAgain",
           "group": "3_run@1",
           "when": "view == decompilator.results && viewItem =~ /^decompilatorResult/"
+        },
+        {
+          "command": "decompilator.results.decompileAll",
+          "group": "3_run@3",
+          "when": "view == decompilator.results && viewItem =~ /^decompilatorResult.*\\.pendingFunctions/"
         },
         {
           "command": "decompilator.results.remove",
@@ -315,6 +338,18 @@
         },
         {
           "command": "decompilator.results.decompileAgain",
+          "when": "false"
+        },
+        {
+          "command": "decompilator.results.decompileAll",
+          "when": "false"
+        },
+        {
+          "command": "decompilator.results.finishAnalysis",
+          "when": "false"
+        },
+        {
+          "command": "decompilator.results.stopAnalysis",
           "when": "false"
         },
         {
@@ -772,6 +807,48 @@
         }
       },
       {
+        "name": "decompilator_decompile_all_functions",
+        "displayName": "Decompile all functions of a native program",
+        "toolReferenceName": "decompilatorDecompileAllFunctions",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(run-all)",
+        "tags": ["decompilator", "reverse-engineering"],
+        "when": "isWorkspaceTrusted",
+        "userDescription": "Decompile every function of a native program to C with Ghidra, so all of it can be searched.",
+        "modelDescription": "Decompile the functions that decompile left pending, several at a time, so that search and read_file cover the whole program. Works for up to \"seconds\", then says how many are left: call it again to go on. The program must have a saved result (run decompile first).",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "The native program or library (EXE, DLL, ELF, Mach-O, .so): an absolute path, or relative to the first allowed or workspace folder.",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "result": {
+              "type": "string",
+              "description": "With \"file\": a saved result holding the program (e.g. an unpacked APK or installer).",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "file": {
+              "type": "string",
+              "description": "With \"result\": the program inside the result, as list_files shows it.",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "seconds": {
+              "type": "integer",
+              "description": "How long to work in this call (default 120, at most 3600).",
+              "minimum": 10,
+              "maximum": 3600,
+              "default": 120
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
         "name": "decompilator_function_xrefs",
         "displayName": "Callers and callees of a native function",
         "toolReferenceName": "decompilatorFunctionXrefs",
@@ -1037,6 +1114,23 @@
           "default": 30,
           "minimum": 1,
           "markdownDescription": "Longest time one external program may run before Decompilator stops it, with all of its child processes."
+        },
+        "decompilator.quickLook": {
+          "type": "string",
+          "enum": ["largePrograms", "always", "never"],
+          "enumDescriptions": [
+            "Programs of 20 MB and more.",
+            "Every program that Ghidra opens.",
+            "Always wait for the full analysis."
+          ],
+          "default": "largePrograms",
+          "markdownDescription": "Show a first result of a native program early, made with a lighter analysis, and run Ghidra's full analysis in the background. The full result replaces the first one when it is finished."
+        },
+        "decompilator.backgroundAnalysisMinutes": {
+          "type": "number",
+          "default": 360,
+          "minimum": 1,
+          "markdownDescription": "Longest time the full analysis after a quick look may run in the background. Half of it is for the analysis itself; what is found by then is kept."
         },
         "decompilator.deep.maxDepth": {
           "type": "number",

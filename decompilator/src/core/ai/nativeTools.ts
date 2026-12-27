@@ -39,7 +39,7 @@ const PAGE = {
 const SESSION_NOTE = 'The first call on a file analyses it, which can take minutes; later calls on the same file are quick.';
 
 /** Open (or reuse) the session for the file a call names. */
-async function session(input: ToolInput, svc: AiService, call: AiCall): Promise<{ session: NativeSession; shown: string }> {
+async function session(input: ToolInput, svc: AiService, call: AiCall): Promise<{ session: NativeSession; shown: string; sha256: string }> {
   const sessions = svc.native;
   if (!sessions) throw new AiError('Function-level tools are not available here.');
   const ready = await sessions.provider.available();
@@ -53,7 +53,7 @@ async function session(input: ToolInput, svc: AiService, call: AiCall): Promise<
   const st = await fs.stat(target.abs);
   const { sha256 } = await svc.ctx.cache.hashFile(target.abs, st, call.signal);
   const s = await sessions.get({ path: target.abs, name: path.basename(target.abs), sha256 }, { signal: call.signal, progress: call.progress });
-  return { session: s, shown: target.shown };
+  return { session: s, shown: target.shown, sha256 };
 }
 
 function fnLine(f: NativeFunction): string {
@@ -100,6 +100,33 @@ const decompileFunction: AiToolDefinition = {
     const parts = [{ kind: 'function', text: fnLine(d.function) }, { kind: 'pseudo-code', text: d.code }];
     if (d.warnings.length > 0) parts.push({ kind: 'decompiler warnings', text: d.warnings.join('\n') });
     return output([`Decompiled function ${quote(ref)} of ${quote(shown)}. Its name, address and signature are below with the code.`], parts, { function: d.function, code: d.code });
+  },
+};
+
+const decompileAll: AiToolDefinition = {
+  name: 'decompile_all_functions',
+  title: 'Decompile all functions of a native program',
+  description:
+    'Decompile the functions that decompile left pending, several at a time, so that search and read_file cover the whole program. Works for up to "seconds", then says how many are left: call it again to go on. The program must have a saved result (run decompile first).',
+  inputSchema: {
+    type: 'object',
+    properties: { ...TARGET, seconds: { type: 'integer', description: 'How long to work in this call (default 120, at most 3600).', minimum: 10, maximum: 3600, default: 120 } },
+    additionalProperties: false,
+  },
+  confirm: 'file',
+  runsPrograms: true,
+  readOnly: true,
+  async run(input, svc, call) {
+    const { session: s, shown, sha256 } = await session(input, svc, call);
+    const entry = await svc.ctx.cache.get(sha256, 'native-ghidra');
+    if (!entry) throw new AiError(`${quote(shown)} has no saved result yet: run decompile on it first.`);
+    if (!s.decompileAll) throw new AiError('This analysis session cannot decompile all functions at once.');
+    const { record } = await s.decompileAll(entry, svc.ctx.cache, { maxMs: int(input, 'seconds', 120) * 1000, signal: call.signal, progress: call.progress });
+    const n = record.native ?? { total: 0, decompiled: 0, failed: 0, pending: 0, quick: false };
+    const summary = [`${quote(shown)}: ${n.decompiled} of ${plural(n.total, 'function')} decompiled, ${n.failed} failed, ${n.pending} left.`];
+    summary.push(n.pending > 0 ? 'Call decompile_all_functions again to go on.' : 'Everything is decompiled: use search on the result.');
+    if (n.quick) summary.push('This result is a quick look; the full analysis will replace it.');
+    return output(summary, [], { ...n });
   },
 };
 
@@ -185,5 +212,5 @@ const rename: AiToolDefinition = {
 };
 
 export function nativeTools(canRename = false): AiToolDefinition[] {
-  return [listFunctions, decompileFunction, xrefs, strings, ...(canRename ? [rename] : [])];
+  return [listFunctions, decompileFunction, decompileAll, xrefs, strings, ...(canRename ? [rename] : [])];
 }

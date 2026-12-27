@@ -91,6 +91,8 @@ export interface DecompileOptions {
   handlerId?: string | undefined;
   /** Run again even when a cached result exists. */
   ignoreCache?: boolean | undefined;
+  /** With `ignoreCache`: write the result anew from the saved analysis. */
+  keepAnalysis?: boolean | undefined;
   signal?: AbortSignal | undefined;
   progress?: ProgressReporter | undefined;
   /** The file's SHA-256 when the caller already has it (files inside other files are not put in the hash index). */
@@ -274,7 +276,8 @@ export class Dispatcher {
           signal,
           progress,
           env: runEnv,
-          fresh: opts.ignoreCache === true,
+          fresh: opts.ignoreCache === true && opts.keepAnalysis !== true,
+          quickLook: opts.layer !== 'child' && opts.keepAnalysis !== true,
           budget: opts.budget,
         });
       } catch (err) {
@@ -328,6 +331,7 @@ export class Dispatcher {
         layer: opts.layer ?? 'root',
         ...(outcome.children ? { children: sanitizeChildren(outcome.children) } : {}),
         ...(outcome.related ? { related: outcome.related } : {}),
+        ...(outcome.native ? { native: outcome.native } : {}),
       };
       let entry: CacheEntry;
       try {

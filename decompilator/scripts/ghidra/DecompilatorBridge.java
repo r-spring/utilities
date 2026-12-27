@@ -22,7 +22,12 @@
 //   xrefs      T:target
 //   strings    N:offset N:limit T:contains
 //   rename     T:target T:new name
-//   export     T:folder N:seconds to decompile ahead N:timeout seconds T:title T:notes (one per line)
+//   export     T:folder N:seconds to decompile ahead N:timeout seconds T:title T:notes (one per line) N:workers
+//   fill       T:folder N:seconds N:timeout seconds N:workers
+//              Decompile functions an export left pending, for about that many seconds. Call it
+//              again until "pending" is 0; other requests are answered between two calls.
+//   fillsave   T:folder
+//              Bring the folder's index up to date with what fill did, and stop its workers.
 //   quit
 // A target is a function name, a full name ("Circle::area") or an address.
 //
@@ -53,6 +58,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.decompiler.DecompileOptions;
@@ -87,6 +101,11 @@ public class DecompilatorBridge extends GhidraScript {
 	private static final int MAX_LISTED_CALLS = 25;
 	private static final int MAX_NAMESPACE_DEPTH = 4;
 	private static final int MAX_RELATIVE_PATH = 160;
+	/** Functions listed in index.md; functions.tsv always has them all. */
+	private static final int MAX_INDEX_ROWS = 5000;
+	private static final int MAX_WORKERS = 64;
+	private static final String PENDING = "/* decompilator:pending ";
+	private static final String FAILED = "/* Decompiling failed: ";
 
 	private Program program;
 	private DecompInterface decompiler;
@@ -94,6 +113,16 @@ public class DecompilatorBridge extends GhidraScript {
 	private List<Function> functions;
 	/** Function entry -> its file, relative to the output folder ("functions/..."). */
 	private Map<Address, String> files;
+
+	/** Functions by full name and by name (never a thunk when the function itself has the name). */
+	private Map<String, Function> byFullName;
+	private Map<String, Function> byName;
+	/** Who calls whom, for the whole program; read once by an export, dropped after it. */
+	private Map<Function, Set<Function>> calledBy;
+	private Map<Function, Set<Function>> calledFrom;
+	private Map<Function, List<Function>> thunksOf;
+	private Workers workers;
+	private Fill fill;
 
 	private static final class Result {
 		String status;
@@ -103,8 +132,99 @@ public class DecompilatorBridge extends GhidraScript {
 
 	private static final class Row {
 		Function function;
-		String status;
+		volatile String status;
 		String reason;
+		String file;
+	}
+
+	/** What is left to decompile in an output folder. */
+	private static final class Fill {
+		Path out;
+		/** Every function of the folder's functions.tsv, main first, then named functions, then the rest. */
+		List<Row> rows;
+		/** The rows not decompiled yet. */
+		List<Row> todo;
+		final AtomicInteger next = new AtomicInteger();
+	}
+
+	/** Decompiler processes working side by side: each serves one thread at a time. */
+	private final class Workers {
+		final int count;
+		final ExecutorService pool;
+		final BlockingQueue<DecompInterface> free;
+		final List<DecompInterface> all = new ArrayList<>();
+
+		Workers(int count) {
+			this.count = count;
+			free = new ArrayBlockingQueue<>(count);
+			for (int i = 0; i < count; i++) {
+				DecompInterface d = newDecompiler();
+				all.add(d);
+				free.add(d);
+			}
+			pool = Executors.newFixedThreadPool(count, r -> {
+				Thread t = new Thread(r, "Decompilator worker");
+				t.setDaemon(true);
+				return t;
+			});
+		}
+
+		/** Run the job once in every worker, telling "tick" about twice a second until all are done. */
+		void run(Job job, Runnable tick) throws Exception {
+			List<Future<?>> running = new ArrayList<>();
+			for (int i = 0; i < count; i++) {
+				running.add(pool.submit(() -> {
+					DecompInterface d = free.take();
+					try {
+						job.run(d);
+					}
+					finally {
+						free.add(d);
+					}
+					return null;
+				}));
+			}
+			for (Future<?> f : running) {
+				for (;;) {
+					try {
+						f.get(500, TimeUnit.MILLISECONDS);
+						break;
+					}
+					catch (TimeoutException e) {
+						tick.run();
+					}
+				}
+			}
+			tick.run();
+		}
+
+		void dispose() {
+			pool.shutdownNow();
+			for (DecompInterface d : all) {
+				d.dispose();
+			}
+		}
+	}
+
+	private interface Job {
+		void run(DecompInterface d) throws Exception;
+	}
+
+	private Workers workers(int count) {
+		if (workers != null && workers.count != count) {
+			stopWorkers();
+		}
+		if (workers == null) {
+			workers = new Workers(count);
+		}
+		return workers;
+	}
+
+	private void stopWorkers() {
+		if (workers != null) {
+			workers.dispose();
+			workers = null;
+		}
 	}
 
 	@Override
@@ -145,6 +265,7 @@ public class DecompilatorBridge extends GhidraScript {
 			}
 		}
 		finally {
+			stopWorkers();
 			decompiler.dispose();
 		}
 	}
@@ -167,7 +288,12 @@ public class DecompilatorBridge extends GhidraScript {
 				return rename(function(text(a, 0)), text(a, 1));
 			case "export":
 				return export(id, Paths.get(text(a, 0)), number(a, 1, 30, 0, 86_400), number(a, 2, 60, 1, 3600),
-					text(a, 3), text(a, 4));
+					text(a, 3), text(a, 4), number(a, 5, 1, 1, MAX_WORKERS));
+			case "fill":
+				return fill(Paths.get(text(a, 0)), number(a, 1, 5, 1, 3600), number(a, 2, 60, 1, 3600),
+					number(a, 3, 1, 1, MAX_WORKERS));
+			case "fillsave":
+				return fillSave(Paths.get(text(a, 0)));
 			default:
 				throw new IllegalArgumentException("unknown command: " + command);
 		}
@@ -190,16 +316,21 @@ public class DecompilatorBridge extends GhidraScript {
 	}
 
 	private void openDecompiler() {
-		decompiler = new DecompInterface();
+		decompiler = newDecompiler();
+	}
+
+	private DecompInterface newDecompiler() {
+		DecompInterface d = new DecompInterface();
 		DecompileOptions options = new DecompileOptions();
 		options.grabFromProgram(program);
-		decompiler.setOptions(options);
-		decompiler.toggleCCode(true);
-		decompiler.toggleSyntaxTree(false);
-		decompiler.setSimplificationStyle("decompile");
-		if (!decompiler.openProgram(program)) {
-			emit("#DCB-NOTE\tthe decompiler did not start: " + ascii(oneLine(decompiler.getLastMessage())));
+		d.setOptions(options);
+		d.toggleCCode(true);
+		d.toggleSyntaxTree(false);
+		d.setSimplificationStyle("decompile");
+		if (!d.openProgram(program)) {
+			emit("#DCB-NOTE\tthe decompiler did not start: " + ascii(oneLine(d.getLastMessage())));
 		}
+		return d;
 	}
 
 	private String info() {
@@ -261,21 +392,24 @@ public class DecompilatorBridge extends GhidraScript {
 		if (t.isEmpty()) {
 			throw new IllegalArgumentException("no function was named");
 		}
-		Function thunk = null;
-		for (int pass = 0; pass < 2; pass++) {
+		if (byName == null) {
+			byFullName = new HashMap<>();
+			byName = new HashMap<>();
 			for (Function f : functions) {
-				if ((pass == 0 ? f.getName(true) : f.getName()).equals(t)) {
-					if (!f.isThunk()) {
-						return f;
-					}
-					if (thunk == null) {
-						thunk = f;
-					}
-				}
+				byFullName.merge(f.getName(true), f, DecompilatorBridge::notThunk);
+				byName.merge(f.getName(), f, DecompilatorBridge::notThunk);
 			}
 		}
-		if (thunk != null) {
-			return thunk;
+		Function full = byFullName.get(t);
+		Function simple = byName.get(t);
+		if (full != null && !full.isThunk()) {
+			return full;
+		}
+		if (simple != null && !simple.isThunk()) {
+			return simple;
+		}
+		if (full != null || simple != null) {
+			return full != null ? full : simple;
 		}
 		Address a = address(t);
 		if (a != null) {
@@ -285,6 +419,11 @@ public class DecompilatorBridge extends GhidraScript {
 			}
 		}
 		throw new IllegalArgumentException("no function " + t);
+	}
+
+	/** The first of two functions with one name, unless only the second has a body of its own. */
+	private static Function notThunk(Function first, Function second) {
+		return first.isThunk() && !second.isThunk() ? second : first;
 	}
 
 	private Address address(String t) {
@@ -369,6 +508,13 @@ public class DecompilatorBridge extends GhidraScript {
 	/** Functions that call this one, directly or through a thunk; thunks themselves are not callers. */
 	private Set<Function> callers(Function f) {
 		Set<Function> out = new HashSet<>();
+		if (calledBy != null) {
+			out.addAll(calledBy.getOrDefault(f, Collections.emptySet()));
+			for (Function t : thunksOf.getOrDefault(f, Collections.emptyList())) {
+				out.addAll(calledBy.getOrDefault(t, Collections.emptySet()));
+			}
+			return out;
+		}
 		for (Function target : withThunks(f)) {
 			try {
 				for (Function g : target.getCallingFunctions(monitor)) {
@@ -386,6 +532,55 @@ public class DecompilatorBridge extends GhidraScript {
 
 	/** Functions this one calls; a call through a thunk counts as a call to the function it jumps to. */
 	private Set<Function> callees(Function f) {
+		if (calledFrom != null) {
+			return calledFrom.getOrDefault(f, Collections.emptySet());
+		}
+		return readCallees(f);
+	}
+
+	/**
+	 * Read who calls whom once for the whole program. An export needs it twice for every
+	 * function (the file's header and callgraph.txt), and asking Ghidra each time took most
+	 * of the export of a large program.
+	 */
+	private void readCallGraph() {
+		Map<Function, Set<Function>> by = new HashMap<>();
+		Map<Function, Set<Function>> from = new HashMap<>();
+		Map<Function, List<Function>> thunks = new HashMap<>();
+		for (Function f : functions) {
+			Set<Function> called = new HashSet<>();
+			try {
+				for (Function g : f.getCalledFunctions(monitor)) {
+					called.add(withoutThunk(g));
+					if (!f.isThunk()) {
+						by.computeIfAbsent(g, k -> new HashSet<>()).add(f);
+					}
+				}
+			}
+			catch (Exception e) {
+				// keep what was found
+			}
+			from.put(f, called);
+			for (Function t = f; t.isThunk();) {
+				t = t.getThunkedFunction(false);
+				if (t == null) {
+					break;
+				}
+				thunks.computeIfAbsent(t, k -> new ArrayList<>()).add(f);
+			}
+		}
+		thunksOf = thunks;
+		calledFrom = from;
+		calledBy = by;
+	}
+
+	private void dropCallGraph() {
+		calledBy = null;
+		calledFrom = null;
+		thunksOf = null;
+	}
+
+	private Set<Function> readCallees(Function f) {
 		Set<Function> out = new HashSet<>();
 		try {
 			for (Function g : f.getCalledFunctions(monitor)) {
@@ -409,9 +604,13 @@ public class DecompilatorBridge extends GhidraScript {
 	// ---------------------------------------------------------------------------------
 
 	private Result decompileOne(Function f, int timeout) {
+		return decompileOne(decompiler, f, timeout);
+	}
+
+	private Result decompileOne(DecompInterface with, Function f, int timeout) {
 		Result r = new Result();
 		try {
-			DecompileResults res = decompiler.decompileFunction(f, timeout, monitor);
+			DecompileResults res = with.decompileFunction(f, timeout, monitor);
 			DecompiledFunction d = res != null ? res.getDecompiledFunction() : null;
 			if (res != null && res.decompileCompleted() && d != null) {
 				r.status = "ok";
@@ -465,11 +664,11 @@ public class DecompilatorBridge extends GhidraScript {
 		if ("ok".equals(r.status)) {
 			return header(f) + r.code;
 		}
-		return header(f) + "/* Decompiling failed: " + comment(r.error) + " */\n";
+		return header(f) + FAILED + comment(r.error) + " */\n";
 	}
 
 	private String pendingText(Function f) {
-		return header(f) + "/* decompilator:pending " + f.getEntryPoint() + " */\n" +
+		return header(f) + PENDING + f.getEntryPoint() + " */\n" +
 			"/* Not decompiled yet. Opened from the Decompilator view, this file is decompiled when it opens; " +
 			"Ghidra keeps the analysed program, so that takes seconds. */\n";
 	}
@@ -605,6 +804,8 @@ public class DecompilatorBridge extends GhidraScript {
 			// Always commit: an aborted nested transaction would undo the caller's work too.
 			program.endTransaction(tx, true);
 		}
+		byName = null;
+		byFullName = null;
 		return describe(f);
 	}
 
@@ -612,14 +813,63 @@ public class DecompilatorBridge extends GhidraScript {
 	// Export: the output folder
 	// ---------------------------------------------------------------------------------
 
-	private String export(String id, Path folder, int aheadSeconds, int timeout, String title, String notes)
-			throws Exception {
+	private String export(String id, Path folder, int aheadSeconds, int timeout, String title, String notes,
+			int count) throws Exception {
 		Path out = folder.toAbsolutePath().normalize();
 		Files.createDirectories(out.resolve("functions"));
 		Function primary = choosePrimary();
+		readCallGraph();
+		try {
+			List<Row> rows = new ArrayList<>();
+			for (Function f : inOrder(primary)) {
+				Row row = new Row();
+				row.function = f;
+				row.file = files.get(f.getEntryPoint());
+				rows.add(row);
+			}
+			// The folder is new and nobody reads it yet, so files are written in place.
+			Set<Path> made = ConcurrentHashMap.newKeySet();
+			AtomicInteger next = new AtomicInteger();
+			AtomicInteger done = new AtomicInteger();
+			long deadline = System.currentTimeMillis() + aheadSeconds * 1000L;
+			workers(count).run(d -> {
+				for (int i; (i = next.getAndIncrement()) < rows.size();) {
+					Row row = rows.get(i);
+					Function f = row.function;
+					String text;
+					if (f == primary || System.currentTimeMillis() < deadline) {
+						Result r = decompileOne(d, f, timeout);
+						row.reason = r.error;
+						text = fileText(f, r);
+						row.status = r.status;
+					}
+					else {
+						text = pendingText(f);
+						row.status = "pending";
+					}
+					writeNew(out, row.file, text, made);
+					done.incrementAndGet();
+				}
+			}, () -> emit("#DCB-PROGRESS\t" + id + "\t" + done.get() + "\t" + rows.size()));
 
-		// main first, then functions with real names, then the rest, each in address order.
-		List<Function> order = new ArrayList<>();
+			String primaryFile = primary == null ? null : files.get(primary.getEntryPoint());
+			writeIndex(out, rows, title, notes, primaryFile);
+			writeStrings(out.resolve("strings.txt"));
+			writeImports(out.resolve("imports.txt"));
+			writeExports(out.resolve("exports.txt"));
+			writeSections(out.resolve("sections.txt"));
+			writeCallGraph(out.resolve("callgraph.txt"));
+			return summary(rows, primaryFile);
+		}
+		finally {
+			stopWorkers();
+			dropCallGraph();
+		}
+	}
+
+	/** main first, then functions with real names, then the rest, each in address order. */
+	private List<Function> inOrder(Function primary) {
+		List<Function> order = new ArrayList<>(functions.size());
 		if (primary != null) {
 			order.add(primary);
 		}
@@ -633,73 +883,148 @@ public class DecompilatorBridge extends GhidraScript {
 				order.add(f);
 			}
 		}
+		return order;
+	}
 
-		long deadline = System.currentTimeMillis() + aheadSeconds * 1000L;
-		Map<Address, Row> rows = new HashMap<>();
-		int decompiled = 0;
-		int failed = 0;
-		int pending = 0;
-		int done = 0;
-		for (Function f : order) {
-			Row row = new Row();
-			row.function = f;
-			String text;
-			if (f == primary || System.currentTimeMillis() < deadline) {
-				Result r = decompileOne(f, timeout);
-				row.status = r.status;
-				row.reason = r.error;
-				if ("ok".equals(r.status)) {
-					decompiled++;
-				}
-				else {
-					failed++;
-				}
-				text = fileText(f, r);
-			}
-			else {
-				row.status = "pending";
-				pending++;
-				text = pendingText(f);
-			}
-			write(out, files.get(f.getEntryPoint()), text);
-			rows.put(f.getEntryPoint(), row);
-			done++;
-			if (done % 10 == 0 || done == order.size()) {
-				emit("#DCB-PROGRESS\t" + id + "\t" + done + "\t" + order.size());
+	private static int count(List<Row> rows, String status) {
+		int n = 0;
+		for (Row r : rows) {
+			if (status.equals(r.status)) {
+				n++;
 			}
 		}
+		return n;
+	}
 
-		String primaryFile = primary == null ? null : files.get(primary.getEntryPoint());
-		writeIndex(out, rows, title, notes, decompiled, failed, pending, primaryFile);
-		writeStrings(out.resolve("strings.txt"));
-		writeImports(out.resolve("imports.txt"));
-		writeExports(out.resolve("exports.txt"));
-		writeSections(out.resolve("sections.txt"));
-		writeCallGraph(out.resolve("callgraph.txt"));
+	private static String summary(List<Row> rows, String primaryFile) {
+		int ok = count(rows, "ok");
+		int pending = count(rows, "pending");
 		return obj(
-			"total", Integer.toString(functions.size()),
-			"decompiled", Integer.toString(decompiled),
-			"failed", Integer.toString(failed),
+			"total", Integer.toString(rows.size()),
+			"decompiled", Integer.toString(ok),
+			"failed", Integer.toString(rows.size() - ok - pending),
 			"pending", Integer.toString(pending),
 			"primary", primaryFile == null ? "null" : q(primaryFile));
 	}
 
+	// ---------------------------------------------------------------------------------
+	// Fill: decompile the functions an export left pending
+	// ---------------------------------------------------------------------------------
+
+	private String fill(Path folder, int seconds, int timeout, int count) throws Exception {
+		Path out = folder.toAbsolutePath().normalize();
+		if (fill == null || !fill.out.equals(out)) {
+			fill = openFill(out);
+		}
+		Fill work = fill;
+		long deadline = System.currentTimeMillis() + seconds * 1000L;
+		if (work.next.get() < work.todo.size()) {
+			workers(count).run(d -> {
+				while (System.currentTimeMillis() < deadline) {
+					int i = work.next.getAndIncrement();
+					if (i >= work.todo.size()) {
+						break;
+					}
+					Row row = work.todo.get(i);
+					try {
+						fillOne(d, work.out, row, timeout);
+					}
+					catch (IOException e) {
+						row.reason = oneLine(String.valueOf(e));
+						row.status = "failed";
+					}
+				}
+			}, () -> { });
+		}
+		return summary(work.rows, null);
+	}
+
+	private void fillOne(DecompInterface d, Path out, Row row, int timeout) throws IOException {
+		// A function opened in the editor meanwhile (or before a crash) has its code already.
+		Path file = out.resolve(row.file).normalize();
+		if (file.startsWith(out) && Files.isRegularFile(file)) {
+			String text = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+			if (!text.contains(PENDING)) {
+				row.status = text.contains(FAILED) ? "failed" : "ok";
+				return;
+			}
+		}
+		Result r = decompileOne(d, row.function, timeout);
+		write(out, row.file, fileText(row.function, r));
+		row.reason = r.error;
+		row.status = r.status;
+	}
+
+	/** Read an output folder's functions.tsv: the files keep their names even if a function was renamed since. */
+	private Fill openFill(Path out) throws IOException {
+		Map<String, String[]> saved = new HashMap<>();
+		for (String line : Files.readAllLines(out.resolve("functions.tsv"), StandardCharsets.UTF_8)) {
+			String[] c = line.split("\t", -1);
+			if (c.length >= 6 && !c[1].equals("address")) {
+				saved.put(c[1], c);
+			}
+		}
+		Fill f = new Fill();
+		f.out = out;
+		f.rows = new ArrayList<>();
+		f.todo = new ArrayList<>();
+		for (Function fn : inOrder(choosePrimary())) {
+			String[] c = saved.get(fn.getEntryPoint().toString());
+			if (c == null) {
+				continue;
+			}
+			Row row = new Row();
+			row.function = fn;
+			row.status = c[3];
+			row.file = c[4];
+			row.reason = c[5].isEmpty() ? null : c[5];
+			f.rows.add(row);
+			if ("pending".equals(row.status)) {
+				f.todo.add(row);
+			}
+		}
+		return f;
+	}
+
+	private String fillSave(Path folder) throws IOException {
+		Path out = folder.toAbsolutePath().normalize();
+		Fill work = fill != null && fill.out.equals(out) ? fill : openFill(out);
+		fill = null;
+		stopWorkers();
+		// Keep the top of index.md (title, notes); its counts and its table are new.
+		String index = new String(Files.readAllBytes(out.resolve("index.md")), StandardCharsets.UTF_8);
+		int table = index.indexOf(TABLE_HEAD);
+		int counts = index.indexOf("\n- Functions: ");
+		if (table > 0 && counts > 0 && counts < table) {
+			int end = index.indexOf('\n', counts + 1);
+			String head = index.substring(0, counts + 1) + countsLine(work.rows) + index.substring(end, table);
+			writeTables(out, work.rows, head);
+		}
+		return summary(work.rows, null);
+	}
 	private static boolean named(Function f) {
 		Symbol s = f.getSymbol();
 		return !f.isThunk() && s != null && s.getSource() != SourceType.DEFAULT;
 	}
 
-	private void writeIndex(Path out, Map<Address, Row> rows, String title, String notes, int decompiled,
-			int failed, int pending, String primaryFile) throws IOException {
+	private static final String TABLE_HEAD = "| Function | Address | Size | Status | File |\n|---|---|---:|---|---|\n";
+
+	private static String countsLine(List<Row> rows) {
+		int ok = count(rows, "ok");
+		int pending = count(rows, "pending");
+		return "- Functions: " + rows.size() + "; decompiled: " + ok + ", failed or timed out: " +
+			(rows.size() - ok - pending) + ", decompiled when opened: " + pending;
+	}
+
+	private void writeIndex(Path out, List<Row> rows, String title, String notes, String primaryFile)
+			throws IOException {
 		StringBuilder md = new StringBuilder();
 		md.append("# ").append(markdown(title.isEmpty() ? program.getName() : title)).append("\n\n");
 		md.append("- Language: ").append(program.getLanguageID()).append("\n");
 		md.append("- Compiler: ").append(program.getCompilerSpec().getCompilerSpecID()).append("\n");
 		md.append("- Executable format: ").append(markdown(String.valueOf(program.getExecutableFormat()))).append("\n");
 		md.append("- Image base: ").append(program.getImageBase()).append("\n");
-		md.append("- Functions: ").append(functions.size()).append("; decompiled: ").append(decompiled);
-		md.append(", failed or timed out: ").append(failed);
-		md.append(", decompiled when opened: ").append(pending).append("\n");
+		md.append(countsLine(rows)).append("\n");
 		if (primaryFile != null) {
 			md.append("- Start here: [").append(primaryFile).append("](").append(primaryFile).append(")\n");
 		}
@@ -715,22 +1040,29 @@ public class DecompilatorBridge extends GhidraScript {
 		}
 		md.append("\nFunctions are grouped in folders by namespace or class. A function marked \"pending\" ");
 		md.append("is decompiled when its file is opened from the Decompilator view.\n\n");
-		md.append("| Function | Address | Size | Status | File |\n|---|---|---:|---|---|\n");
-		StringBuilder tsv = new StringBuilder("name\taddress\tsize\tstatus\tfile\treason\tnamespace\n");
-		for (Function f : functions) {
-			Row r = rows.get(f.getEntryPoint());
-			if (r == null) {
-				continue;
-			}
-			String name = f.getName(true);
-			String file = files.get(f.getEntryPoint());
-			long size = f.getBody().getNumAddresses();
-			md.append("| ").append(markdown(name)).append(" | ").append(f.getEntryPoint()).append(" | ").append(size);
+		if (rows.size() > MAX_INDEX_ROWS) {
+			md.append("This table has the first ").append(MAX_INDEX_ROWS).append(" functions, those with names first; ");
+			md.append("[functions.tsv](functions.tsv) has all ").append(rows.size()).append(".\n\n");
+		}
+		writeTables(out, rows, md.toString());
+	}
+
+	/** index.md (the given top, then the table) and functions.tsv, both in address order. */
+	private void writeTables(Path out, List<Row> rows, String top) throws IOException {
+		StringBuilder md = new StringBuilder(top).append(TABLE_HEAD);
+		for (Row r : byAddress(rows.subList(0, Math.min(rows.size(), MAX_INDEX_ROWS)))) {
+			md.append("| ").append(markdown(r.function.getName(true))).append(" | ").append(r.function.getEntryPoint());
+			md.append(" | ").append(r.function.getBody().getNumAddresses());
 			md.append(" | ").append(r.status).append(r.reason != null ? ": " + markdown(r.reason) : "");
-			md.append(" | [").append(markdown(file.substring(file.lastIndexOf('/') + 1))).append("](").append(file);
+			md.append(" | [").append(markdown(r.file.substring(r.file.lastIndexOf('/') + 1))).append("](").append(r.file);
 			md.append(") |\n");
-			tsv.append(tab(name)).append('\t').append(f.getEntryPoint()).append('\t').append(size).append('\t');
-			tsv.append(r.status).append('\t').append(file).append('\t');
+		}
+		StringBuilder tsv = new StringBuilder("name\taddress\tsize\tstatus\tfile\treason\tnamespace\n");
+		for (Row r : byAddress(rows)) {
+			Function f = r.function;
+			tsv.append(tab(f.getName(true))).append('\t').append(f.getEntryPoint()).append('\t');
+			tsv.append(f.getBody().getNumAddresses()).append('\t');
+			tsv.append(r.status).append('\t').append(r.file).append('\t');
 			tsv.append(r.reason == null ? "" : tab(r.reason)).append('\t');
 			tsv.append(tab(String.join("::", namespaces(f)))).append('\n');
 		}
@@ -738,6 +1070,11 @@ public class DecompilatorBridge extends GhidraScript {
 		write(out, "functions.tsv", tsv.toString());
 	}
 
+	private static List<Row> byAddress(List<Row> rows) {
+		List<Row> list = new ArrayList<>(rows);
+		list.sort((x, y) -> x.function.getEntryPoint().compareTo(y.function.getEntryPoint()));
+		return list;
+	}
 	private void writeStrings(Path file) throws IOException {
 		try (Writer w = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
 			w.write("# address\tstring\n");
@@ -874,6 +1211,21 @@ public class DecompilatorBridge extends GhidraScript {
 			t = "_" + t;
 		}
 		return t;
+	}
+
+	/** Write a new file in an output folder that nobody reads yet. */
+	private static void writeNew(Path out, String relative, String text, Set<Path> made) throws IOException {
+		Path target = out.resolve(relative).normalize();
+		if (!target.startsWith(out)) {
+			throw new IOException("refusing to write outside the output folder: " + relative);
+		}
+		if (made.add(target.getParent())) {
+			Files.createDirectories(target.getParent());
+		}
+		else if (!Files.isDirectory(target.getParent())) {
+			Files.createDirectories(target.getParent()); // another worker is just making it
+		}
+		Files.write(target, text.getBytes(StandardCharsets.UTF_8));
 	}
 
 	/** Write a file inside the output folder, replacing it in one step. */

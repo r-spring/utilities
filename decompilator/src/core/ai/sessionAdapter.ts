@@ -1,4 +1,5 @@
-import type { ProgressReporter } from '../types.js';
+import { type Fillable, decompileAllFunctions } from '../native/fill.js';
+import { type ProgressReporter, UserError } from '../types.js';
 import type { NativeDecompiled, NativeFunction, NativeProvider, NativeSession, Page, PageQuery } from './native.js';
 
 /**
@@ -50,7 +51,7 @@ export interface ApiProgramInfo {
   tool: { name: string; version?: string | undefined };
 }
 
-export interface ApiSession {
+export interface ApiSession extends Partial<Fillable> {
   readonly info: ApiProgramInfo;
   listFunctions(): Promise<ApiFunction[]>;
   decompileFunction(target: string, opts?: { signal?: AbortSignal | undefined }): Promise<ApiDecompiled>;
@@ -70,6 +71,10 @@ export interface SessionProviderOptions {
   formats: readonly string[];
   /** Whether a session can be opened now; default: always, and open() explains a failure. */
   available?: (() => Promise<{ ok: true; detail?: string | undefined } | { ok: false; reason: string }>) | undefined;
+}
+
+function canFill(s: ApiSession): s is ApiSession & Fillable {
+  return s.fill !== undefined && s.fillSave !== undefined && s.keep !== undefined;
 }
 
 function fromApi(f: ApiFunction): NativeFunction {
@@ -136,6 +141,11 @@ export function sessionProvider(sessions: ApiSessions, o: SessionProviderOptions
         },
         async rename(ref, newName) {
           return fromApi(await (await live()).rename(ref, newName));
+        },
+        async decompileAll(entry, cache, o) {
+          const s = await live(o.signal);
+          if (!canFill(s)) throw new UserError('This session cannot decompile all functions at once.');
+          return decompileAllFunctions(s, cache, entry, o);
         },
         // The session owner closes sessions (idle, window closing); the editor may still use this one.
         close: () => Promise.resolve(),

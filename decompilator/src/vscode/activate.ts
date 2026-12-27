@@ -21,6 +21,7 @@ import { registerAi } from './ai.js';
 import { GhidraProjectStore } from '../core/native/ghidraProject.js';
 import { GhidraSessions } from '../core/native/ghidraSession.js';
 import { nativePendingResolver } from './nativeFiles.js';
+import { NativeRuns } from './nativeRuns.js';
 
 /** Closed when the window closes (deactivate waits for it). */
 let nativeSessionsToClose: GhidraSessions | undefined;
@@ -60,6 +61,9 @@ export function activate(context: vscode.ExtensionContext): void {
       return readConfig().processTimeoutMs;
     },
     nativeSessions,
+    get quickLookBytes() {
+      return readConfig().quickLookBytes;
+    },
   };
   const registry = new HandlerRegistry();
   for (const h of createDefaultHandlers()) registry.register(h);
@@ -89,9 +93,19 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const fsProvider = new CacheFileSystemProvider(cache.root, nativePendingResolver(nativeSessions, cache, logger));
   const reports = new ReportProvider();
-  const tree = new ResultsTreeProvider(cache);
+  const tree: ResultsTreeProvider = new ResultsTreeProvider(cache, (entry) => nativeRuns.isFinishing(entry));
+  const nativeRuns = new NativeRuns({
+    sessions: nativeSessions,
+    dispatcher,
+    cache,
+    files: fsProvider,
+    logger,
+    analysisTimeoutMs: () => readConfig().backgroundAnalysisMs,
+    refresh: () => tree.refresh(),
+  });
   const view = vscode.window.createTreeView(VIEW_ID, { treeDataProvider: tree, showCollapseAll: true });
   context.subscriptions.push(
+    nativeRuns,
     vscode.workspace.registerFileSystemProvider(SCHEME, fsProvider, {
       isCaseSensitive: process.platform === 'linux',
       isReadonly: true,
@@ -221,6 +235,7 @@ export function activate(context: vscode.ExtensionContext): void {
         return undefined;
       });
     }
+    nativeRuns.autoFinish(entry);
     if (fromCache || failedInside > 0) {
       // already said
     } else if (entry.record.warnings.length > 0) {
@@ -404,6 +419,21 @@ export function activate(context: vscode.ExtensionContext): void {
     await runDecompile(source, { mode: saved?.mode ?? 'follow', handlerId: r.entry.handlerId, ignoreCache: true });
   });
 
+  register('decompilator.results.decompileAll', async (node) => {
+    const r = asResult(node);
+    if (r && requireTrust()) await nativeRuns.decompileAll(r.entry);
+  });
+
+  register('decompilator.results.finishAnalysis', async (node) => {
+    const r = asResult(node);
+    if (r && requireTrust()) await nativeRuns.finish(r.entry);
+  });
+
+  register('decompilator.results.stopAnalysis', (node) => {
+    const r = asResult(node);
+    if (r) nativeRuns.stop(r.entry);
+  });
+
   register('decompilator.results.addToWorkspace', async (node) => {
     const r = asResult(node);
     if (!r) return;
@@ -431,6 +461,7 @@ export function activate(context: vscode.ExtensionContext): void {
   register('decompilator.results.remove', async (node) => {
     const r = asResult(node);
     if (!r) return;
+    await nativeRuns.cancel(r.entry);
     // A run takes its inner layers along (unless another run uses them).
     const layers = node instanceof ResultNode ? await cache.readLayers(r.entry) : undefined;
     await cache.remove(r.entry.sha256, r.entry.handlerId);

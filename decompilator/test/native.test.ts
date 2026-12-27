@@ -7,12 +7,16 @@ import { parsePe } from '../src/core/detect/pe.js';
 import { bufferSource } from '../src/core/detect/source.js';
 import { GhidraHandler, stagePdb } from '../src/core/handlers/ghidra.js';
 import { decompilerSources, ghidraOsDir, mapLimit, nativePaths, prepareGhidra } from '../src/core/native/ghidraNatives.js';
+import { AnalysisProgress, clock, describeStep } from '../src/core/native/analysisProgress.js';
+import { decompileAllFunctions, timeLeft, type Fillable } from '../src/core/native/fill.js';
 import { GhidraProjectStore, wantsClassRecovery, type ProjectState } from '../src/core/native/ghidraProject.js';
-import { GhidraSessions, PENDING_RE } from '../src/core/native/ghidraSession.js';
+import { GhidraSessions, PENDING_RE, type ExportSummary } from '../src/core/native/ghidraSession.js';
 import { LAUNCHER_MAX_FUNCTIONS, findProgramBehind } from '../src/core/native/launcher.js';
+import { MAX_DECOMPILE_WORKERS, decompileWorkers, gcThreads } from '../src/core/native/resources.js';
 import { MARKER, ToolchainManager } from '../src/core/toolchain/manager.js';
 import { Toolbox, hasLargeDownload } from '../src/core/toolchain/toolbox.js';
 import { nullLogger } from '../src/core/types.js';
+import { ResultCache, type ResultRecord } from '../src/core/cache.js';
 import { buildElf, buildMachO64, buildPe } from './helpers/binaries.js';
 import { harness } from './helpers/handlers.js';
 import { tempDir, writeFile } from './helpers/tmp.js';
@@ -204,7 +208,7 @@ describe('Ghidra from the toolchain', () => {
     expect(toolbox.ghidraJavaMin(lookup)).toBe(25);
 
     const resources = path.join(root, 'ext');
-    for (const s of ['DecompilatorAnalysed.java', 'DecompilatorBridge.java']) await writeFile(resources, `scripts/ghidra/${s}`, '// script');
+    for (const s of ['DecompilatorBefore.java', 'DecompilatorAnalysed.java', 'DecompilatorBridge.java']) await writeFile(resources, `scripts/ghidra/${s}`, '// script');
     const h = harness(root, [], { manager, settings: {}, resourcesDir: resources });
     const a = await new GhidraHandler().available(h.env);
     expect(a.available && a.downloads?.map((d) => d.id)).toEqual(['ghidra', 'temurin-jdk']);
@@ -315,6 +319,112 @@ describe('Ghidra native helpers', () => {
   });
 });
 
+describe('Ghidra on this machine', () => {
+  const gb = 2 ** 30;
+
+  it('runs several decompilers, leaving two cores and the memory in use alone', () => {
+    expect(decompileWorkers({ cpus: 2, freeMem: 8 * gb })).toBe(1);
+    expect(decompileWorkers({ cpus: 8, freeMem: 16 * gb })).toBe(6);
+    expect(decompileWorkers({ cpus: 8, freeMem: 2 * gb })).toBe(2);
+    expect(decompileWorkers({ cpus: 64, freeMem: 100 * gb })).toBe(MAX_DECOMPILE_WORKERS);
+    expect([2, 16, 128].map((cpus) => gcThreads({ cpus }))).toEqual([2, 4, 8]);
+  });
+
+  it('says which step runs, for how long, and what was found', () => {
+    expect(describeStep('AddressTableAnalyzer')).toBe('reading tables of addresses');
+    expect(describeStep('ObjectiveC2MessageAnalyzer')).toBe('analysing (Objective C2 Message)');
+    expect(clock(3_729_000)).toBe('1:02:09');
+    let now = 0;
+    const said: string[] = [];
+    const p = new AnalysisProgress({ report: (u) => said.push(u.message ?? '') }, 'Ghidra: ', () => now);
+    now = 5_000;
+    expect(p.message()).toBe('Ghidra: loading the program (0:05)');
+    expect(p.onStep('EntryPointAnalyzer', 0)).toEqual({ finished: 'loading the program', ms: 5_000 });
+    now = 65_000;
+    expect(p.onStep('EntryPointAnalyzer', 1234), 'the same step goes on').toBeUndefined();
+    expect(p.message()).toBe('Ghidra: reading the code from the entry points (1:00 in this step, 1:05 in all; 1,234 functions so far)');
+    p.stop();
+    expect(said.length).toBeGreaterThan(1);
+  });
+
+  it('estimates the time left only once there is enough to go by', () => {
+    expect(timeLeft(10, 1000, 60_000)).toBe('');
+    expect(timeLeft(1000, 100, 60_000)).toBe(', less than a minute left');
+    expect(timeLeft(1000, 10_000, 60_000)).toBe(', about 10 minutes left');
+    expect(timeLeft(1000, 200_000, 60_000)).toBe(', about 3.3 hours left');
+  });
+});
+
+describe('decompiling all functions of a saved result', () => {
+  const SHA = 'c'.repeat(64);
+
+  /** A session with ten functions, one of them decompiled, that does four more in every call. */
+  async function setup() {
+    const root = await tempDir();
+    const cache = new ResultCache(path.join(root, 'cache'), { maxBytes: () => 1e9 });
+    const w = await cache.begin(SHA, 'native-ghidra');
+    await fs.writeFile(path.join(w.outputDir, 'index.md'), 'index');
+    const record: ResultRecord = {
+      schema: 1,
+      source: { path: '/src/app.exe', name: 'app.exe', size: 1, sha256: SHA, mtimeMs: 0 },
+      format: { id: 'pe', label: 'Windows program', confidence: 1, details: {}, evidence: 'test' },
+      handler: { id: 'native-ghidra', displayName: 'Ghidra' },
+      tool: null,
+      primary: 'index.md',
+      language: null,
+      warnings: [],
+      attempts: [],
+      timings: { startedAt: '', finishedAt: '', hashMs: 0, detectMs: 0, runMs: 0 },
+      stats: { files: 1, bytes: 5 },
+      native: { total: 10, decompiled: 1, failed: 0, pending: 9, quick: false },
+      extensionVersion: 'test',
+    };
+    const entry = await w.commit(record);
+    let done = 1;
+    const calls: string[] = [];
+    const summary = (): ExportSummary => ({ total: 10, decompiled: done, failed: 0, pending: 10 - done, primary: null });
+    const session: Fillable = {
+      fill: async (dir) => {
+        calls.push('fill');
+        done = Math.min(10, done + 4);
+        await fs.writeFile(path.join(dir, `${done}.c`), 'code');
+        return summary();
+      },
+      fillSave: () => {
+        calls.push('save');
+        return Promise.resolve(summary());
+      },
+      keep: (fn) => fn(),
+    };
+    return { cache, entry, session, calls };
+  }
+
+  it('goes on until nothing is left, and saves the new counts and size', async () => {
+    const { cache, entry, session, calls } = await setup();
+    const said: string[] = [];
+    const r = await decompileAllFunctions(session, cache, entry, { workers: 2, progress: { report: (u) => said.push(u.message ?? '') } });
+    expect(calls).toEqual(['fill', 'fill', 'fill', 'save']);
+    expect(said.at(-1)).toBe('10 of 10 functions decompiled');
+    expect(r.record.native).toEqual({ total: 10, decompiled: 10, failed: 0, pending: 0, quick: false });
+    expect(r.record.stats).toEqual({ files: 4, bytes: 17 });
+    expect((await cache.get(SHA, 'native-ghidra'))?.record.native?.pending).toBe(0);
+  });
+
+  it('keeps what is done when it is stopped or fails', async () => {
+    const a = await setup();
+    const stop = new AbortController();
+    const r = await decompileAllFunctions(a.session, a.cache, a.entry, { workers: 1, signal: stop.signal, progress: { report: () => stop.abort() } });
+    expect(a.calls).toEqual(['fill', 'save']);
+    expect(r.record.native?.pending).toBe(5);
+
+    const b = await setup();
+    let n = 0;
+    const failing: Fillable = { ...b.session, fill: (dir, o) => (++n === 2 ? Promise.reject(new Error('Ghidra ended')) : b.session.fill(dir, o)) };
+    await expect(decompileAllFunctions(failing, b.cache, b.entry, { workers: 1 })).rejects.toThrow('Ghidra ended');
+    expect((await b.cache.get(SHA, 'native-ghidra'))?.record.native?.pending).toBe(5);
+  });
+});
+
 describe('Ghidra projects and sessions', () => {
   const sha = (n: number): string => n.toString(16).padStart(64, '0');
   const state = (n: number): ProjectState => ({
@@ -341,6 +451,10 @@ describe('Ghidra projects and sessions', () => {
     await writeFile(store.projectDir(s), 'decompilator.gpr', '');
     expect(await store.state(sha(1))).toMatchObject({ sourceName: 'app1.exe', notes: ['a note'] });
     expect(await store.state(sha(1), '12.2')).toBeDefined();
+    await store.save({ ...s, quick: true, renames: { '00401000': 'parse_header' } });
+    expect(await store.state(sha(1)), 'a quick look says so').toMatchObject({ quick: true, renames: { '00401000': 'parse_header' } });
+    await store.save(s);
+    expect((await store.state(sha(1)))?.quick).toBeUndefined();
     expect(await store.state(sha(1), '11.4'), 'made by another Ghidra').toBeUndefined();
     expect(await store.state('../x')).toBeUndefined();
     for (const bad of [{ project: '../../elsewhere' }, { programName: '../input.exe' }, { sha256: sha(2) }]) {

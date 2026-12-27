@@ -377,11 +377,20 @@ export interface FunctionFile {
   durationMs: number;
 }
 
+export interface FillOptions {
+  /** About how long this call may take; functions being decompiled then are finished first. */
+  seconds: number;
+  timeoutSeconds: number;
+  workers: number;
+}
+
 export interface ExportOptions {
   /** Seconds to spend decompiling functions ahead (main always); the rest are decompiled when opened. */
   aheadSeconds: number;
   /** Seconds the decompiler may spend on one function. */
   timeoutSeconds: number;
+  /** Decompiler processes side by side. */
+  workers?: number | undefined;
   /** Shown as the index's title. */
   title: string;
   /** Lines for the index's Notes section. */
@@ -413,6 +422,7 @@ export class GhidraSession implements NativeSession {
     readonly state: ProjectState,
     /** True when the project was open in another window, so this session reads a copy and renames are not kept. */
     readonly readOnlyCopy: boolean,
+    private readonly onRenamed?: ((address: string, name: string) => Promise<void>) | undefined,
   ) {}
 
   get open(): boolean {
@@ -482,15 +492,43 @@ export class GhidraSession implements NativeSession {
     });
   }
 
-  rename(target: string, newName: string): Promise<NativeFunction> {
-    return this.call<NativeFunction>('rename', [b64(target), b64(newName)], { timeoutMs: 2 * 60_000 });
+  async rename(target: string, newName: string): Promise<NativeFunction> {
+    const f = await this.call<NativeFunction>('rename', [b64(target), b64(newName)], { timeoutMs: 2 * 60_000 });
+    if (!this.readOnlyCopy) await this.onRenamed?.(f.address, f.name);
+    return f;
+  }
+
+  /** Keep this session open while `fn` runs, also between its requests. */
+  async keep<T>(fn: () => Promise<T>): Promise<T> {
+    this.busy++;
+    try {
+      return await fn();
+    } finally {
+      this.busy--;
+      this.used = Date.now();
+    }
+  }
+
+  /**
+   * Decompile functions an export left pending in `outDir`, for about `seconds`. Other
+   * requests are answered between two calls. Call `fillSave` after the last one.
+   */
+  fill(outDir: string, o: FillOptions): Promise<ExportSummary> {
+    return this.call<ExportSummary>('fill', [b64(outDir), String(o.seconds), String(o.timeoutSeconds), String(o.workers)], {
+      timeoutMs: (o.seconds + o.timeoutSeconds) * 1000 + 5 * 60_000,
+    });
+  }
+
+  /** Bring the index in `outDir` up to date with what `fill` decompiled. */
+  fillSave(outDir: string): Promise<ExportSummary> {
+    return this.call<ExportSummary>('fillsave', [b64(outDir)], { timeoutMs: 5 * 60_000 });
   }
 
   /** Write the output folder: index, one file per function (decompiled ahead or when opened), strings, imports, exports, sections, call graph. */
   export(outDir: string, o: ExportOptions): Promise<ExportSummary> {
     return this.call<ExportSummary>(
       'export',
-      [b64(outDir), String(Math.max(0, Math.round(o.aheadSeconds))), String(Math.max(1, Math.round(o.timeoutSeconds))), b64(o.title), b64(o.notes.join('\n'))],
+      [b64(outDir), String(Math.max(0, Math.round(o.aheadSeconds))), String(Math.max(1, Math.round(o.timeoutSeconds))), b64(o.title), b64(o.notes.join('\n')), String(o.workers ?? 1)],
       {
         timeoutMs: o.timeoutMs,
         signal: o.signal,
@@ -543,11 +581,17 @@ interface StartRequest extends OpenSessionOptions {
   tools?: { ghidra: ResolvedTool; java: ResolvedTool } | undefined;
   /** Analyse again even when a saved analysis exists. */
   fresh?: boolean | undefined;
+  /** When there is no saved analysis: make a quick look, not the full analysis. */
+  quick?: boolean | undefined;
+  /** Do not take a saved quick look. */
+  fullOnly?: boolean | undefined;
 }
 
 export class GhidraSessions implements NativeSessions {
   /** Counts for tests and logs: analyses run, Ghidra processes started. */
   readonly stats = { analyses: 0, launches: 0 };
+  /** Full analyses that will replace a quick look, by SHA-256. */
+  private readonly finishing = new Map<string, { stop: AbortController; done: Promise<unknown> }>();
   private readonly live = new Map<string, GhidraSession>();
   private readonly starting = new Map<string, Promise<GhidraSession>>();
   private readonly logger: Logger;
@@ -602,13 +646,94 @@ export class GhidraSessions implements NativeSessions {
   }
 
   /** For the Ghidra handler: the tools are resolved; `fresh` analyses again. */
-  async openForRun(sha256: string, input: SessionInput, tools: { ghidra: ResolvedTool; java: ResolvedTool }, opts: OpenSessionOptions & { fresh?: boolean | undefined }): Promise<GhidraSession> {
-    if (opts.fresh) await this.close(sha256);
-    else {
+  async openForRun(sha256: string, input: SessionInput, tools: { ghidra: ResolvedTool; java: ResolvedTool }, opts: OpenSessionOptions & Pick<StartRequest, 'fresh' | 'quick' | 'fullOnly'>): Promise<GhidraSession> {
+    if (opts.fresh) {
+      await this.stopFinishing(sha256);
+      await this.close(sha256);
+    } else {
       const live = this.find(sha256);
-      if (live) return live;
+      if (live && !(opts.fullOnly && live.state.quick)) return live;
+      if (live) await this.close(sha256);
     }
     return this.start(sha256, { ...opts, input, tools });
+  }
+
+  /**
+   * Run the full analysis of a program whose saved analysis is a quick look, while the
+   * quick look stays usable. The session on it closes when the full analysis replaces it;
+   * names given to functions meanwhile are taken over.
+   */
+  async finishAnalysis(sha256: string, input: SessionInput, opts: OpenSessionOptions & { timeoutMs: number }): Promise<void> {
+    if (this.finishing.has(sha256)) throw new UserError('The full analysis of this program is already running.');
+    const stop = new AbortController();
+    const forward = (): void => stop.abort();
+    if (opts.signal?.aborted) stop.abort();
+    opts.signal?.addEventListener('abort', forward, { once: true });
+    const done = this.analyseFully(sha256, input, stop.signal, opts);
+    this.finishing.set(sha256, { stop, done });
+    try {
+      await done;
+    } finally {
+      this.finishing.delete(sha256);
+      opts.signal?.removeEventListener('abort', forward);
+    }
+  }
+
+  /** Stop the full analysis of a program, if one runs; its quick look stays. */
+  async stopFinishing(sha256: string): Promise<void> {
+    const f = this.finishing.get(sha256);
+    f?.stop.abort();
+    await f?.done.catch(() => undefined);
+  }
+
+  private async analyseFully(sha256: string, input: SessionInput, signal: AbortSignal, opts: OpenSessionOptions & { timeoutMs: number }): Promise<void> {
+    const store = this.o.store;
+    const { logger } = this;
+    const { progress } = opts;
+    const { ghidra, java } = await this.tools(input.name, signal, progress);
+    await prepareGhidra(ghidra, { signal, progress, logger });
+    const work = await fs.mkdtemp(path.join(os.tmpdir(), 'decompilator-ghidra-'));
+    let renames: Record<string, string> = {};
+    try {
+      const launch = await ghidraLaunch(ghidra, java, this.o.resourcesDir, work, logger);
+      await store.lock(
+        sha256,
+        async () => {
+          const saved = await store.state(sha256, ghidra.version ?? '');
+          if (saved && !saved.quick) return; // another window did it
+          this.stats.analyses++;
+          await analyseIntoProject({
+            launch,
+            store,
+            sha256,
+            inputPath: input.path,
+            sourceName: input.name,
+            extension: input.extension,
+            tempDir: work,
+            timeoutMs: opts.timeoutMs,
+            signal,
+            progress,
+            logger,
+            beforeSave: async (state) => {
+              renames = (await store.state(sha256))?.renames ?? {};
+              if (Object.keys(renames).length > 0) state.renames = renames;
+              // The project this session has open is removed next.
+              await this.close(sha256);
+            },
+          });
+        },
+        signal,
+        () => progress?.report({ message: 'Ghidra: another window is analysing this file; waiting…' }),
+      );
+    } finally {
+      await fs.rm(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch(() => undefined);
+    }
+    const names = Object.entries(renames);
+    if (names.length === 0) return;
+    const session = await this.openSaved(sha256, { progress });
+    for (const [address, name] of names) {
+      await session?.rename(address, name).catch((err: unknown) => logger.warn(`the name "${name}" was not taken over: ${(err as Error).message}`));
+    }
   }
 
   async close(sha256: string): Promise<void> {
@@ -618,6 +743,7 @@ export class GhidraSessions implements NativeSessions {
   }
 
   async closeAll(): Promise<void> {
+    await Promise.all([...this.finishing.keys()].map((sha) => this.stopFinishing(sha)));
     const all = [...this.live.values()];
     this.live.clear();
     await Promise.all(all.map((s) => s.close().catch(() => undefined)));
@@ -654,10 +780,16 @@ export class GhidraSessions implements NativeSessions {
       const launch = await ghidraLaunch(ghidra, java, this.o.resourcesDir, work, logger);
       const version = ghidra.version ?? '';
       let analysedNow = false;
-      const state = await store.lock(
+      const usable = async (): Promise<ProjectState | undefined> => {
+        const saved = req.fresh ? undefined : await store.state(sha256, version);
+        return saved?.quick && req.fullOnly ? undefined : saved;
+      };
+      // A saved analysis needs no lock: the full analysis that will replace a quick look
+      // holds it for as long as it runs.
+      const state = (await usable()) ?? (await store.lock(
         sha256,
         async () => {
-          const saved = req.fresh ? undefined : await store.state(sha256, version);
+          const saved = await usable();
           if (saved) return saved;
           if (!req.input) throw new NoSavedProjectError(`This program's saved analysis was made by another Ghidra version than ${version}.`);
           analysedNow = true;
@@ -671,6 +803,7 @@ export class GhidraSessions implements NativeSessions {
             extension: req.input.extension,
             tempDir: work,
             timeoutMs: this.o.processTimeoutMs(),
+            quick: req.quick,
             signal,
             progress,
             logger,
@@ -678,7 +811,7 @@ export class GhidraSessions implements NativeSessions {
         },
         signal,
         () => progress?.report({ message: 'Ghidra: another window is analysing this file; waiting…' }),
-      );
+      ));
       await store.touch(sha256);
       await this.makeRoom();
 
@@ -701,7 +834,11 @@ export class GhidraSessions implements NativeSessions {
         notes,
         tool: { name: 'Ghidra', version: ghidra.version },
       };
-      const session = new GhidraSession(info, bridge, state, copy);
+      const session = new GhidraSession(info, bridge, state, copy, async (address, name) => {
+        state.renames = { ...state.renames, [address]: name };
+        const saved = await store.state(sha256);
+        if (saved?.project === state.project) await store.save(state);
+      });
       this.live.set(sha256, session);
       session.onExit(() => {
         if (this.live.get(sha256) === session) this.live.delete(sha256);
@@ -733,7 +870,7 @@ export class GhidraSessions implements NativeSessions {
     }
   }
 
-  private async tools(label: string, signal: AbortSignal | undefined, progress: ProgressReporter | undefined): Promise<{ ghidra: ResolvedTool; java: ResolvedTool }> {
+  async tools(label: string, signal: AbortSignal | undefined, progress: ProgressReporter | undefined): Promise<{ ghidra: ResolvedTool; java: ResolvedTool }> {
     const tb = this.o.toolbox;
     const g = await tb.lookupGhidra();
     const lookups = g.found || g.download ? [g, await tb.lookupJava(tb.ghidraJavaMin(g), true)] : [g];

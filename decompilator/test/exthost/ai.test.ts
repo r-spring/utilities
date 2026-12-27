@@ -25,6 +25,7 @@ const TOOLS = [
   // Native function tools over the window's Ghidra sessions.
   'decompilator_list_functions',
   'decompilator_decompile_function',
+  'decompilator_decompile_all_functions',
   'decompilator_function_xrefs',
   'decompilator_list_strings',
   'decompilator_rename_function',

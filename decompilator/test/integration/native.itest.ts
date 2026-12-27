@@ -8,6 +8,7 @@ import type { Dispatcher } from '../../src/core/dispatcher.js';
 import { GhidraProjectStore } from '../../src/core/native/ghidraProject.js';
 import { GhidraSessions, PENDING_RE } from '../../src/core/native/ghidraSession.js';
 import { ToolchainManager } from '../../src/core/toolchain/manager.js';
+import { sha256File } from '../../src/core/util/hash.js';
 import { Toolbox } from '../../src/core/toolchain/toolbox.js';
 import { FIXTURES, REPO, TOOLCHAIN, logger, ok, pipeline } from './setup.js';
 
@@ -245,6 +246,29 @@ describe('Ghidra sessions', () => {
       expect(filled.text).toMatch(/strlen\s*\(/);
       expect(await fsp.readFile(path.join(out, 'index.md'), 'utf8')).toMatch(/decompiled when opened: [1-9]/);
 
+      // Decompile the rest side by side; what was filled in by hand is not done again.
+      let left = await s.fill(out, { seconds: 60, timeoutSeconds: 60, workers: 3 });
+      for (let i = 0; left.pending > 0 && i < 20; i++) left = await s.fill(out, { seconds: 60, timeoutSeconds: 60, workers: 3 });
+      expect(left).toMatchObject({ total: summary.total, pending: 0 });
+      expect(left.decompiled).toBeGreaterThan(1);
+      expect(await s.fillSave(out)).toMatchObject({ pending: 0, decompiled: left.decompiled });
+      const index = await fsp.readFile(path.join(out, 'index.md'), 'utf8');
+      expect(index).toMatch(/decompiled when opened: 0\n/);
+      expect(index).toMatch(/- a note\n/);
+      expect(index).not.toMatch(/\| pending \|/);
+      expect(await fsp.readFile(path.join(out, 'functions.tsv'), 'utf8')).not.toMatch(/\tpending\t/);
+      expect(await fsp.readFile(path.join(out, ...checksum.file.split('/')), 'utf8')).toMatch(/strlen\s*\(/);
+
+      // The same program written with one decompiler and with several is the same.
+      const one = path.join(root, 'one');
+      const many = path.join(root, 'many');
+      const all = { aheadSeconds: 600, timeoutSeconds: 60, title: 'hello', notes: [], timeoutMs: 10 * 60_000 };
+      await s.export(one, { ...all, workers: 1 });
+      await s.export(many, { ...all, workers: 4 });
+      for (const f of ['functions.tsv', 'callgraph.txt', checksum.file, main.file]) {
+        expect(await fsp.readFile(path.join(many, ...f.split('/')), 'utf8'), f).toBe(await fsp.readFile(path.join(one, ...f.split('/')), 'utf8'));
+      }
+
       // A renamed function keeps its name in the saved project.
       const renamed = await s.rename(checksum.address, 'sum_of_bytes');
       expect(renamed).toMatchObject({ name: 'sum_of_bytes', nameSource: 'user', address: checksum.address });
@@ -256,6 +280,35 @@ describe('Ghidra sessions', () => {
       expect(again.info.analysedNow).toBe(false);
       expect(sessions.stats).toEqual({ analyses: 1, launches: 2 });
       expect((await again.listFunctions()).find((f) => f.address === checksum.address)?.name).toBe('sum_of_bytes');
+    } finally {
+      await sessions.dispose();
+    }
+  });
+
+  it.runIf(has('cpp') || has('msvc-cpp-pdb'))('gives a quick look, then replaces it with the full analysis and keeps the names given meanwhile', async () => {
+    const binary = has('cpp') ? fixture('cpp', 'shapes') : fixture('msvc-cpp-pdb', 'shapes');
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'decompilator-quick-'));
+    const store = new GhidraProjectStore(path.join(root, 'projects'), { logger });
+    const sessions = new GhidraSessions({ toolbox: toolbox(), resourcesDir: REPO, store, logger, processTimeoutMs: () => 20 * 60_000, idleMs: 0 });
+    try {
+      const sha = await sha256File(binary);
+      const input = { path: binary, name: path.basename(binary), extension: path.extname(binary) };
+      const steps: string[] = [];
+      const tools = await sessions.tools('shapes', undefined, undefined);
+      const quick = await sessions.openForRun(sha, input, tools, { quick: true, progress: { report: (u) => steps.push(u.message ?? '') } });
+      expect(quick.state.quick).toBe(true);
+      expect(quick.info.notes.join(' ')).toMatch(/Quick look/);
+      expect(steps.some((x) => x.startsWith('Ghidra, quick look: ')), 'names the step').toBe(true);
+      const f = (await quick.listFunctions()).find((x) => !x.thunk && x.name.includes('make_shape'));
+      expect(f, 'make_shape').toBeDefined();
+      await quick.rename(f?.address ?? '', 'shape_factory');
+
+      await sessions.finishAnalysis(sha, input, { timeoutMs: 20 * 60_000 });
+      expect(quick.open, 'the quick look is closed').toBe(false);
+      const full = await sessions.openForRun(sha, input, tools, { fullOnly: true });
+      expect(full.state.quick).toBeUndefined();
+      expect(sessions.stats.analyses).toBe(2);
+      expect((await full.listFunctions()).find((x) => x.address === f?.address)?.name).toBe('shape_factory');
     } finally {
       await sessions.dispose();
     }

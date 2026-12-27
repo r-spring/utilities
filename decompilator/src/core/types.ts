@@ -115,6 +115,11 @@ export interface HandlerEnvironment {
    * nothing. Implements `NativeSessions` from `src/core/native/session.ts`.
    */
   readonly nativeSessions?: import('./native/ghidraSession.js').GhidraSessions | undefined;
+  /**
+   * Native programs of at least this size first get a quick look; the host then runs the
+   * full analysis (`finishQuickLook`). Only for hosts that stay open for it.
+   */
+  readonly quickLookBytes?: number | undefined;
 }
 
 /** What is left of a layered run's limits, so archive handlers can stop early. */
@@ -139,6 +144,8 @@ export interface HandlerContext {
   env: HandlerEnvironment;
   /** The user asked to redo the work ("Decompile Again"): do not reuse saved analysis. */
   fresh?: boolean | undefined;
+  /** A quick look is welcome when the full analysis would take long (see `quickLookBytes`). */
+  quickLook?: boolean | undefined;
   /** Set in a layered run: the remaining limits for this run as a whole. */
   budget?: RunBudget | undefined;
 }
@@ -168,6 +175,17 @@ export interface ChildRequest {
   scan?: boolean | readonly string[] | undefined;
 }
 
+/** How much of a native program's code is decompiled. */
+export interface NativeCounts {
+  total: number;
+  decompiled: number;
+  failed: number;
+  /** Decompiled when their file is opened, or by "Decompile All Functions". */
+  pending: number;
+  /** Made from a quick look: the full analysis is still to come. */
+  quick: boolean;
+}
+
 /** Another file on disk that the user probably wants next. */
 export interface RelatedFile {
   path: string;
@@ -190,6 +208,7 @@ export type HandlerOutcome =
       children?: ChildRequest | undefined;
       /** Where the program really is, when this file only starts it. */
       related?: RelatedFile | undefined;
+      native?: NativeCounts | undefined;
     }
   | { ok: false; message: string; tool?: ToolInfo | undefined };
 

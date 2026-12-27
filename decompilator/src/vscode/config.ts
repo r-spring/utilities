@@ -2,6 +2,9 @@ import * as vscode from 'vscode';
 import type { ToolSettings } from '../core/toolchain/toolbox.js';
 import { DEFAULT_LAYER_LIMITS, type LayerLimits } from '../core/layers.js';
 
+/** "largePrograms": a full analysis of a smaller one is soon finished anyway. */
+const QUICK_LOOK_BYTES = 20 * 1024 * 1024;
+
 /** Settings, read fresh each time so changes apply without a reload. */
 export interface Config {
   tools: ToolSettings;
@@ -9,6 +12,10 @@ export interface Config {
   autoDownload: boolean;
   cacheMaxBytes: number;
   processTimeoutMs: number;
+  /** Native programs of at least this size get a quick look first; undefined: none do. */
+  quickLookBytes: number | undefined;
+  /** Time limit of the full analysis after a quick look. */
+  backgroundAnalysisMs: number;
   /** Layered runs ("Decompile Deeply", and the main files "Decompile" follows). */
   deep: { limits: LayerLimits; decompileNativeCode: boolean };
 }
@@ -40,6 +47,8 @@ export function readConfig(): Config {
     autoDownload: c.get<boolean>('toolchain.autoDownload', false),
     cacheMaxBytes: Math.max(50, Number.isFinite(cacheMb) ? cacheMb : 2048) * 1024 * 1024,
     processTimeoutMs: Math.max(1, Number.isFinite(timeoutMin) ? timeoutMin : 30) * 60 * 1000,
+    quickLookBytes: { largePrograms: QUICK_LOOK_BYTES, always: 0, never: undefined }[c.get<'largePrograms' | 'always' | 'never'>('quickLook', 'largePrograms')],
+    backgroundAnalysisMs: num(c, 'backgroundAnalysisMinutes', 360, 1, 7 * 24 * 60) * 60 * 1000,
     deep: {
       limits: {
         ...DEFAULT_LAYER_LIMITS,

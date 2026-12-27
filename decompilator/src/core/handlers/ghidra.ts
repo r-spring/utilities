@@ -2,14 +2,16 @@ import * as path from 'node:path';
 import type { Availability, Handler, HandlerContext, HandlerEnvironment, HandlerOutcome, ToolInfo } from '../types.js';
 import { UserError } from '../types.js';
 import type { Lookup } from '../toolchain/toolbox.js';
-import { ANALYSED_SCRIPT, BRIDGE_SCRIPT, ghidraScriptDir } from '../native/ghidraLaunch.js';
+import { GHIDRA_SCRIPTS, ghidraScriptDir } from '../native/ghidraLaunch.js';
 import { GhidraProjectStore } from '../native/ghidraProject.js';
 import { findProgramBehind } from '../native/launcher.js';
 import { readNativeTraits } from '../detect/native.js';
 import { GhidraSessions } from '../native/ghidraSession.js';
+import { decompileWorkers } from '../native/resources.js';
 import { availabilityOf, exists, extensionForFormat, toolInfo } from './common.js';
 
-export { ghidraMaxMemory, ghidraScriptDir } from '../native/ghidraLaunch.js';
+export { ghidraScriptDir } from '../native/ghidraLaunch.js';
+export { ghidraMaxMemory } from '../native/resources.js';
 export { stagePdb } from '../native/ghidraProject.js';
 
 /** Seconds Ghidra may spend on one function before it moves on. */
@@ -52,7 +54,7 @@ export class GhidraHandler implements Handler {
   }
 
   async available(env: HandlerEnvironment): Promise<Availability> {
-    for (const script of [ANALYSED_SCRIPT, BRIDGE_SCRIPT]) {
+    for (const script of GHIDRA_SCRIPTS) {
       const file = path.join(ghidraScriptDir(env.resourcesDir), script);
       if (!(await exists(file))) return { available: false, reason: `The Ghidra script is missing from the extension (${file}).` };
     }
@@ -85,12 +87,14 @@ export class GhidraHandler implements Handler {
         processTimeoutMs: () => processTimeoutMs,
         idleMs: 0,
       });
+    const quickBytes = shared && ctx.quickLook ? ctx.env.quickLookBytes : undefined;
+    const quick = quickBytes !== undefined && ctx.input.size >= quickBytes;
     try {
       const session = await sessions.openForRun(
         ctx.input.sha256,
         { path: ctx.input.path, name: ctx.input.name, extension: extensionForFormat(ctx.format.id, ctx.input.name) },
         { ghidra, java },
-        { fresh: ctx.fresh === true, signal: ctx.signal, progress: ctx.progress },
+        { fresh: ctx.fresh === true, quick, fullOnly: !quick, signal: ctx.signal, progress: ctx.progress },
       );
       const related = await readNativeTraits(ctx.input.path)
         .then((traits) => findProgramBehind(ctx.input.path, session.info.functionCount, traits))
@@ -98,6 +102,7 @@ export class GhidraHandler implements Handler {
       ctx.progress.report({ message: 'Ghidra: decompiling main and the named functions…' });
       const summary = await session.export(ctx.outDir, {
         aheadSeconds: AHEAD_SECONDS,
+        workers: decompileWorkers(),
         timeoutSeconds: FUNCTION_TIMEOUT_SECONDS,
         title: ctx.input.name,
         notes: related ? [related.reason, ...session.info.notes] : session.info.notes,
@@ -116,7 +121,8 @@ export class GhidraHandler implements Handler {
       logger.info(
         `${ctx.input.name}: ${summary.total} functions, ${summary.decompiled} decompiled, ${summary.failed} failed, ${summary.pending} when opened (${session.info.analysedNow ? 'analysed now' : 'saved analysis reused'})`,
       );
-      return { ok: true, primary, language: primary.endsWith('.c') ? 'c' : 'markdown', warnings, tool, related };
+      const native = { total: summary.total, decompiled: summary.decompiled, failed: summary.failed, pending: summary.pending, quick: session.state.quick === true };
+      return { ok: true, primary, language: primary.endsWith('.c') ? 'c' : 'markdown', warnings, tool, related, native };
     } catch (err) {
       if (ctx.signal.aborted) return { ok: false, message: 'Cancelled.', tool };
       if (err instanceof UserError) return { ok: false, message: err.message, tool };

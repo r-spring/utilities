@@ -65,7 +65,7 @@ export async function describeCall(svc: AiService, name: string, input: ToolInpu
       },
     };
   }
-  const action = name === 'rename_function' ? 'rename a function in its analysis of' : 'analyse';
+  const action = name === 'rename_function' ? 'rename a function in its analysis of' : name === 'decompile_all_functions' ? 'decompile every function of' : 'analyse';
   return {
     invocation: `Decompilator: ${def.title.toLowerCase()} (${base})`,
     confirm: {

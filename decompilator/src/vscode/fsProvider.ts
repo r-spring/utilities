@@ -55,6 +55,11 @@ export class CacheFileSystemProvider implements vscode.FileSystemProvider {
     this.emitter.fire([{ type: vscode.FileChangeType.Deleted, uri }]);
   }
 
+  /** Tell open editors that these files have new content. */
+  notifyChanged(uris: readonly vscode.Uri[]): void {
+    if (uris.length > 0) this.emitter.fire(uris.map((uri) => ({ type: vscode.FileChangeType.Changed, uri })));
+  }
+
   private async resolve(uri: vscode.Uri): Promise<string> {
     const parts = uri.path.split('/').filter(Boolean);
     const [sha, handler, ...rest] = parts;

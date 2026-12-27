@@ -1,9 +1,9 @@
 import * as fs from 'node:fs/promises';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import { runProcess } from '../process/run.js';
 import type { ResolvedTool } from '../toolchain/toolbox.js';
 import { type Logger, UserError } from '../types.js';
+import { gcThreads, ghidraMaxMemory } from './resources.js';
 
 /**
  * How Ghidra is started: the way its `analyzeHeadless` launcher starts it, but with
@@ -18,10 +18,13 @@ export function ghidraScriptDir(resourcesDir: string): string {
   return path.join(resourcesDir, 'scripts', 'ghidra');
 }
 
+/** Runs after the import, before the analysis. */
+export const BEFORE_SCRIPT = 'DecompilatorBefore.java';
 /** Runs after analysis, before the project is saved. */
 export const ANALYSED_SCRIPT = 'DecompilatorAnalysed.java';
 /** Keeps a program open and answers requests (see the script's header). */
 export const BRIDGE_SCRIPT = 'DecompilatorBridge.java';
+export const GHIDRA_SCRIPTS = [BEFORE_SCRIPT, ANALYSED_SCRIPT, BRIDGE_SCRIPT];
 
 /**
  * The VM arguments in Ghidra 11.x and 12.x `support/launch.properties` that every
@@ -67,7 +70,7 @@ export async function ghidraLaunch(
     throw new UserError(`This Ghidra installation is incomplete: ${utilityJar} is missing.`);
   }
   const scriptsDir = ghidraScriptDir(resourcesDir);
-  for (const script of [ANALYSED_SCRIPT, BRIDGE_SCRIPT]) {
+  for (const script of GHIDRA_SCRIPTS) {
     try {
       await fs.access(path.join(scriptsDir, script));
     } catch {
@@ -82,8 +85,7 @@ export function headlessArgs(launch: GhidraLaunch, tempDir: string, rest: readon
   return [
     ...launch.vmArgs,
     `-Xmx${ghidraMaxMemory(process.env)}`,
-    '-XX:ParallelGCThreads=2',
-    '-XX:CICompilerCount=2',
+    `-XX:ParallelGCThreads=${gcThreads()}`,
     '-Djava.awt.headless=true',
     `-Djava.io.tmpdir=${tempDir}`,
     '-cp',
@@ -117,15 +119,6 @@ async function ghidraVmArgs(java: string, home: string, cwd: string, logger: Log
   if (r.ok && lines.some((l) => l.includes('GhidraClassLoader'))) return lines;
   logger.warn(`Ghidra's LaunchSupport did not list its VM arguments (exit ${r.exitCode ?? '?'}); using the defaults.`);
   return FALLBACK_VMARGS;
-}
-
-/** The heap size Ghidra gets: GHIDRA_HEADLESS_MAXMEM or GHIDRA_MAXMEM when set, else 2 GB (4 GB on large machines). */
-export function ghidraMaxMemory(env: NodeJS.ProcessEnv, totalMem: number = os.totalmem()): string {
-  for (const key of ['GHIDRA_HEADLESS_MAXMEM', 'GHIDRA_MAXMEM']) {
-    const v = env[key]?.trim();
-    if (v && /^\d+[kKmMgG]?$/.test(v)) return v;
-  }
-  return totalMem >= 16 * 2 ** 30 ? '4G' : '2G';
 }
 
 /** The last few lines of a log that match `pattern`, on one line. */

@@ -14,10 +14,10 @@
 // - With the argument "rtti:<seconds>" (a C++ program without debug information), first
 //   makes functions of the code that vtables point at, then runs Ghidra's
 //   RecoverClassesFromRTTIScript, which names classes, their virtual functions and
-//   vtables from the run-time type information. It is stopped after that many seconds,
-//   keeping what it named until then. A failure there is reported, not fatal.
+//   vtables from the run-time type information. It is stopped after that many seconds, or
+//   after as long as the analysis took. A failure there is reported, not fatal.
 //   Then the virtual functions it left unnamed are put in their classes by reading the
-//   vtables and typeinfo objects directly (Itanium C++ ABI: gcc and clang).
+//   vtables and type information directly, which takes seconds.
 // - Rust: a crate namespace with a hash that sits next to the same crate without one
 //   (both manglings in one program) is merged into it.
 // - Prints "#DECOMPILATOR-NOTE <TAB> text" for what it did, and
@@ -26,10 +26,12 @@
 //
 // @category Decompilator
 
+import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -107,13 +109,13 @@ public class DecompilatorAnalysed extends GhidraScript {
 		}
 		if (rtti) {
 			int before = functionsInClasses(program);
-			recoverClasses(rttiSeconds);
+			recoverClasses(Math.min(rttiSeconds, secondsSoFar()));
 			int tx2 = program.startTransaction("Decompilator: vtables");
 			try {
 				step("vtable names", () -> {
-					int n = nameVtableFunctions(program);
+					int n = nameVtableFunctions(program) + nameVftableFunctions(program);
 					if (n > 0) {
-						note(n + " virtual functions put in their classes from the vtables (RTTI recovery had left them unnamed).");
+						note(n + " virtual functions put in their classes from the vtables.");
 					}
 				});
 			}
@@ -193,6 +195,15 @@ public class DecompilatorAnalysed extends GhidraScript {
 			limited.cancel(); // stops its timer
 			monitor = outer;
 		}
+	}
+
+	/**
+	 * How long the import and the analysis took (this process does nothing else), at least a
+	 * minute. Class recovery gets no more than that: it names nothing before its very end, and
+	 * on a program with many classes it would otherwise use its whole limit for nothing.
+	 */
+	private static int secondsSoFar() {
+		return (int) Math.max(60, ManagementFactory.getRuntimeMXBean().getUptime() / 1000);
 	}
 
 	/** Functions with a body that sit in a class. */
@@ -805,6 +816,132 @@ public class DecompilatorAnalysed extends GhidraScript {
 			}
 		}
 		return named;
+	}
+
+	// ---------------------------------------------------------------------------------
+	// C++: vtable functions into their classes (Microsoft's compiler)
+	// ---------------------------------------------------------------------------------
+
+	private static final int MAX_BASES = 1024;
+
+	/** A Microsoft vtable: its class and, as addresses of type descriptors, that class and its bases. */
+	private static final class Vftable {
+		Address at;
+		Namespace cls;
+		long type;
+		Set<Long> bases;
+	}
+
+	/**
+	 * Ghidra's RTTI analyser labels every "vftable" in its class. The pointer before the table
+	 * leads to the class's list of base classes. An inherited function is in the tables of all
+	 * the derived classes too: it belongs to the class that is a base of all the others that
+	 * have it. A function without such a class (identical code of unrelated classes, merged by
+	 * the linker) is left alone.
+	 */
+	private int nameVftableFunctions(Program program) throws Exception {
+		int ps = program.getDefaultPointerSize();
+		if (ps != 4 && ps != 8) {
+			return 0;
+		}
+		Memory memory = program.getMemory();
+		AddressSpace space = program.getAddressFactory().getDefaultAddressSpace();
+		List<Vftable> tables = new ArrayList<>();
+		Set<Address> starts = new HashSet<>();
+		SymbolIterator symbols = program.getSymbolTable().getSymbolIterator("vftable*", true);
+		while (symbols.hasNext()) {
+			monitor.checkCancelled();
+			Symbol s = symbols.next();
+			if (s.getParentNamespace().isGlobal() || !starts.add(s.getAddress())) {
+				continue;
+			}
+			Vftable t = new Vftable();
+			t.at = s.getAddress();
+			t.cls = s.getParentNamespace();
+			if (readBases(program, memory, space, ps, t)) {
+				tables.add(t);
+			}
+		}
+		Map<Address, List<Vftable>> having = new HashMap<>();
+		Map<Address, Integer> slotOf = new HashMap<>();
+		for (Vftable t : tables) {
+			monitor.checkCancelled();
+			for (int slot = 0; slot < 1024; slot++) {
+				Address at = t.at.add((long) slot * ps);
+				if (slot > 0 && starts.contains(at)) {
+					break;
+				}
+				Address target;
+				try {
+					target = space.getAddress(word(memory, at, ps));
+				}
+				catch (Exception e) {
+					break;
+				}
+				MemoryBlock blk = memory.getBlock(target);
+				if (blk == null || !blk.isExecute()) {
+					break;
+				}
+				having.computeIfAbsent(target, k -> new ArrayList<>()).add(t);
+				slotOf.putIfAbsent(target, slot + 1);
+			}
+		}
+		int named = 0;
+		FunctionManager fm = program.getFunctionManager();
+		for (Map.Entry<Address, List<Vftable>> e : having.entrySet()) {
+			monitor.checkCancelled();
+			Function f = fm.getFunctionAt(e.getKey());
+			if (f == null || f.getSymbol().getSource() != SourceType.DEFAULT) {
+				continue;
+			}
+			Vftable owner = null;
+			for (Vftable t : e.getValue()) {
+				if (owner == null || t.bases.size() < owner.bases.size()) {
+					owner = t;
+				}
+			}
+			long type = owner.type;
+			if (!e.getValue().stream().allMatch(t -> t.bases.contains(type))) {
+				continue;
+			}
+			try {
+				f.setParentNamespace(owner.cls);
+				f.setName("vfunction" + slotOf.get(e.getKey()), SourceType.ANALYSIS);
+				named++;
+			}
+			catch (Exception ex) {
+				// a name already taken in the class: leave this one
+			}
+		}
+		return named;
+	}
+
+	/**
+	 * vftable[-1] -> complete object locator { signature, offset, cdOffset, type, hierarchy };
+	 * hierarchy { signature, attributes, count, array }; array -> base { type, ... }, the class
+	 * itself first. All are 32-bit: addresses in a 32-bit program, else offsets from the image base.
+	 */
+	private static boolean readBases(Program program, Memory memory, AddressSpace space, int ps, Vftable t) {
+		long image = ps == 8 ? program.getImageBase().getOffset() : 0;
+		try {
+			Address locator = space.getAddress(word(memory, t.at.subtract(ps), ps));
+			t.type = image + word(memory, locator.add(12), 4);
+			Address hierarchy = space.getAddress(image + word(memory, locator.add(16), 4));
+			long count = word(memory, hierarchy.add(8), 4);
+			if (count < 1 || count > MAX_BASES) {
+				return false;
+			}
+			Address array = space.getAddress(image + word(memory, hierarchy.add(12), 4));
+			t.bases = new HashSet<>();
+			for (long i = 0; i < count; i++) {
+				Address base = space.getAddress(image + word(memory, array.add(4 * i), 4));
+				t.bases.add(image + word(memory, base, 4));
+			}
+			return t.bases.contains(t.type);
+		}
+		catch (Exception e) {
+			return false;
+		}
 	}
 
 	private static Namespace classNamespace(Program program, String name) throws Exception {

@@ -6,7 +6,8 @@ import { PDB_NOTE_START, findSiblingPdb, readNativeTraits, type NativeTraits } f
 import { describeRunFailure, runProcess } from '../process/run.js';
 import { withLock } from '../toolchain/lock.js';
 import { type Logger, type ProgressReporter, UserError, nullLogger } from '../types.js';
-import { ANALYSED_SCRIPT, type GhidraLaunch, ghidraEnv, headlessArgs, logTail } from './ghidraLaunch.js';
+import { AnalysisProgress, clock } from './analysisProgress.js';
+import { ANALYSED_SCRIPT, BEFORE_SCRIPT, type GhidraLaunch, ghidraEnv, headlessArgs, logTail } from './ghidraLaunch.js';
 
 /**
  * Analysed Ghidra projects, one per program, keyed by the file's SHA-256:
@@ -44,6 +45,10 @@ export interface ProjectState {
   warnings: string[];
   /** What the file carries and what that means for names (detection notes). */
   notes: string[];
+  /** A quick look: a lighter analysis, to be replaced by the full one. */
+  quick?: boolean | undefined;
+  /** Functions renamed in a session (address -> name), so that a full analysis can take them over. */
+  renames?: Record<string, string> | undefined;
 }
 
 export class GhidraProjectStore {
@@ -89,6 +94,8 @@ export class GhidraProjectStore {
         functionCount: Number(s.functionCount ?? 0),
         warnings: Array.isArray(s.warnings) ? s.warnings.filter((w): w is string => typeof w === 'string') : [],
         notes: Array.isArray(s.notes) ? s.notes.filter((w): w is string => typeof w === 'string') : [],
+        ...(s.quick === true ? { quick: true } : {}),
+        ...(s.renames && typeof s.renames === 'object' ? { renames: Object.fromEntries(Object.entries(s.renames).filter(([, v]) => typeof v === 'string')) } : {}),
       };
       await fs.access(path.join(this.projectDir(state), `${PROJECT_NAME}.gpr`));
       return state;
@@ -168,7 +175,15 @@ export class GhidraProjectStore {
   }
 }
 
+/** Said in the results of a quick look. */
+export const QUICK_NOTE =
+  'Quick look: made with a lighter analysis, so some functions, names, types and switch statements are missing or less exact. The full analysis replaces this result when it is finished.';
+
 export interface AnalyseOptions {
+  /** Leave out the analysers that take long, for a first result; see DecompilatorBefore.java. */
+  quick?: boolean | undefined;
+  /** Called with the finished analysis, just before it replaces the saved one. */
+  beforeSave?: ((state: ProjectState) => Promise<void>) | undefined;
   launch: GhidraLaunch;
   store: GhidraProjectStore;
   sha256: string;
@@ -215,24 +230,31 @@ export async function analyseIntoProject(o: AnalyseOptions): Promise<ProjectStat
   const errors: string[] = [];
   const extraNotes: string[] = [];
   let shown = 0;
+  const steps = new AnalysisProgress(o.progress, o.quick ? 'Ghidra, quick look: ' : 'Ghidra: ');
   // A C++ program without debug information (or whose PDB is not here): name its classes
   // from the run-time type information, in at most half the time left after the analysis.
-  const rtti = wantsClassRecovery(traits, pdbNote !== undefined);
+  const rtti = o.quick !== true && wantsClassRecovery(traits, pdbNote !== undefined);
   const rttiSeconds = Math.max(30, Math.floor(o.timeoutMs / 4000));
   const onLine = lineHandler((line) => {
+    const at = /#DECOMPILATOR-STEP\t(\w+)\t(\d+)/.exec(line);
+    if (at) {
+      const before = steps.onStep(at[1] ?? '', Number(at[2]));
+      if (before) logger.debug(`ghidra: ${before.finished}: ${clock(before.ms)}`);
+      return;
+    }
     const rttiFailed = /#DECOMPILATOR-RTTI-FAILED\t(.*)$/.exec(line);
     if (rttiFailed) {
       warnings.push(`Recovering C++ classes from their run-time type information failed: ${(rttiFailed[1] ?? '').slice(0, 300)}`);
       return;
     }
     if (/#DECOMPILATOR-RTTI-TIMEOUT\t/.test(line)) {
-      warnings.push(`Recovering C++ classes was stopped after ${rttiSeconds} s; the classes found until then are named. A higher "decompilator.processTimeoutMinutes" and "Decompile Again" give it more time.`);
+      extraNotes.push('This program has many C++ classes: they and their virtual functions are named, constructors and data fields are not (Ghidra would need much longer for those).');
       return;
     }
     const recovered = /#DECOMPILATOR-RTTI\t(\d+)/.exec(line);
     if (recovered) {
       if (Number(recovered[1]) > 0) {
-        extraNotes.push(`${Number(recovered[1])} functions were put in their C++ classes from the run-time type information (Ghidra's RecoverClassesFromRTTIScript).`);
+        extraNotes.push(`${Number(recovered[1])} functions were put in their C++ classes from the run-time type information.`);
       }
       return;
     }
@@ -254,11 +276,11 @@ export async function analyseIntoProject(o: AnalyseOptions): Promise<ProjectStat
     }
     if (/analysis.*timed out|timed out.*analy/i.test(line)) timedOut = true;
     if (/\bERROR\b/.test(line) && errors.length < 8) errors.push(line.replace(/^.*?\bERROR\b\s*/, '').trim());
-    if (/INFO\s+(ANALYZING|Analysis)|REPORT: Analysis/.test(line)) o.progress?.report({ message: 'Ghidra: analysing (this can take minutes)…' });
+    // The time each analyser took, from Ghidra's summary at the end.
+    if (/^\s+\S.*\s\d+\.\d+ secs\s*$/.test(line)) logger.debug(`ghidra: ${line.trim().replace(/\s{2,}/g, ' ')}`);
     if (line.trim()) logger.trace(`ghidra: ${line}`);
   });
 
-  o.progress?.report({ message: 'Ghidra: importing and analysing (this can take minutes)…' });
   const t0 = Date.now();
   const r = await runProcess(launch.java.path, {
     args: headlessArgs(launch, o.tempDir, [
@@ -268,6 +290,9 @@ export async function analyseIntoProject(o: AnalyseOptions): Promise<ProjectStat
       staged,
       '-scriptPath',
       launch.scriptsDir,
+      '-preScript',
+      BEFORE_SCRIPT,
+      ...(o.quick ? ['quick'] : []),
       '-postScript',
       ANALYSED_SCRIPT,
       ...(rtti ? [`rtti:${rttiSeconds}`] : []),
@@ -283,7 +308,7 @@ export async function analyseIntoProject(o: AnalyseOptions): Promise<ProjectStat
     onStdout: onLine,
     onStderr: onLine,
     logger,
-  });
+  }).finally(() => steps.stop());
   const failed = r.cancelled || functionCount < 0 || !(await isFile(path.join(projectDir, `${PROJECT_NAME}.gpr`)));
   if (failed) {
     await fs.rm(projectDir, { recursive: true, force: true }).catch(() => undefined);
@@ -311,7 +336,10 @@ export async function analyseIntoProject(o: AnalyseOptions): Promise<ProjectStat
     warnings,
     // The missing PDB is said once, by stagePdb, with what to do about it.
     notes: [...(pdbNote ? [pdbNote] : []), ...(traits?.notes ?? []).filter((n) => !pdbNote || !n.startsWith(PDB_NOTE_START)), ...extraNotes],
+    ...(o.quick ? { quick: true } : {}),
   };
+  if (o.quick) state.notes.unshift(QUICK_NOTE);
+  await o.beforeSave?.(state);
   await store.save(state);
   await store.removeOldProjects(state);
   return state;

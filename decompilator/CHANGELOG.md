@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+- **Decompile All Functions.** A new action on a native program decompiles every
+  function, so that you can search all of it. It runs many decompilers side by
+  side; you can keep reading, cancel it, and go on later. AI agents get it as
+  `decompile_all_functions`.
+- **A quick look at large programs.** A program of 20 MB or more opens after a
+  lighter analysis, while the full one runs in the background and then replaces
+  the result. Names you gave to functions are kept. The setting
+  `decompilator.quickLook` turns it off, or on for every program.
+- **C++ classes in Windows programs come quickly and reliably.** Decompilator now
+  reads them from the program's own type tables, in seconds. Ghidra's own class
+  recovery could use up its whole time limit on a program with many classes and
+  name nothing; it now gets no more time than the analysis took.
+- **You see what Ghidra is doing**: the step, how long it has taken, and how many
+  functions are found so far, instead of "this can take minutes".
+- **Ghidra uses more of a large computer**: many decompilers at once, and up to
+  16 GB of memory when that much is free (it was 4 GB).
+- Writing the result of a program with many functions is much faster, and its
+  `index.md` lists the first 5,000 functions; `functions.tsv` has them all.
+
 ## 0.6.0 (2026-12-27)
 
 - **A launcher sends you to the real program.** Many Windows applications are a

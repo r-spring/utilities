@@ -6,6 +6,8 @@ An agent gets seven tools: `identify`, `decompile` (it follows nested layers;
 `decompile` returns a result id; the other tools take it.
 
 For native programs it also gets `list_functions`, `decompile_function`,
+`decompile_all_functions` (works for up to `seconds`, then says how many are
+left; call it again to go on, then `search` covers the whole program),
 `function_xrefs` (callers and callees), `list_strings` and `rename_function`.
 They use the same kept-open Ghidra session as the editor (see Native programs):
 the first call on a program analyses it, later calls take seconds, and a rename

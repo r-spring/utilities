@@ -2,7 +2,7 @@ import * as fs from 'node:fs/promises';
 import type { Dirent, Stats } from 'node:fs';
 import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import type { Attempt, ChildRequest, FormatMatch, Logger, RelatedFile, ToolInfo } from './types.js';
+import type { Attempt, ChildRequest, FormatMatch, Logger, NativeCounts, RelatedFile, ToolInfo } from './types.js';
 import type { LayersRecord } from './layers.js';
 import { nullLogger } from './types.js';
 import { sha256File } from './util/hash.js';
@@ -45,6 +45,8 @@ export interface ResultRecord {
   children?: ChildRequest | undefined;
   /** The file that holds the real program, when this one only starts it. */
   related?: RelatedFile | undefined;
+  /** Native programs: how much of the code is decompiled. */
+  native?: NativeCounts | undefined;
 }
 
 export interface CacheEntry {
@@ -265,6 +267,16 @@ export class ResultCache {
         await rmWithRetry(partial).catch((err: unknown) => this.logger.warn(`could not remove ${partial}: ${(err as Error).message}`));
       },
     };
+  }
+
+  /** Change facts about a saved result whose files were added to. Does nothing when it is gone. */
+  async update(entry: CacheEntry, change: Pick<ResultRecord, 'stats' | 'native'>): Promise<void> {
+    const now = await this.get(entry.sha256, entry.handlerId);
+    if (!now) return;
+    const file = path.join(now.dir, 'result.json');
+    const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+    await fs.writeFile(tmp, `${JSON.stringify({ ...now.record, ...change }, null, 2)}\n`);
+    await renameWithRetry(tmp, file);
   }
 
   async remove(sha: string, handlerId: string): Promise<void> {

@@ -88,7 +88,10 @@ export class ResultsTreeProvider implements vscode.TreeDataProvider<Node> {
   readonly onDidChangeTreeData = this.emitter.event;
   private readonly nodes = new Map<string, ResultNode>();
 
-  constructor(private readonly cache: ResultCache) {}
+  constructor(
+    private readonly cache: ResultCache,
+    private readonly isFinishing: (entry: CacheEntry) => boolean = () => false,
+  ) {}
 
   refresh(): void {
     this.emitter.fire(undefined);
@@ -134,6 +137,7 @@ export class ResultsTreeProvider implements vscode.TreeDataProvider<Node> {
           new InfoNode(element, `Launcher only: decompile ${related.name}`, { command: 'decompilator.decompile', title: 'Decompile', arguments: [vscode.Uri.file(related.path)] }, 'rocket', related.reason),
         );
       }
+      children.push(...this.nativeNodes(element));
       const layers = await this.layersOf(element);
       if (layers) children.push(...(await this.layerChildren(element, element, layers, layers.nodes[0])), ...this.summary(element, layers));
       children.push(...(await this.files(element, element, '')));
@@ -150,6 +154,25 @@ export class ResultsTreeProvider implements vscode.TreeDataProvider<Node> {
       return children;
     }
     return this.files(element.result, element, element.rel);
+  }
+
+  /** What is still to come for a native program: the full analysis, and functions not decompiled yet. */
+  private nativeNodes(element: ResultNode): Node[] {
+    const { native } = element.entry.record;
+    const out: Node[] = [];
+    if (native?.quick) {
+      out.push(
+        this.isFinishing(element.entry)
+          ? new InfoNode(element, 'Quick look: the full analysis is running (click to stop it)', { command: 'decompilator.results.stopAnalysis', title: 'Stop the Full Analysis', arguments: [element] }, 'loading~spin', 'This result was made with a lighter analysis. The full one replaces it when it is finished; the status bar shows how far it is.')
+          : new InfoNode(element, 'Quick look: run the full analysis', { command: 'decompilator.results.finishAnalysis', title: 'Run the Full Analysis', arguments: [element] }, 'beaker', 'This result was made with a lighter analysis: some functions, names, types and switch statements are missing or less exact.'),
+      );
+    }
+    if (native && native.pending > 0) {
+      out.push(
+        new InfoNode(element, `Decompile the other ${native.pending.toLocaleString('en-US')} functions`, { command: 'decompilator.results.decompileAll', title: 'Decompile All Functions', arguments: [element] }, 'run-all', 'A function is decompiled when you open it. Decompile them all to search the whole program.'),
+      );
+    }
+    return out;
   }
 
   private async layerChildren(root: ResultNode, parent: ResultNode | LayerTreeNode, layers: LayersRecord, layer: LayerNode | undefined): Promise<Node[]> {
@@ -226,7 +249,7 @@ export class ResultsTreeProvider implements vscode.TreeDataProvider<Node> {
       const item = new vscode.TreeItem(r.source.name, vscode.TreeItemCollapsibleState.Collapsed);
       item.id = `result:${element.key}`;
       item.description = r.handler.displayName;
-      item.contextValue = r.primary ? 'decompilatorResult.withPrimary' : 'decompilatorResult';
+      item.contextValue = `decompilatorResult${r.primary ? '.withPrimary' : ''}${(r.native?.pending ?? 0) > 0 ? '.pendingFunctions' : ''}`;
       item.iconPath = new vscode.ThemeIcon(r.warnings.length > 0 ? 'warning' : 'file-binary');
       const tip = new vscode.MarkdownString(undefined, false);
       tip.appendMarkdown(`**${escapeMd(r.source.name)}**\n\n`);

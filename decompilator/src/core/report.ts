@@ -152,6 +152,13 @@ export function renderRunReport(record: ResultRecord): string {
     for (const w of record.warnings) out.push(`- ${w}`);
     out.push('');
   }
+  if (record.native) {
+    const { total, decompiled, pending, quick } = record.native;
+    const n = (x: number): string => x.toLocaleString('en-US');
+    out.push('## Functions', '', `${n(decompiled)} of ${n(total)} functions are decompiled.${pending > 0 ? ' The others are decompiled when you open them, or all at once with "Decompile All Functions".' : ''}`);
+    if (quick) out.push('', 'This is a quick look, made with a lighter analysis. The full analysis replaces it when it is finished.');
+    out.push('');
+  }
   if (record.related) out.push('## Where the program is', '', `${record.related.reason} Path: \`${record.related.path}\``, '');
   out.push('## Handlers tried', '', ...renderAttempts(record.attempts), '');
   return out.join('\n');

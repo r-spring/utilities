@@ -58,7 +58,8 @@ Licences and sources of every tool: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENS
 | Decompilator: Show Log | Open the "Decompilator" log |
 
 In the Decompilator view, each result also has Open Main File, Show Run
-Details, Add to Workspace (for Search), Decompile Again and Delete Result.
+Details, Add to Workspace (for Search), Decompile Again and Delete Result; a
+native program with functions not decompiled yet has Decompile All Functions.
 
 ## Settings
 
@@ -73,6 +74,8 @@ Details, Add to Workspace (for Search), Decompile Again and Delete Result.
 | `decompilator.deep.maxDepth`, `.maxFiles`, `.maxSizeMB` | `6`, `300`, `4096` | How deep **Decompile Deeply** goes, how many files it decompiles, how much it may write |
 | `decompilator.deep.maxMinutes`, `.maxMinutesPerFile` | `45`, `20` | Time limits for one layered run and for one file in it |
 | `decompilator.deep.decompileNativeCode` | `false` | Let **Decompile Deeply** send native programs found inside other files to Ghidra |
+| `decompilator.quickLook` | `largePrograms` | Show a first result of a native program early and run Ghidra's full analysis in the background: programs of 20 MB and more, `always`, or `never` |
+| `decompilator.backgroundAnalysisMinutes` | `360` | Time limit for that full analysis |
 | `decompilator.security.confirmExternalProcess` | `true` | Ask before an external program runs, naming the tool and the file |
 | `decompilator.cache.maxSizeMB` | `2048` | Size limit for saved results; the least recently used go first |
 | `decompilator.processTimeoutMinutes` | `30` | Time limit for one external program |

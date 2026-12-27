@@ -82,6 +82,27 @@ run. The first run decompiles `main` and then as many functions as fit in 30
 seconds, named ones first; the rest are marked "pending" in the index and are
 decompiled when you open their file from the Decompilator view. Each function
 gets up to 60 seconds; the ones that fail or time out are marked in the index.
+**Decompile All Functions** on the result does all of them at once, so that you
+can search the whole program. You can go on reading, cancel it, and start it
+again later: it goes on where it stopped.
+
+**Quick look.** The full analysis of a large program takes long, so a program of
+20 MB or more first gets a lighter one (`decompilator.quickLook`). You read that
+result while the full analysis runs in the background, with its step and time in
+the status bar. The quick look leaves out the analysers that refine a program,
+such as those for switch statements, local variables and C++ classes, so some
+functions, names and types are missing or less exact. When the full analysis is finished it
+replaces the result, and names you gave to functions are kept. It is a complete
+analysis from the start: the result is the same as without a quick look. You can
+stop it, and start it again, from the result in the Decompilator view.
+
+**How much of the computer it uses.** Ghidra analyses on about one processor
+core; there is no way to spread one analysis over more. Decompiling functions
+does spread: Decompilator runs up to 16 decompilers side by side, and leaves two
+cores and the memory other programs use alone. Ghidra's memory limit is 2 GB on a
+small computer, 4 GB from 16 GB up, and at most 16 GB: a quarter of all memory,
+and no more than half of what is free. `GHIDRA_HEADLESS_MAXMEM` (for example
+`24G`) sets it yourself.
 
 CI compiles small C, C++, Go and Rust programs and decompiles them with the
 downloaded Ghidra 12.2 on Windows (MSVC, with and without a PDB), macOS (clang)

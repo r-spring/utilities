@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sessionProvider, type ApiSession, type ApiSessions } from '../../src/core/ai/index.js';
 import type { ApiDecompiled, ApiFunction } from '../../src/core/ai/sessionAdapter.js';
+import { sha256File } from '../../src/core/util/hash.js';
 import { buildElf } from '../helpers/binaries.js';
 import { tempDir, writeFile } from '../helpers/tmp.js';
 import { aiHarness, text } from './helpers.js';
@@ -68,7 +69,7 @@ function fakeSessions() {
       return Promise.resolve(session);
     },
   };
-  return { sessions, opens };
+  return { sessions, opens, session };
 }
 
 async function setup() {
@@ -83,6 +84,34 @@ describe('the native session adapter', () => {
   it('offers every function tool, rename included', async () => {
     const { svc } = await setup();
     expect(svc.definitions().map((d) => d.name)).toEqual(expect.arrayContaining(['list_functions', 'decompile_function', 'function_xrefs', 'list_strings', 'rename_function']));
+  });
+
+  it('decompiles the functions a saved result left pending', async () => {
+    const { svc, elf, fake } = await setup();
+    expect(text(await svc.call('decompile_all_functions', { path: elf }))).toContain('has no saved result yet: run decompile on it first');
+    const { cache } = svc.ctx;
+    const sha256 = await sha256File(elf);
+    const w = await cache.begin(sha256, 'native-ghidra');
+    await w.commit({
+      schema: 1,
+      source: { path: elf, name: 'hello', size: 1, sha256, mtimeMs: 0 },
+      format: { id: 'elf', label: 'Linux program', confidence: 1, details: {}, evidence: 'test' },
+      handler: { id: 'native-ghidra', displayName: 'Ghidra' },
+      tool: null,
+      primary: null,
+      language: null,
+      warnings: [],
+      attempts: [],
+      timings: { startedAt: '', finishedAt: '', hashMs: 0, detectMs: 0, runMs: 0 },
+      stats: { files: 0, bytes: 0 },
+      native: { total: 3, decompiled: 1, failed: 0, pending: 2, quick: false },
+      extensionVersion: 'test',
+    });
+    const all = { total: 3, decompiled: 2, failed: 1, pending: 0, primary: null };
+    Object.assign(fake.session, { fill: () => Promise.resolve(all), fillSave: () => Promise.resolve(all), keep: <T>(fn: () => Promise<T>) => fn() });
+    const out = text(await svc.call('decompile_all_functions', { path: elf, seconds: 10 }));
+    expect(out).toContain('2 of 3 functions decompiled, 1 failed, 0 left.');
+    expect(out).toContain('Everything is decompiled');
   });
 
   it('lists functions by their full names, filtered and paged', async () => {
