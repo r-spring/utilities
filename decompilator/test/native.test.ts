@@ -410,6 +410,17 @@ describe('decompiling all functions of a saved result', () => {
     expect((await cache.get(SHA, 'native-ghidra'))?.record.native?.pending).toBe(0);
   });
 
+  it('goes on while functions that timed out are tried again', async () => {
+    const { cache, entry, session } = await setup();
+    const left = [2, 1, 0];
+    const said: string[] = [];
+    const slow: Fillable = { ...session, fill: () => Promise.resolve({ total: 10, decompiled: 10 - (left[0] ?? 0), failed: left[0] ?? 0, pending: 0, retrying: left.shift() ?? 0, primary: null }) };
+    await decompileAllFunctions(slow, cache, entry, { workers: 1, progress: { report: (u) => said.push(u.message ?? '') } });
+    expect(left).toEqual([]);
+    expect(said[0]).toBe('10 of 10 functions decompiled, trying 2 large ones again');
+    expect(said.at(-1)).toBe('10 of 10 functions decompiled');
+  });
+
   it('keeps what is done when it is stopped or fails', async () => {
     const a = await setup();
     const stop = new AbortController();
@@ -422,6 +433,18 @@ describe('decompiling all functions of a saved result', () => {
     const failing: Fillable = { ...b.session, fill: (dir, o) => (++n === 2 ? Promise.reject(new Error('Ghidra ended')) : b.session.fill(dir, o)) };
     await expect(decompileAllFunctions(failing, b.cache, b.entry, { workers: 1 })).rejects.toThrow('Ghidra ended');
     expect((await b.cache.get(SHA, 'native-ghidra'))?.record.native?.pending).toBe(5);
+  });
+
+  it('has saved the counts when Ghidra is killed on the way', async () => {
+    const { cache, entry, session } = await setup();
+    let n = 0;
+    const killed: Fillable = {
+      ...session,
+      fill: (dir, o) => (++n === 2 ? Promise.reject(new Error('Ghidra ended')) : session.fill(dir, o)),
+      fillSave: () => Promise.reject(new Error('Ghidra ended')),
+    };
+    await expect(decompileAllFunctions(killed, cache, entry, { workers: 1, saveMs: 0 })).rejects.toThrow('Ghidra ended');
+    expect((await cache.get(SHA, 'native-ghidra'))?.record.native?.pending).toBe(5);
   });
 });
 

@@ -12,10 +12,11 @@
 // - Windows programs without symbols: main (or WinMain) is the function Microsoft's C
 //   runtime startup code calls right after it fetched the command line; it gets that name.
 // - With the argument "rtti:<seconds>" (a C++ program without debug information), first
-//   makes functions of the code that vtables point at, then runs Ghidra's
+//   makes functions of the code that vtables point at and tells classes that share one
+//   name apart, then runs Ghidra's
 //   RecoverClassesFromRTTIScript, which names classes, their virtual functions and
 //   vtables from the run-time type information. It is stopped after that many seconds, or
-//   after as long as the analysis took. A failure there is reported, not fatal.
+//   after as long as the analysis took (ten minutes at most). A failure there is reported, not fatal.
 //   Then the virtual functions it left unnamed are put in their classes by reading the
 //   vtables and type information directly, which takes seconds.
 // - Rust: a crate namespace with a hash that sits next to the same crate without one
@@ -32,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +44,7 @@ import java.util.regex.Pattern;
 
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
+import ghidra.program.model.address.AddressOutOfBoundsException;
 import ghidra.program.model.address.AddressSpace;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.FunctionIterator;
@@ -109,6 +112,18 @@ public class DecompilatorAnalysed extends GhidraScript {
 		}
 		if (rtti) {
 			int before = functionsInClasses(program);
+			int tx1 = program.startTransaction("Decompilator: classes");
+			try {
+				step("telling classes with the same name apart", () -> {
+					int n = separateClasses(program);
+					if (n > 0) {
+						note(n + " C++ classes had the name of another one (lambdas mostly): they end in _2, _3 and so on.");
+					}
+				});
+			}
+			finally {
+				program.endTransaction(tx1, true);
+			}
 			recoverClasses(Math.min(rttiSeconds, secondsSoFar()));
 			int tx2 = program.startTransaction("Decompilator: vtables");
 			try {
@@ -188,7 +203,11 @@ public class DecompilatorAnalysed extends GhidraScript {
 				emit("#DECOMPILATOR-RTTI-TIMEOUT\t" + seconds);
 			}
 			else {
-				emit("#DECOMPILATOR-RTTI-FAILED\t" + oneLine(String.valueOf(e)));
+				Throwable cause = e; // Ghidra wraps what went wrong in an InvocationTargetException without a message
+				while (cause.getCause() != null && cause.getCause() != cause) {
+					cause = cause.getCause();
+				}
+				emit("#DECOMPILATOR-RTTI-FAILED\t" + oneLine(String.valueOf(cause)));
 			}
 		}
 		finally {
@@ -199,11 +218,12 @@ public class DecompilatorAnalysed extends GhidraScript {
 
 	/**
 	 * How long the import and the analysis took (this process does nothing else), at least a
-	 * minute. Class recovery gets no more than that: it names nothing before its very end, and
-	 * on a program with many classes it would otherwise use its whole limit for nothing.
+	 * minute and at most ten. Class recovery gets no more than that: it names nothing before its
+	 * very end, and on a program with many classes it would use hours, or its whole limit, for
+	 * nothing. The vtables are read directly afterwards in any case.
 	 */
 	private static int secondsSoFar() {
-		return (int) Math.max(60, ManagementFactory.getRuntimeMXBean().getUptime() / 1000);
+		return (int) Math.min(600, Math.max(60, ManagementFactory.getRuntimeMXBean().getUptime() / 1000));
 	}
 
 	/** Functions with a body that sit in a class. */
@@ -823,6 +843,102 @@ public class DecompilatorAnalysed extends GhidraScript {
 	// ---------------------------------------------------------------------------------
 
 	private static final int MAX_BASES = 1024;
+
+	/**
+	 * Classes in different source files can have one name: every file numbers its lambdas from
+	 * one, so "<lambda_2>" and the templates made with it occur many times. Ghidra puts what
+	 * belongs to them in a single class, and its class recovery stops at the first such class
+	 * ("More than one Base Class Array") without naming anything. Each class has exactly one
+	 * hierarchy descriptor: the first keeps the class, the others move to a class of their own
+	 * with their array, locators, vtables, base class and type descriptors.
+	 */
+	private int separateClasses(Program program) throws Exception {
+		int ps = program.getDefaultPointerSize();
+		if (ps != 4 && ps != 8) {
+			return 0;
+		}
+		Memory memory = program.getMemory();
+		SymbolTable table = program.getSymbolTable();
+		AddressSpace space = program.getAddressFactory().getDefaultAddressSpace();
+		long image = ps == 8 ? program.getImageBase().getOffset() : 0;
+		Map<Namespace, Set<Long>> hierarchies = new LinkedHashMap<>();
+		SymbolIterator symbols = table.getSymbolIterator("RTTI_Class_Hierarchy_Descriptor*", true);
+		while (symbols.hasNext()) {
+			monitor.checkCancelled();
+			Symbol s = symbols.next();
+			if (!s.getParentNamespace().isGlobal()) {
+				hierarchies.computeIfAbsent(s.getParentNamespace(), k -> new LinkedHashSet<>()).add(s.getAddress().getOffset());
+			}
+		}
+		int made = 0;
+		for (Map.Entry<Namespace, Set<Long>> e : hierarchies.entrySet()) {
+			if (e.getValue().size() < 2) {
+				continue;
+			}
+			monitor.checkCancelled();
+			Namespace shared = e.getKey();
+			Map<Long, Namespace> own = new HashMap<>(); // hierarchy descriptor -> its class
+			Map<Long, Long> hierarchyOf = new HashMap<>(); // array or type descriptor -> hierarchy descriptor
+			int number = 1;
+			for (long h : e.getValue()) {
+				hierarchyOf.put(image + word(memory, space.getAddress(h + 12), 4), h);
+				if (number > 1) {
+					while (table.getNamespace(shared.getName() + "_" + number, shared.getParentNamespace()) != null) {
+						number++;
+					}
+					own.put(h, table.createClass(shared.getParentNamespace(), shared.getName() + "_" + number, SourceType.ANALYSIS));
+					made++;
+				}
+				number++;
+			}
+			List<Symbol> types = new ArrayList<>();
+			List<Symbol> members = new ArrayList<>();
+			table.getSymbols(shared).forEach(members::add);
+			for (Symbol s : members) {
+				String name = s.getName();
+				long at = s.getAddress().getOffset();
+				try {
+					Long h = null;
+					if (name.startsWith("RTTI_Class_Hierarchy_Descriptor")) {
+						h = at;
+					}
+					else if (name.startsWith("RTTI_Base_Class_Array")) {
+						h = hierarchyOf.get(at);
+					}
+					else if (name.startsWith("RTTI_Base_Class_Descriptor")) {
+						h = image + word(memory, space.getAddress(at + 24), 4);
+						hierarchyOf.putIfAbsent(image + word(memory, space.getAddress(at), 4), h);
+					}
+					else if (name.startsWith("RTTI_Type_Descriptor")) {
+						types.add(s);
+					}
+					else {
+						long locator = name.startsWith("RTTI_Complete_Object_Locator") ? at
+								: name.startsWith("vftable_meta_ptr") ? word(memory, space.getAddress(at), ps)
+								: name.startsWith("vftable") ? word(memory, space.getAddress(at - ps), ps) : 0;
+						if (locator != 0) {
+							h = image + word(memory, space.getAddress(locator + 16), 4);
+							hierarchyOf.putIfAbsent(image + word(memory, space.getAddress(locator + 12), 4), h);
+						}
+					}
+					moveSymbol(s, own.get(h));
+				}
+				catch (MemoryAccessException | AddressOutOfBoundsException ex) {
+					// not what its name says: it stays where it is
+				}
+			}
+			for (Symbol s : types) {
+				moveSymbol(s, own.get(hierarchyOf.get(s.getAddress().getOffset())));
+			}
+		}
+		return made;
+	}
+
+	private static void moveSymbol(Symbol s, Namespace to) throws Exception {
+		if (to != null) {
+			s.setNamespace(to);
+		}
+	}
 
 	/** A Microsoft vtable: its class and, as addresses of type descriptors, that class and its bases. */
 	private static final class Vftable {

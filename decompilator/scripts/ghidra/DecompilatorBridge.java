@@ -24,8 +24,11 @@
 //   rename     T:target T:new name
 //   export     T:folder N:seconds to decompile ahead N:timeout seconds T:title T:notes (one per line) N:workers
 //   fill       T:folder N:seconds N:timeout seconds N:workers
-//              Decompile functions an export left pending, for about that many seconds. Call it
-//              again until "pending" is 0; other requests are answered between two calls.
+//              Decompile functions an export left pending, and answer after that many seconds.
+//              The workers go on in between, so call it again until "pending" is 0 (they stop by
+//              themselves when no call comes); other requests are answered between two calls.
+//              Functions that timed out are tried again at the end, with ten minutes each:
+//              "retrying" says how many are left of those.
 //   fillsave   T:folder
 //              Bring the folder's index up to date with what fill did, and stop its workers.
 //   quit
@@ -53,14 +56,17 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -73,6 +79,7 @@ import ghidra.app.decompiler.DecompileOptions;
 import ghidra.app.decompiler.DecompileResults;
 import ghidra.app.decompiler.DecompiledFunction;
 import ghidra.app.script.GhidraScript;
+import ghidra.framework.model.DomainFile;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressIterator;
 import ghidra.program.model.listing.Data;
@@ -90,6 +97,8 @@ import ghidra.program.model.symbol.SourceType;
 import ghidra.program.model.symbol.Symbol;
 import ghidra.program.model.symbol.SymbolIterator;
 import ghidra.program.model.symbol.SymbolTable;
+import ghidra.util.task.TaskMonitor;
+import ghidra.util.task.TaskMonitorAdapter;
 
 public class DecompilatorBridge extends GhidraScript {
 
@@ -104,6 +113,11 @@ public class DecompilatorBridge extends GhidraScript {
 	/** Functions listed in index.md; functions.tsv always has them all. */
 	private static final int MAX_INDEX_ROWS = 5000;
 	private static final int MAX_WORKERS = 64;
+	private static final String TIMED_OUT = "timed out after ";
+	/** How often a long fill writes the index: what is done must show even if it never gets to its end. */
+	private static final long SAVE_EVERY_MS = 60_000;
+	/** For a function that timed out, once the others are done: some of 20 KB and more need minutes. */
+	private static final int LONG_TIMEOUT = 600;
 	private static final String PENDING = "/* decompilator:pending ";
 	private static final String FAILED = "/* Decompiling failed: ";
 
@@ -123,6 +137,8 @@ public class DecompilatorBridge extends GhidraScript {
 	private Map<Function, List<Function>> thunksOf;
 	private Workers workers;
 	private Fill fill;
+	/** What this session renamed: not in the saved program, so not in the workers' copies of it. */
+	private final Map<Address, String> renamed = new LinkedHashMap<>();
 
 	private static final class Result {
 		String status;
@@ -135,6 +151,8 @@ public class DecompilatorBridge extends GhidraScript {
 		volatile String status;
 		String reason;
 		String file;
+		/** It timed out, and gets one more try with LONG_TIMEOUT. */
+		volatile boolean slow;
 	}
 
 	/** What is left to decompile in an output folder. */
@@ -145,20 +163,52 @@ public class DecompilatorBridge extends GhidraScript {
 		/** The rows not decompiled yet. */
 		List<Row> todo;
 		final AtomicInteger next = new AtomicInteger();
+		/** Rows that were being decompiled when the workers had to stop. */
+		final Queue<Row> back = new ConcurrentLinkedQueue<>();
+		/** The workers' jobs, and what interrupts each of them. */
+		List<Future<?>> running = new ArrayList<>();
+		final Queue<TaskMonitor> monitors = new ConcurrentLinkedQueue<>();
+		/** Rows to try again, and what interrupts those tries: nobody waits ten minutes for one. */
+		final Queue<Row> again = new ConcurrentLinkedQueue<>();
+		final Set<TaskMonitor> longOnes = ConcurrentHashMap.newKeySet();
+		volatile boolean stop;
+		/** When the folder's index was last written. */
+		long saved = System.currentTimeMillis();
+		/** The workers stop at this time unless another call comes. */
+		volatile long until;
+
+		Row take() {
+			if (stop || System.currentTimeMillis() > until) {
+				return null;
+			}
+			Row row = back.poll();
+			if (row != null) {
+				return row;
+			}
+			int i = next.getAndIncrement();
+			return i < todo.size() ? todo.get(i) : again.poll();
+		}
 	}
 
-	/** Decompiler processes working side by side: each serves one thread at a time. */
+	/**
+	 * Decompiler processes working side by side: each serves one thread at a time. They read
+	 * their own copies of the program: everything that reads a program takes turns on its one
+	 * lock, so with a shared program most workers would wait (on a program of 130,000
+	 * functions, 16 workers were twice as fast with copies).
+	 */
 	private final class Workers {
 		final int count;
 		final ExecutorService pool;
 		final BlockingQueue<DecompInterface> free;
 		final List<DecompInterface> all = new ArrayList<>();
+		final List<Program> copies;
 
 		Workers(int count) {
 			this.count = count;
 			free = new ArrayBlockingQueue<>(count);
+			copies = openCopies(count);
 			for (int i = 0; i < count; i++) {
-				DecompInterface d = newDecompiler();
+				DecompInterface d = newDecompiler(copies.isEmpty() ? program : copies.get(i % copies.size()));
 				all.add(d);
 				free.add(d);
 			}
@@ -169,8 +219,8 @@ public class DecompilatorBridge extends GhidraScript {
 			});
 		}
 
-		/** Run the job once in every worker, telling "tick" about twice a second until all are done. */
-		void run(Job job, Runnable tick) throws Exception {
+		/** Start the job once in every worker. */
+		List<Future<?>> start(Job job) {
 			List<Future<?>> running = new ArrayList<>();
 			for (int i = 0; i < count; i++) {
 				running.add(pool.submit(() -> {
@@ -184,7 +234,12 @@ public class DecompilatorBridge extends GhidraScript {
 					return null;
 				}));
 			}
-			for (Future<?> f : running) {
+			return running;
+		}
+
+		/** Run the job once in every worker, telling "tick" about twice a second until all are done. */
+		void run(Job job, Runnable tick) throws Exception {
+			for (Future<?> f : start(job)) {
 				for (;;) {
 					try {
 						f.get(500, TimeUnit.MILLISECONDS);
@@ -203,7 +258,51 @@ public class DecompilatorBridge extends GhidraScript {
 			for (DecompInterface d : all) {
 				d.dispose();
 			}
+			for (Program p : copies) {
+				p.release(DecompilatorBridge.this);
+			}
 		}
+	}
+
+	/** Up to `count` more copies of the saved program, as many as there is memory for; none when that fails. */
+	private List<Program> openCopies(int count) {
+		List<Program> copies = new ArrayList<>();
+		long room = Runtime.getRuntime().maxMemory() / (512L << 20);
+		if (Math.min(count, room) < 2) {
+			return copies;
+		}
+		try {
+			for (int i = 0; i < count && i < room; i++) {
+				Program p = (Program) program.getDomainFile().getReadOnlyDomainObject(this, DomainFile.DEFAULT_VERSION, monitor);
+				copies.add(p);
+				if (!renamed.isEmpty()) {
+					int tx = p.startTransaction("Decompilator: renames");
+					try {
+						for (Map.Entry<Address, String> e : renamed.entrySet()) {
+							p.getFunctionManager().getFunctionAt(e.getKey()).setName(e.getValue(), SourceType.USER_DEFINED);
+						}
+					}
+					finally {
+						p.endTransaction(tx, true);
+					}
+				}
+			}
+		}
+		catch (Exception e) {
+			emit("#DCB-NOTE\tthe workers share one program: " + ascii(oneLine(String.valueOf(e))));
+			for (Program p : copies) {
+				p.release(this);
+			}
+			copies.clear();
+		}
+		return copies;
+	}
+
+	/** The function in the copy of the program that this decompiler reads. */
+	private static Function in(DecompInterface d, Function f) {
+		Program p = d.getProgram();
+		Function g = p == null || p == f.getProgram() ? null : p.getFunctionManager().getFunctionAt(f.getEntryPoint());
+		return g != null ? g : f;
 	}
 
 	private interface Job {
@@ -265,6 +364,7 @@ public class DecompilatorBridge extends GhidraScript {
 			}
 		}
 		finally {
+			stopFilling(true);
 			stopWorkers();
 			decompiler.dispose();
 		}
@@ -316,18 +416,18 @@ public class DecompilatorBridge extends GhidraScript {
 	}
 
 	private void openDecompiler() {
-		decompiler = newDecompiler();
+		decompiler = newDecompiler(program);
 	}
 
-	private DecompInterface newDecompiler() {
+	private DecompInterface newDecompiler(Program from) {
 		DecompInterface d = new DecompInterface();
 		DecompileOptions options = new DecompileOptions();
-		options.grabFromProgram(program);
+		options.grabFromProgram(from);
 		d.setOptions(options);
 		d.toggleCCode(true);
 		d.toggleSyntaxTree(false);
 		d.setSimplificationStyle("decompile");
-		if (!d.openProgram(program)) {
+		if (!d.openProgram(from)) {
 			emit("#DCB-NOTE\tthe decompiler did not start: " + ascii(oneLine(d.getLastMessage())));
 		}
 		return d;
@@ -492,7 +592,7 @@ public class DecompilatorBridge extends GhidraScript {
 			Address[] thunks = f.getFunctionThunkAddresses(true);
 			if (thunks != null) {
 				for (Address t : thunks) {
-					Function tf = program.getFunctionManager().getFunctionAt(t);
+					Function tf = f.getProgram().getFunctionManager().getFunctionAt(t);
 					if (tf != null && tf != f) {
 						out.add(tf);
 					}
@@ -604,13 +704,13 @@ public class DecompilatorBridge extends GhidraScript {
 	// ---------------------------------------------------------------------------------
 
 	private Result decompileOne(Function f, int timeout) {
-		return decompileOne(decompiler, f, timeout);
+		return decompileOne(decompiler, f, timeout, monitor);
 	}
 
-	private Result decompileOne(DecompInterface with, Function f, int timeout) {
+	private Result decompileOne(DecompInterface with, Function f, int timeout, TaskMonitor stopper) {
 		Result r = new Result();
 		try {
-			DecompileResults res = with.decompileFunction(f, timeout, monitor);
+			DecompileResults res = with.decompileFunction(in(with, f), timeout, stopper);
 			DecompiledFunction d = res != null ? res.getDecompiledFunction() : null;
 			if (res != null && res.decompileCompleted() && d != null) {
 				r.status = "ok";
@@ -619,7 +719,7 @@ public class DecompilatorBridge extends GhidraScript {
 			}
 			if (res != null && res.isTimedOut()) {
 				r.status = "timeout";
-				r.error = "timed out after " + timeout + " s";
+				r.error = TIMED_OUT + timeout + " s";
 			}
 			else {
 				r.status = "failed";
@@ -796,6 +896,9 @@ public class DecompilatorBridge extends GhidraScript {
 		if (name.isEmpty() || name.length() > 200) {
 			throw new IllegalArgumentException("a function name has 1 to 200 characters");
 		}
+		// The workers' copies would keep the old name: they are opened again by the next fill.
+		stopFilling(true);
+		stopWorkers();
 		int tx = program.startTransaction("Decompilator: rename " + f.getName());
 		try {
 			f.setName(name, SourceType.USER_DEFINED);
@@ -804,6 +907,7 @@ public class DecompilatorBridge extends GhidraScript {
 			// Always commit: an aborted nested transaction would undo the caller's work too.
 			program.endTransaction(tx, true);
 		}
+		renamed.put(f.getEntryPoint(), name);
 		byName = null;
 		byFullName = null;
 		return describe(f);
@@ -815,6 +919,7 @@ public class DecompilatorBridge extends GhidraScript {
 
 	private String export(String id, Path folder, int aheadSeconds, int timeout, String title, String notes,
 			int count) throws Exception {
+		stopFilling(true);
 		Path out = folder.toAbsolutePath().normalize();
 		Files.createDirectories(out.resolve("functions"));
 		Function primary = choosePrimary();
@@ -838,7 +943,7 @@ public class DecompilatorBridge extends GhidraScript {
 					Function f = row.function;
 					String text;
 					if (f == primary || System.currentTimeMillis() < deadline) {
-						Result r = decompileOne(d, f, timeout);
+						Result r = decompileOne(d, f, timeout, monitor);
 						row.reason = r.error;
 						text = fileText(f, r);
 						row.status = r.status;
@@ -904,6 +1009,7 @@ public class DecompilatorBridge extends GhidraScript {
 			"decompiled", Integer.toString(ok),
 			"failed", Integer.toString(rows.size() - ok - pending),
 			"pending", Integer.toString(pending),
+			"retrying", Long.toString(rows.stream().filter(r -> r.slow).count()),
 			"primary", primaryFile == null ? "null" : q(primaryFile));
 	}
 
@@ -914,45 +1020,127 @@ public class DecompilatorBridge extends GhidraScript {
 	private String fill(Path folder, int seconds, int timeout, int count) throws Exception {
 		Path out = folder.toAbsolutePath().normalize();
 		if (fill == null || !fill.out.equals(out)) {
+			stopFilling(true);
 			fill = openFill(out);
 		}
 		Fill work = fill;
 		long deadline = System.currentTimeMillis() + seconds * 1000L;
-		if (work.next.get() < work.todo.size()) {
-			workers(count).run(d -> {
-				while (System.currentTimeMillis() < deadline) {
-					int i = work.next.getAndIncrement();
-					if (i >= work.todo.size()) {
-						break;
-					}
-					Row row = work.todo.get(i);
+		work.until = deadline + 30_000;
+		if (work.running.stream().allMatch(Future::isDone)) {
+			work.running = workers(count).start(d -> {
+				TaskMonitor stopper = new TaskMonitorAdapter(true);
+				work.monitors.add(stopper);
+				for (Row row; (row = work.take()) != null;) {
 					try {
-						fillOne(d, work.out, row, timeout);
+						fillOne(d, work, row, timeout, stopper);
 					}
-					catch (IOException e) {
+					catch (Throwable e) {
 						row.reason = oneLine(String.valueOf(e));
 						row.status = "failed";
+						row.slow = false;
 					}
 				}
-			}, () -> { });
+			});
+		}
+		for (Future<?> f : work.running) {
+			try {
+				f.get(Math.max(1, deadline - System.currentTimeMillis()), TimeUnit.MILLISECONDS);
+			}
+			catch (TimeoutException e) {
+				break; // the workers go on until the next call
+			}
+		}
+		if (System.currentTimeMillis() - work.saved > SAVE_EVERY_MS) {
+			saveIndex(work);
 		}
 		return summary(work.rows, null);
 	}
 
-	private void fillOne(DecompInterface d, Path out, Row row, int timeout) throws IOException {
+	/** Stop the workers of a fill: at once, or when each has finished its function (but not a long second try). */
+	private void stopFilling(boolean atOnce) {
+		Fill work = fill;
+		if (work == null) {
+			return;
+		}
+		work.stop = true;
+		if (atOnce) {
+			work.monitors.forEach(TaskMonitor::cancel);
+		}
+		work.longOnes.forEach(TaskMonitor::cancel);
+		for (Future<?> f : work.running) {
+			try {
+				f.get();
+			}
+			catch (Exception e) {
+				// it is not running any more, which is what counts
+			}
+		}
+		work.running = new ArrayList<>();
+		work.monitors.clear();
+		work.stop = false;
+	}
+
+	private void fillOne(DecompInterface d, Fill work, Row row, int timeout, TaskMonitor stopper) throws IOException {
+		Path out = work.out;
+		if (row.slow) {
+			tryAgain(d, work, row, stopper);
+			return;
+		}
 		// A function opened in the editor meanwhile (or before a crash) has its code already.
 		Path file = out.resolve(row.file).normalize();
 		if (file.startsWith(out) && Files.isRegularFile(file)) {
 			String text = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
 			if (!text.contains(PENDING)) {
-				row.status = text.contains(FAILED) ? "failed" : "ok";
+				if (!text.contains(FAILED)) {
+					row.status = "ok";
+				}
+				else if (text.contains(TIMED_OUT)) {
+					row.slow = true;
+					row.status = "timeout";
+					work.again.add(row);
+				}
+				else {
+					row.status = "failed";
+				}
 				return;
 			}
 		}
-		Result r = decompileOne(d, row.function, timeout);
-		write(out, row.file, fileText(row.function, r));
+		Function f = in(d, row.function);
+		Result r = decompileOne(d, f, timeout, stopper);
+		if (stopper.isCancelled() && !"ok".equals(r.status)) {
+			work.back.add(row);
+			return;
+		}
+		write(out, row.file, fileText(f, r));
 		row.reason = r.error;
+		row.slow = "timeout".equals(r.status);
 		row.status = r.status;
+		if (row.slow) {
+			work.again.add(row);
+		}
+	}
+
+	private void tryAgain(DecompInterface d, Fill work, Row row, TaskMonitor stopper) throws IOException {
+		work.longOnes.add(stopper);
+		try {
+			if (work.stop) {
+				work.again.add(row);
+				return;
+			}
+			Function f = in(d, row.function);
+			Result r = decompileOne(d, f, LONG_TIMEOUT, stopper);
+			if (stopper.isCancelled() && !"ok".equals(r.status)) {
+				work.again.add(row);
+				return;
+			}
+			write(work.out, row.file, fileText(f, r));
+			row.reason = r.error;
+			row.status = r.status;
+			row.slow = false;
+		}
+		finally {
+			work.longOnes.remove(stopper);
+		}
 	}
 
 	/** Read an output folder's functions.tsv: the files keep their names even if a function was renamed since. */
@@ -982,6 +1170,10 @@ public class DecompilatorBridge extends GhidraScript {
 			if ("pending".equals(row.status)) {
 				f.todo.add(row);
 			}
+			else if ("timeout".equals(row.status)) {
+				row.slow = true;
+				f.again.add(row);
+			}
 		}
 		return f;
 	}
@@ -989,8 +1181,15 @@ public class DecompilatorBridge extends GhidraScript {
 	private String fillSave(Path folder) throws IOException {
 		Path out = folder.toAbsolutePath().normalize();
 		Fill work = fill != null && fill.out.equals(out) ? fill : openFill(out);
+		stopFilling(false);
 		fill = null;
 		stopWorkers();
+		saveIndex(work);
+		return summary(work.rows, null);
+	}
+
+	private void saveIndex(Fill work) throws IOException {
+		Path out = work.out;
 		// Keep the top of index.md (title, notes); its counts and its table are new.
 		String index = new String(Files.readAllBytes(out.resolve("index.md")), StandardCharsets.UTF_8);
 		int table = index.indexOf(TABLE_HEAD);
@@ -1000,8 +1199,9 @@ public class DecompilatorBridge extends GhidraScript {
 			String head = index.substring(0, counts + 1) + countsLine(work.rows) + index.substring(end, table);
 			writeTables(out, work.rows, head);
 		}
-		return summary(work.rows, null);
+		work.saved = System.currentTimeMillis();
 	}
+
 	private static boolean named(Function f) {
 		Symbol s = f.getSymbol();
 		return !f.isThunk() && s != null && s.getSource() != SourceType.DEFAULT;

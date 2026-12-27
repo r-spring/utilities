@@ -32,7 +32,7 @@ const exe = (name: string): string => (isWin ? `${name}.exe` : name);
 const EXPECTED: Record<string, string[]> = {
   linux: ['c', 'cpp', 'cpp-stripped', 'go', 'go-stripped', 'rust'],
   darwin: ['c', 'cpp', 'go', 'rust'],
-  win32: ['msvc-pdb', 'msvc-nopdb', 'msvc-cpp-pdb', 'msvc-cpp-lost-pdb', 'go', 'rust'],
+  win32: ['msvc-pdb', 'msvc-nopdb', 'msvc-cpp-pdb', 'msvc-cpp-lost-pdb', 'msvc-cpp-twins', 'go', 'rust'],
 };
 const parts = EXPECTED[process.platform] ?? [];
 const has = (part: string): boolean => parts.includes(part);
@@ -143,6 +143,15 @@ describe('Ghidra on native programs', () => {
     expect(entry.record.primary, 'main').toMatch(/_main\.c$/);
     expect(entry.record.warnings, 'a missing PDB is a note, not a warning').toEqual([]);
     expect(index).toMatch(/shapes\.pdb", which were not found next to it/);
+  });
+
+  it.runIf(has('msvc-cpp-twins'))('names C++ classes when some of them share one name', async () => {
+    const entry = ok(await dispatcher.decompile(fixture('msvc-cpp-twins', 'twins')));
+    expect(entry.record.warnings, 'class recovery is not stopped by them').toEqual([]);
+    const index = await read(entry, 'index.md');
+    expect(index).toMatch(/\d+ C\+\+ classes had the name of another one/);
+    expect(index).toContain('Reporter::');
+    expect(index, 'the second lambda has a class of its own').toMatch(/_Func_impl_no_alloc<[^|]*>_2::/);
   });
 
   it.runIf(has('go'))('recovers Go function names, also from a stripped program', async () => {

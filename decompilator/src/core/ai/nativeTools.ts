@@ -125,6 +125,7 @@ const decompileAll: AiToolDefinition = {
     const n = record.native ?? { total: 0, decompiled: 0, failed: 0, pending: 0, quick: false };
     const summary = [`${quote(shown)}: ${n.decompiled} of ${plural(n.total, 'function')} decompiled, ${n.failed} failed, ${n.pending} left.`];
     summary.push(n.pending > 0 ? 'Call decompile_all_functions again to go on.' : 'Everything is decompiled: use search on the result.');
+    if (n.pending === 0 && n.failed > 0) summary.push('Functions that timed out are tried again, up to 10 minutes each, when this is called again with enough seconds.');
     if (n.quick) summary.push('This result is a quick look; the full analysis will replace it.');
     return output(summary, [], { ...n });
   },
