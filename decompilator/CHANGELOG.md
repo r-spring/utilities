@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.2 (2026-12-26)
+
+- Security updates. The server for AI agents ships a newer `fast-uri`, which fixes
+  known flaws in how it reads web addresses, and the JavaScript worker ships newer
+  Babel packages. The tools used to build and test Decompilator are updated too.
+
 ## 0.5.1 (2026-12-24)
 
 - **Saying no to a tool is no longer remembered as the result.** Cancelling the

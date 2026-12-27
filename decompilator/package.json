@@ -2,7 +2,7 @@
   "name": "decompilator",
   "displayName": "Decompilator",
   "description": "Open the unopenable. Right-click any file to see what it is, then decompile or unpack it: Android and Java, .NET, native programs with Ghidra, Python, JavaScript bundles, WebAssembly, Unity, Flutter and React Native apps, installers and archives.",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "publisher": "r-spring",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -1098,8 +1098,8 @@
     "package": "vsce package --no-dependencies"
   },
   "devDependencies": {
-    "@babel/parser": "7.29.3",
-    "@babel/types": "7.29.0",
+    "@babel/parser": "7.29.21",
+    "@babel/types": "7.29.20",
     "@eslint/js": "^9.39.4",
     "@jitl/quickjs-singlefile-cjs-release-sync": "0.32.0",
     "@modelcontextprotocol/sdk": "1.32.2",
@@ -1107,7 +1107,7 @@
     "@types/vscode": "^1.120.0",
     "@vscode/test-cli": "^0.0.16",
     "@vscode/test-electron": "^3.1.0",
-    "@vscode/vsce": "^3.9.0",
+    "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.0",
     "eslint": "^9.0.0",
     "js-beautify": "2.0.3",
@@ -1115,7 +1115,11 @@
     "quickjs-emscripten-core": "0.32.0",
     "typescript": "^5.6.0",
     "typescript-eslint": "^8.0.0",
-    "vitest": "^2.1.0",
+    "vitest": "^4.1.12",
     "webcrack": "2.16.0"
+  },
+  "overrides": {
+    "glob@>=13": "^14.0.9",
+    "minimatch@>=10": "^11.0.28"
   }
 }
