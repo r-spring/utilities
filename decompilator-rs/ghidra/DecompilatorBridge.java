@@ -1563,15 +1563,28 @@ public class DecompilatorBridge extends GhidraScript {
 		return b.append('"').toString();
 	}
 
+	/** Second-try timeout (10 minutes) for huge functions that timed out on the first pass. */
+	private static final int LONG_RETRY_TIMEOUT = 600;
+	/** How often a long parallel decompile checkpoints functions.tsv to disk. */
+	private static final long CHECKPOINT_EVERY_MS = 60_000L;
+
 	private String decompileAll(String id, Path outDir, int workerCount, int timeoutSeconds) throws Exception {
 		Files.createDirectories(outDir);
 		int total = functions.size();
 		int threads = Math.max(1, Math.min(workerCount, Math.max(1, total)));
 		ConcurrentLinkedQueue<Function> queue = new ConcurrentLinkedQueue<>(functions);
+		ConcurrentLinkedQueue<Function> retryQueue = new ConcurrentLinkedQueue<>();
+		java.util.concurrent.ConcurrentHashMap<Address, String> statuses = new java.util.concurrent.ConcurrentHashMap<>();
+		for (Function f : functions) {
+			statuses.put(f.getEntryPoint(), "pending");
+		}
 		AtomicInteger done = new AtomicInteger(0);
 		AtomicInteger succeeded = new AtomicInteger(0);
 		AtomicInteger failed = new AtomicInteger(0);
 		AtomicInteger timedOut = new AtomicInteger(0);
+		AtomicInteger retried = new AtomicInteger(0);
+		java.util.concurrent.atomic.AtomicLong lastSaved = new java.util.concurrent.atomic.AtomicLong(
+			System.currentTimeMillis());
 		ExecutorService pool = Executors.newFixedThreadPool(threads);
 		List<Future<?>> futures = new ArrayList<>();
 		try {
@@ -1588,10 +1601,20 @@ public class DecompilatorBridge extends GhidraScript {
 						return;
 					}
 					try {
-						Function f;
-						while ((f = queue.poll()) != null) {
+						while (true) {
+							boolean isRetry = false;
+							Function f = queue.poll();
+							if (f == null) {
+								f = retryQueue.poll();
+								if (f == null) {
+									break;
+								}
+								isRetry = true;
+								retried.incrementAndGet();
+							}
+							int limitSecs = isRetry ? Math.max(timeoutSeconds, LONG_RETRY_TIMEOUT) : timeoutSeconds;
 							try {
-								DecompileResults res = local.decompileFunction(f, timeoutSeconds, monitor);
+								DecompileResults res = local.decompileFunction(f, limitSecs, monitor);
 								if (res != null && res.decompileCompleted()) {
 									DecompiledFunction df = res.getDecompiledFunction();
 									String code = df == null ? "" : df.getC();
@@ -1603,19 +1626,33 @@ public class DecompilatorBridge extends GhidraScript {
 										}
 										Files.writeString(dest, code, StandardCharsets.UTF_8);
 									}
+									statuses.put(f.getEntryPoint(), "ok");
 									succeeded.incrementAndGet();
 								}
 								else if (res != null && res.isTimedOut()) {
+									if (!isRetry && LONG_RETRY_TIMEOUT > timeoutSeconds) {
+										statuses.put(f.getEntryPoint(), "retrying");
+										retryQueue.add(f);
+										continue;
+									}
+									statuses.put(f.getEntryPoint(), "timeout");
 									timedOut.incrementAndGet();
 								}
 								else {
+									statuses.put(f.getEntryPoint(), "failed");
 									failed.incrementAndGet();
 								}
 							}
 							catch (Exception e) {
+								statuses.put(f.getEntryPoint(), "failed");
 								failed.incrementAndGet();
 							}
 							int d = done.incrementAndGet();
+							long now = System.currentTimeMillis();
+							if (now - lastSaved.get() >= CHECKPOINT_EVERY_MS
+								&& lastSaved.compareAndSet(lastSaved.get(), now)) {
+								writeDecompileAllTsv(outDir, statuses);
+							}
 							if (d == total || d % 25 == 0) {
 								synchronized (DecompilatorBridge.class) {
 									emit("#DCB-PROGRESS\t" + id + "\t" + d + "\t" + total);
@@ -1635,13 +1672,37 @@ public class DecompilatorBridge extends GhidraScript {
 		finally {
 			pool.shutdownNow();
 		}
+		writeDecompileAllTsv(outDir, statuses);
 		return obj(
 			"outDir", q(outDir.toAbsolutePath().toString()),
 			"workers", Integer.toString(threads),
 			"total", Integer.toString(total),
 			"succeeded", Integer.toString(succeeded.get()),
+			"retried", Integer.toString(retried.get()),
 			"failed", Integer.toString(failed.get()),
 			"timedOut", Integer.toString(timedOut.get()));
+	}
+
+	private void writeDecompileAllTsv(Path outDir, Map<Address, String> statuses) {
+		try {
+			StringBuilder sb = new StringBuilder("address\tname\tsize\tstatus\tfile\n");
+			for (Function f : functions) {
+				String rel = files.getOrDefault(f.getEntryPoint(), "");
+				String st = statuses.getOrDefault(f.getEntryPoint(), "pending");
+				sb.append(f.getEntryPoint().toString()).append('\t')
+					.append(tab(f.getName(true))).append('\t')
+					.append(f.getBody().getNumAddresses()).append('\t')
+					.append(st).append('\t')
+					.append(tab(rel)).append('\n');
+			}
+			Path tmp = outDir.resolve("functions.tsv.tmp");
+			Path dst = outDir.resolve("functions.tsv");
+			Files.writeString(tmp, sb.toString(), StandardCharsets.UTF_8);
+			Files.move(tmp, dst, StandardCopyOption.REPLACE_EXISTING);
+		}
+		catch (IOException ignored) {
+			// Periodic checkpoint is best-effort; final write runs after workers join.
+		}
 	}
 
 	private static String obj(String... kv) {

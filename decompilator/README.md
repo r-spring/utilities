@@ -1,3 +1,5 @@
+> **Deprecated (2026-12-27):** This legacy TypeScript VS Code extension (`decompilator/`, v0.6.x) is deprecated and superseded by [**Decompilator-RS (`../decompilator-rs`)**](../decompilator-rs/README.md) — a formally verified Rust 2024 rewrite (Kani + Verus proofs, zero-MCP CLI + `SKILL.md`, REA static analyzers, upgraded Protocol 2 Ghidra bridge with speed/RTTI recovery, and an optional thin VS Code adapter in `../decompilator-rs/vscode-client/`). This folder is kept as legacy reference only.
+
 <p align="center">
 <a href="https://robertspring.ca"><img src="https://img.shields.io/badge/robertspring.ca-5B5BD6?style=for-the-badge&logo=firefoxbrowser&logoColor=white" alt="My website: robertspring.ca"></a>
 <a href="https://buymeacoffee.com/r.spring"><img src="https://img.shields.io/badge/Buy_me_a_beer-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a beer"></a>
