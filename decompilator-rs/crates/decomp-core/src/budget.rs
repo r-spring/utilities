@@ -127,7 +127,6 @@ impl BudgetTracker {
     }
 
     /// Checks whether entering `depth` is permitted by `limits.max_depth`.
-    #[must_use]
     pub const fn check_depth(&self, depth: u8) -> Result<(), BudgetViolation> {
         if depth > self.limits.max_depth {
             Err(BudgetViolation::MaxDepthExceeded)
@@ -137,7 +136,6 @@ impl BudgetTracker {
     }
 
     /// Pure zip-bomb ratio check using checked integer multiplication (`uncompressed <= compressed * ratio`).
-    #[must_use]
     pub const fn check_compression_ratio(
         &self,
         compressed_bytes: u64,
@@ -160,7 +158,6 @@ impl BudgetTracker {
     /// Attempts to admit one file of `uncompressed_bytes` (with optional `compressed_bytes`).
     ///
     /// On error, the tracker state is completely unchanged.
-    #[must_use]
     pub fn try_admit_file(
         &mut self,
         uncompressed_bytes: u64,

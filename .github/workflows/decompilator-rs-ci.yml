@@ -161,10 +161,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          REQ_TC="$("$VERUS_BIN" --version 2>&1 | sed -n 's/.*rustup install \([^[:space:]]*\).*/\1/p' | head -n 1 || true)"
+          REQ_TC="$("$VERUS_BIN" --version 2>&1 | tr -d '\r' | sed -n 's/.*rustup install \([^[:space:]]*\).*/\1/p' | head -n 1 || true)"
           if [ -n "$REQ_TC" ]; then
-            echo "Installing Verus required toolchain: $REQ_TC"
-            rustup toolchain install "$REQ_TC" --profile minimal
+            REQ_SHORT="${REQ_TC%%-*}"
+            echo "Installing Verus required toolchain: $REQ_SHORT (from $REQ_TC)"
+            rustup toolchain install "$REQ_SHORT" --profile minimal
           fi
           "$VERUS_BIN" --crate-type=lib crates/decomp-core/src/proofs.rs
 
@@ -207,7 +208,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: decompilator-rs-sbom
-          path: decompilator-rs/**/sbom.cdx.json
+          path: decompilator-rs/**/sbom*.json
           if-no-files-found: error
 
   release-binaries:

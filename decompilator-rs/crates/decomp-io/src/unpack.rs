@@ -72,7 +72,16 @@ pub fn unpack_zip_slice(
             continue;
         }
 
-        let raw_name = entry.name().to_string();
+        let raw_name = match entry.name() {
+            Ok(name) => name.into_owned(),
+            Err(e) => {
+                summary.limitations.push(Limitation::new(
+                    "zip_entry_name_invalid",
+                    format!("Skipped ZIP entry #{idx} with invalid name: {e}"),
+                ));
+                continue;
+            }
+        };
         if let Some(mode) = entry.unix_mode()
             && (mode & 0o170_000) == 0o120_000
         {
@@ -249,7 +258,7 @@ pub fn unpack_asar_bytes(
                 continue;
             }
         };
-        let end = match start.checked_add(entry_len) {
+        let _end = match start.checked_add(entry_len) {
             Some(e) if e <= bytes.len() => e,
             _ => {
                 summary.limitations.push(Limitation::new(
@@ -360,7 +369,7 @@ pub fn unpack_godot_pck_bytes(
                 continue;
             }
         };
-        let end = match start.checked_add(entry_len) {
+        let _end = match start.checked_add(entry_len) {
             Some(e) if e <= bytes.len() => e,
             _ => {
                 summary.limitations.push(Limitation::new(

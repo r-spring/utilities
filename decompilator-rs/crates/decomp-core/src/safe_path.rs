@@ -46,7 +46,6 @@ pub struct SafeRelPath(String);
 
 impl SafeRelPath {
     /// Parses and validates an untrusted archive path.
-    #[must_use]
     pub fn parse(raw: &str) -> Result<Self, PathError> {
         if raw.is_empty() {
             return Err(PathError::Empty);
@@ -54,46 +53,57 @@ impl SafeRelPath {
         if raw.len() > MAX_PATH_BYTES {
             return Err(PathError::TooLong);
         }
-        for b in raw.bytes() {
+        let raw_bytes = raw.as_bytes();
+        let mut idx = 0;
+        while idx < raw_bytes.len() {
+            let b = raw_bytes[idx];
             if b < 0x20 || b == 0x7F {
                 return Err(PathError::ControlCharacter);
             }
+            idx += 1;
         }
-        if raw.starts_with('/') || raw.starts_with('\\') {
+        if raw_bytes[0] == b'/' || raw_bytes[0] == b'\\' {
             return Err(PathError::AbsoluteOrDrive);
         }
-        let raw_bytes = raw.as_bytes();
         if raw_bytes.len() >= 2 && raw_bytes[0].is_ascii_alphabetic() && raw_bytes[1] == b':' {
             return Err(PathError::AbsoluteOrDrive);
         }
 
         let mut normalized = String::with_capacity(raw.len());
         let mut segment_count: usize = 0;
+        let mut start = 0;
 
-        for seg in raw.split(['/', '\\']) {
-            if seg.is_empty() {
-                // Reject empty interior segments (`a//b`) or trailing empty segments safely:
-                // Allow a single trailing slash (directory entry) by skipping only if we check below,
-                // otherwise reject empty segments to avoid ambiguous collisions.
-                continue;
+        while start <= raw_bytes.len() {
+            let mut end = start;
+            while end < raw_bytes.len() && raw_bytes[end] != b'/' && raw_bytes[end] != b'\\' {
+                end += 1;
             }
-            if seg == "." || seg == ".." {
-                return Err(PathError::TraversalSegment);
+            if end > start {
+                let seg = &raw[start..end];
+                let seg_bytes = seg.as_bytes();
+                if seg_bytes == b"." || seg_bytes == b".." {
+                    return Err(PathError::TraversalSegment);
+                }
+                let last_b = seg_bytes[seg_bytes.len() - 1];
+                if last_b == b'.' || last_b == b' ' || has_colon(seg_bytes) {
+                    return Err(PathError::IllegalSegment);
+                }
+                if is_windows_reserved_device(seg) {
+                    return Err(PathError::ReservedDeviceName);
+                }
+                segment_count = segment_count.checked_add(1).ok_or(PathError::TooDeep)?;
+                if segment_count > MAX_SEGMENTS {
+                    return Err(PathError::TooDeep);
+                }
+                if !normalized.is_empty() {
+                    normalized.push('/');
+                }
+                normalized.push_str(seg);
             }
-            if seg.contains(':') || seg.ends_with('.') || seg.ends_with(' ') {
-                return Err(PathError::IllegalSegment);
+            if end == raw_bytes.len() {
+                break;
             }
-            if is_windows_reserved_device(seg) {
-                return Err(PathError::ReservedDeviceName);
-            }
-            segment_count = segment_count.checked_add(1).ok_or(PathError::TooDeep)?;
-            if segment_count > MAX_SEGMENTS {
-                return Err(PathError::TooDeep);
-            }
-            if !normalized.is_empty() {
-                normalized.push('/');
-            }
-            normalized.push_str(seg);
+            start = end + 1;
         }
 
         if normalized.is_empty() {
@@ -117,14 +127,26 @@ impl SafeRelPath {
     }
 }
 
+fn has_colon(bytes: &[u8]) -> bool {
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b':' {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
 /// Checks whether a single path segment (ignoring any `.ext` suffix) is a Windows reserved DOS device.
 #[must_use]
 pub fn is_windows_reserved_device(segment: &str) -> bool {
-    let stem = match segment.split_once('.') {
-        Some((before_dot, _)) => before_dot,
-        None => segment,
-    };
-    let stem_bytes = stem.as_bytes();
+    let bytes = segment.as_bytes();
+    let mut stem_len = 0;
+    while stem_len < bytes.len() && bytes[stem_len] != b'.' {
+        stem_len += 1;
+    }
+    let stem_bytes = &bytes[..stem_len];
     if stem_bytes.len() == 3 {
         let upper = [
             stem_bytes[0].to_ascii_uppercase(),

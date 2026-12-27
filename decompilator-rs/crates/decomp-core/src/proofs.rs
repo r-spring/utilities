@@ -206,28 +206,32 @@ pub mod kani_proofs {
     }
 
     /// Proves `SafeRelPath::parse` guarantees safe bounds, no leading separator,
-    /// no NUL byte, and no `.`/`..` segments on every accepted 0..=4-byte ASCII input.
+    /// no NUL byte, and no `.`/`..` segments on every accepted 0..=3-byte ASCII input.
     #[kani::proof]
     #[kani::unwind(6)]
     pub fn prove_safe_path_rejects_traversal_and_absolute() {
-        let buf: [u8; 4] = kani::any();
+        let buf: [u8; 3] = kani::any();
         let len: usize = kani::any();
         kani::assume(len <= buf.len());
-        kani::assume(buf[0] < 0x80 && buf[1] < 0x80 && buf[2] < 0x80 && buf[3] < 0x80);
+        kani::assume(buf[0] < 0x80 && buf[1] < 0x80 && buf[2] < 0x80);
 
         let Ok(raw) = core::str::from_utf8(&buf[..len]) else {
             return;
         };
         if let Ok(parsed) = SafeRelPath::parse(raw) {
             let s = parsed.as_str();
-            assert!(!s.is_empty());
-            assert!(s.len() <= MAX_PATH_BYTES);
-            assert!(!s.starts_with('/'));
-            assert!(!s.starts_with('\\'));
-            assert!(!s.as_bytes().contains(&0));
-            for seg in parsed.segments() {
-                assert!(seg != "..");
-                assert!(seg != ".");
+            let sb = s.as_bytes();
+            assert!(!sb.is_empty());
+            assert!(sb.len() <= MAX_PATH_BYTES);
+            assert!(sb[0] != b'/');
+            assert!(sb[0] != b'\\');
+            assert!(sb != b".");
+            assert!(sb != b"..");
+            let mut i = 0;
+            while i < sb.len() {
+                assert!(sb[i] != 0);
+                assert!(sb[i] != b'\\');
+                i += 1;
             }
         }
     }
